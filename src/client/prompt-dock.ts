@@ -35,7 +35,6 @@ import {
   parseBarAutorun,
   parseBarState,
   promptBarReducer,
-  shouldAutoFire,
   type PromptBarEvent,
   type PromptBarState,
 } from './prompt-bar.ts'
@@ -613,10 +612,16 @@ export function PromptDock(props: DockProps): ReactElement | null {
       .finally(() => { if (alive.current) setBusy(false) })
   }, [exec, state.text, state.turnSeq])
 
-  useEffect(() => {
-    if (!shouldAutoFire(state)) return
-    run()
-  }, [state, run])
+  // #613: the client-side auto-fire is RETIRED. It was a second firing authority beside the server
+  // loop, and the fold that made it misbehave is structural: `case 'polled'` clears `running` (the #221
+  // wire-authority rule, written for edgeless hosts retiring a local run-click), while the host-derived
+  // running flag is idempotent and never re-dispatches. Every pull therefore re-armed auto-fire mid-round
+  // — machine-paced refusal cards, and worse, at a REAL idle edge this path would submit a stale offer
+  // racing the goal driver's reserved round, bypassing every fence #609 installed in the loop.
+  // The server is the single firing authority: `onReady` at each turn/end runs `maybeFire`, which holds
+  // the whole gate (armed, budget, goal precedence, intent, the running seam, one fire per offer) and
+  // rides the same boundary event that generates the offer. The bar displays, arms and disarms, and its
+  // Run button submits what the HUMAN chose. `shouldAutoFire` stays as the loop's documented vocabulary.
 
   // Autorun's idle edge stays UNWIRED on this host, and that is now a measured fact rather than a guess:
   // `useSessionStatus` is in the dock's documented prop list, but calling it here threw twice — first a React
