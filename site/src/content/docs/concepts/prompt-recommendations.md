@@ -79,6 +79,13 @@ has an icon, a status label, the suggested prompt, and three actions:
   said: the offer stays on the bar for the idle edge. Autorun fires only at completed-turn
   boundaries, never mid-step — a directive must never land inside someone else's turn, and a
   queue card that appears where your bar was is exactly what that rule prevents.
+- **One firing authority (#613).** The SERVER loop decides every automatic fire, at each
+  completed-turn boundary, with its full gate: armed, budget, goal precedence, intent,
+  running, one fire per offer. The bar itself never fires anything on a timer — an earlier
+  build let it re-check per poll, and the poll fold made it blind to a running turn, so the
+  bar knocked on the server's fence repeatedly (each knock a timeline card) and, at a real
+  idle edge, could have fired a stale offer against the goal driver's reserved round. The bar
+  displays, arms, disarms, and runs only what YOU click.
 - **And a delivered offer is never served again (#289).** An offer whose exact words later
   arrived as one of your own turns has run, whatever path sent it — including rows consumed
   by a version that predates run-consumption. The state read renders it resting, and a Run
