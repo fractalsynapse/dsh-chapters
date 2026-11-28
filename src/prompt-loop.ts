@@ -37,6 +37,15 @@ export interface PromptLoopDeps {
   /** The LIVE goal signal for a session, from the goal service. Optional: absent means "no goal read", and
    * the loop then behaves as if there is no goal — never as if a goal is armed. */
   goalSignal?: (sessionId: string) => GoalSignal | null
+  /**
+   * #609: is a turn RUNNING for this session right now? The host's own goal-round-driver fences its
+   * injections on `agent.status === 'idle'`; the prompt loop owes the human the same fence, from the
+   * same fact. Firing into a running turn makes the host QUEUE the injection — a stale directive
+   * landing mid-step, the maintainer's 15:02 incident. The loop never queues: armed firing waits
+   * for the idle edge, and manual run refuses while busy. Absent seam (no agent handle) reads as
+   * NOT running — degraded, never falsely blocked; the runner only reaches here at boundaries.
+   */
+  running?: (sessionId: string) => boolean
   now?: () => string
   log?: (message: string) => void
   warn?: (message: string) => void
@@ -112,6 +121,12 @@ export function makePromptLoop(deps: PromptLoopDeps): PromptLoop {
     maybeFire(id, state, goal = null) {
       const s = slot(id)
       if (s.armed !== 'armed' || state.status !== 'ready' || state.text === '') return false
+      // #609, the never-queue fence: a running turn would receive this as a QUEUED injection — the
+      // loop does not do that. The offer stays ready; the next idle boundary re-decides.
+      if (deps.running !== undefined && deps.running(id) === true) {
+        deps.log?.(`prompt: NOT firing for ${id} — a turn is running; the loop never queues (offer stays on the bar, fires at the next idle boundary)`)
+        return false
+      }
       // #113, the authority boundary the host drew: `GOAL:` offers RE-CUT the standing objective, and
       // dsh-tool-goal gates that on a direct human turn (`source.kind === 'user'` in the open turn). Our
       // autorun message is plugin-authored, so running it would either be refused mid-turn or — if we

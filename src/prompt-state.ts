@@ -102,7 +102,7 @@ export function goalDirectiveOf(goal: ActiveGoal | null): string {
  * restart, which is the property the host's goal driver explicitly does NOT have.
  */
 export interface PromptSuggestionState {
-  status: 'off' | 'analyzing' | 'ready' | 'failed'
+  status: 'off' | 'idle' | 'analyzing' | 'ready' | 'failed'
   text: string
   turnSeq: number | null
   error: string
