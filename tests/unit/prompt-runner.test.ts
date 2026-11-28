@@ -98,7 +98,7 @@ test('a quiet refusal is silence; a real failure is a delivered failure (#113)',
   quiet.run({ id: 'S' }, TURN_END(3))
   await until(() => quiet.writes() >= 2)
   const q = quiet.f.writes[1]!
-  assert.equal(q.status, 'off', 'nothing to recommend is not an error')
+  assert.equal(q.status, 'idle', '#609: nothing to recommend is IDLE, not off — with a defining model the bar is always visible; off-vs-idle is switched-off vs listening (maintainer rule)')
   assert.equal(q.error, '', 'and nothing is left on screen to misread')
   assert.equal(q.turnSeq, null)
 
@@ -223,7 +223,7 @@ test('#304: a zombie analyzing claim reconciles to resting at boot; every other 
   const mk = (over: Record<string, unknown>) => ({ status: 'ready', text: 'x', turnSeq: 1, error: '', at: '2026-11-04T00:00:00Z', intent: 'worker-step', goalRevision: null, ...over })
   const z = { promptSuggestion: mk({ status: 'analyzing', text: '' }) } as never
   const out = reconcilePromptRow(z) as { promptSuggestion: { status: string; turnSeq: unknown } }
-  assert.equal(out.promptSuggestion.status, 'off', 'a claim with no live owner is released, not burned — the reservation rule, applied to the prompt row')
+  assert.equal(out.promptSuggestion.status, 'idle', 'a claim with no live owner is released to IDLE (#609), not off: the feature was live; the bar stays visible. The reservation — the reservation rule, applied to the prompt row')
   assert.equal(out.promptSuggestion.turnSeq, null)
   for (const keep of ['ready', 'failed', 'off']) {
     const r = { promptSuggestion: mk({ status: keep }) } as never
@@ -237,4 +237,25 @@ test('#304: boot runs the reclaim — the wiring calls reconcilePromptRow over e
   const idx = fs.readFileSync(path.join(process.cwd(), 'src', 'index.ts'), 'utf8')
   assert.match(idx, /reconcilePromptRow/, 'the boot pass exists')
   assert.match(idx, /store\.sessions\(\)/, 'it enumerates sessions (the store\'s sanctioned read-only listing)')
+})
+
+test('#609: the never-queue fence — maybeFire holds while a turn runs, and the run verb refuses busy', async () => {
+  const { makePromptLoop } = await import('../../src/prompt-loop.ts')
+  const logs: string[] = []
+  let running = true
+  const fired: string[] = []
+  const loop = makePromptLoop({
+    followup: (id, text) => { fired.push(text) },
+    maxRounds: () => 0,
+    running: () => running,
+    log: (m) => { logs.push(m) },
+  })
+  loop.setArmed('S', true)
+  const ready = { status: 'ready', text: 'do the next thing', turnSeq: 5, error: '', at: '', intent: 'worker-step', goalRevision: null } as never
+  assert.equal(loop.maybeFire('S', ready, null), false, 'busy: no fire, no queue')
+  assert.deepEqual(fired, [], 'nothing was injected while a turn ran')
+  assert.match(logs.join('\n'), /never queues/, 'and the hold is SAID, not silent')
+  running = false
+  assert.equal(loop.maybeFire('S', ready, null), true, 'idle edge: the same offer fires')
+  assert.deepEqual(fired, ['do the next thing'])
 })

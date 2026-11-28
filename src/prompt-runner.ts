@@ -106,7 +106,7 @@ export interface PromptRunnerDeps {
  */
 export function reconcilePromptRow<T extends { promptSuggestion?: PromptSuggestionState }>(row: T): T {
   if (row.promptSuggestion !== undefined && row.promptSuggestion.status === 'analyzing') {
-    return { ...row, promptSuggestion: noSuggestion }
+    return { ...row, promptSuggestion: { ...noSuggestion, status: 'idle' as const } } // #609: reclaimed = enabled-and-waiting, not switched-off
   }
   return row
 }
@@ -188,7 +188,10 @@ export function makePromptRoundRunner(deps: PromptRunnerDeps): (session: { id: s
         return
       }
       if (out.quiet === true) {
-        await write(id, { ...noSuggestion, turnSeq: null })
+        // #609: 'nothing to recommend' is IDLE, not off — the feature is enabled and waiting.
+        // Maintainer rule: with a defining model the bar is ALWAYS visible; off-vs-idle is the
+        // difference between 'switched off' and 'listening' (#113's principle, now enforced).
+        await write(id, { ...noSuggestion, status: 'idle', turnSeq: null })
         deps.pushRow?.(session, id)
         deps.log?.(`prompt: nothing to recommend for ${id} — bar stays silent`)
         return

@@ -60,7 +60,7 @@ test('#285: a successful run consumes its offer in the same breath it submits it
   const idx = read('src/index.ts')
   const block = idx.slice(idx.indexOf('runNow: async'), idx.indexOf('setAutorun:'))
   assert.ok(block.includes('submitOffer(sessionId, st.text)'), 'submit first — never consume an offer the submit never fired')
-  assert.match(block, /promptSuggestion: noSuggestion/, 'then mutate the row to the resting vocabulary (state verb renders it idle: enabled, next offer at the next completed turn)')
+  assert.match(block, /promptSuggestion: \{ \.\.\.noSuggestion, status: 'idle'/, /* #609 */ 'then mutate the row to the resting vocabulary (state verb renders it idle: enabled, next offer at the next completed turn)')
   assert.match(block, /promptRow\.mutate\(sessionId/, 'through the shared-row mutate, never a snapshot')
   // #289 added a REFUSE-and-retire mutate BEFORE submit (a delivered offer); the success-path order
   // contract is submit-first, consume-after, measured against the LAST mutate in the block.
@@ -96,7 +96,7 @@ test('#289: runNow refuses a delivered offer before it can ever fire again', () 
 test('#518: runNow mirrors the consumption into the push fold in the same breath as the row mutate', () => {
   const src = readFileSync(path.join(ROOT, 'src', 'index.ts'), 'utf8')
   const runBlock = src.slice(src.indexOf('runNow: async'), src.indexOf('setAutorun:'))
-  const mutate = runBlock.indexOf('promptSuggestion: noSuggestion })) as never)')
+  const mutate = runBlock.indexOf("promptSuggestion: { ...noSuggestion, status: 'idle' as const } })) as never)") /* #609 */
   const mirror = runBlock.indexOf('if (session !== undefined) pushBar(session, sessionId)')
   assert.ok(mutate >= 0 && mirror > mutate, 'the immediate pushBar rides AFTER the mutate and BEFORE the ok return — a mirror after the return is unreachable, before it mirrors the un-consumed row')
   assert.ok(mirror < runBlock.indexOf('return { ok: true'), 'same call, same breath')
@@ -106,5 +106,5 @@ test('#518: the dock persists the consumed state on a successful run — reload 
   const dock = readFileSync(path.join(ROOT, 'src', 'client', 'prompt-dock.ts'), 'utf8')
   const runBlock = dock.slice(dock.indexOf('const run = useCallback'), dock.indexOf('if (!shouldAutoFire(state)) return'))
   assert.ok(runBlock.includes("writePersisted(sessionId, runEntry)"), 'run() writes the disk cache, not just memory — the #251 mirror is what cold mounts read')
-  assert.ok(runBlock.includes("status: 'off'"), 'the persisted entry is the consumed/resting shape, so lineFor renders the idle sentence, not the executed offer')
+  assert.ok(runBlock.includes("status: 'idle'"), '#609: the persisted consumed shape is IDLE — a reload shows the listening bar, never a hidden one (the maintainer rule: model set = bar visible)')
 })

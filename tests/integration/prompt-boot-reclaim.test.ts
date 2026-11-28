@@ -40,7 +40,7 @@ test('#304: the boot loop releases a planted zombie claim and leaves everything 
   const out = store.sessions()
   const byId = new Map([...out].map(([k, v]) => [k, v]))
   const z = byId.get('zombie')?.promptSuggestion
-  assert.equal(z?.status, 'off', 'zombie released to resting')
+  assert.equal(z?.status, 'idle', 'zombie released to IDLE (#609): enabled-and-waiting keeps the bar visible, never a hidden row')
   assert.equal(z?.turnSeq, null, 'the claim identity is gone — no idempotence trap for the next boundary')
   assert.deepEqual(byId.get('standing')?.promptSuggestion, standing.promptSuggestion, 'ready untouched')
   assert.deepEqual(byId.get('failed')?.promptSuggestion, failed.promptSuggestion, 'failed untouched')

@@ -25,7 +25,7 @@ import { PROMPT_PROJECTION_KEY } from './prompt-keys.ts'
 /** The bar's durable facts, versioned. `v` rides along so a future shape never folds into a lie. */
 export interface PromptPushPayload {
   v: 1
-  status: 'off' | 'analyzing' | 'ready' | 'failed'
+  status: 'off' | 'idle' | 'analyzing' | 'ready' | 'failed'
   text: string
   turnSeq: number | null
   error: string
