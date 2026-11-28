@@ -1426,6 +1426,10 @@ three models swapped live at runtime, autorun uncapped; durable-log watching nam
 mechanism. Open: #491/#462 await the still-undelivered scheduled cycle (cron ~10h late, past
 pattern — dispatch fallback decided for tomorrow if absent); #456 Tier B remains the campaign day.
 
+## 0.2.62 cut (2026-11-28): bar retracted (trace-audited zero), /compact receiver bug repaired (ES privates vs the cordis proxy), source-first rule binding
+
+**Shipped:** #599 (PR #600) removal + #597 AGENTS rule + #601 (PR #602) proxy-safe binding with hazard/late-dispatch/first-writer/boundary rows. /compact proven kind=success on rc.2 AND rc.5 matrix trees. #545 remains OPEN — the resumed-timeline invisibility of chapters command rows is a separate, still-under-investigation defect (now from host source, not bundle archaeology). Suite 1845/0/1+, both PRs all-contexts green first pass.
+
 ## 0.2.61 cut (2026-11-27): reply-row self-suppression + dock geometry — maintainer-graded, rig-blind
 
 **Shipped:** #594 (PR #595, all five contexts first pass): suppression subtracts the row's own mounted text (the flash-then-vanish was the row eating its own echo; the rig's card-rendering host hid it behind a correct-looking suppressed=true), and the row ships the bar's measured dock geometry as its own stylesheet. Live corroboration BEFORE the fix: the maintainer's registry held the perfect record ('/chapters-status · success · Version: 0.2.60 · loaded from …') — server side always right, client display ate itself. Suite 1847/0/1+, tsc + client typecheck clean. Acceptance pending on the ONLY grader that matters: the row appears with the last recorded reply at page load on the maintainer's host and STAYS.
