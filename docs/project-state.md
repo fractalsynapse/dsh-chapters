@@ -1426,6 +1426,12 @@ three models swapped live at runtime, autorun uncapped; durable-log watching nam
 mechanism. Open: #491/#462 await the still-undelivered scheduled cycle (cron ~10h late, past
 pattern — dispatch fallback decided for tomorrow if absent); #456 Tier B remains the campaign day.
 
+## 0.2.64 cut (2026-11-28): one firing authority — the client-side auto-fire retired (#613)
+
+**Shipped:** #613 (PR #614) — the dock's auto-fire effect removed; `maybeFire` at `onReady` is the only automatic fire path. Kills machine-paced refusal cards and the idle-edge stale-offer race against the goal driver. Regression row asserts no client `shouldAutoFire(` call survives. Site docs carry the rule.
+
+**Open at cut:** #617 (time-windowed enrich tape-leg flake — failed inside 21:50-22:40 UTC on candidate AND identical base code, passed outside; suspect wall-clock-aligned drain math; stack capture queued). #615 (pull-mode heartbeat cards). SAIP rule curation untouched since Oct 26 (project=0). Evidence: candidate suite 1847/0/1+, tape-replay CI green on #614 (third run, post-window), ratchet 58=baseline.
+
 ## 0.2.63 cut (2026-11-28): the loop never queues; the bar never hides itself — the #609 maintainer rules made enforceable
 
 **Shipped:** #609 (PR #610) — running fence at `maybeFire` and busy refusal at Run, both read from `agent.status` (the host goal-driver's own fact); implicit retirements (quiet, delivered, consumption, boot reclaim, set-on, dock reload-cache) persist `idle` so a set model always shows a visible bar; only explicit off verbs hide it. Plus the 2026-11-28 refresh sweep docs (#608/#607).

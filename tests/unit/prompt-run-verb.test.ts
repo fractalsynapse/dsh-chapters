@@ -108,3 +108,14 @@ test('#518: the dock persists the consumed state on a successful run — reload 
   assert.ok(runBlock.includes("writePersisted(sessionId, runEntry)"), 'run() writes the disk cache, not just memory — the #251 mirror is what cold mounts read')
   assert.ok(runBlock.includes("status: 'idle'"), '#609: the persisted consumed shape is IDLE — a reload shows the listening bar, never a hidden one (the maintainer rule: model set = bar visible)')
 })
+
+test('#613: no client-side auto-fire remains — the server loop is the single firing authority', () => {
+  const dock = readFileSync(path.join(ROOT, 'src', 'client', 'prompt-dock.ts'), 'utf8')
+  assert.ok(!dock.includes('shouldAutoFire('), 'the dock never evaluates the fire predicate — nothing in the client can submit a turn by itself')
+  assert.ok(!/useEffect\(\(\) => \{[^}]*\brun\(\)/.test(dock), 'no effect fires run(); run() exists only behind the human button')
+  // the authority itself, server-side: the boundary path keeps its full gate
+  const idx = readFileSync(path.join(ROOT, 'src', 'index.ts'), 'utf8')
+  assert.ok(idx.includes('promptLoop.maybeFire(sessionId, state, promptLoop.goalSignal(sessionId))'), 'onReady fires through maybeFire against the LIVE goal signal — the one fence that holds running, budget, goal precedence and intent')
+  const bar = readFileSync(path.join(ROOT, 'src', 'client', 'prompt-bar.ts'), 'utf8')
+  assert.ok(bar.includes('export function shouldAutoFire'), 'the predicate survives as documented vocabulary (the #613 fold history lives in these rules)')
+})
