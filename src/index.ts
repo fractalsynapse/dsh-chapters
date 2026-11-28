@@ -663,6 +663,14 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
       // The host's cooperative brake: `GoalService.disarm` stops the driver re-injecting rounds and changes
       // NOTHING durable ("without changing durable goal phase or revision"), so the objective stays
       // authoritative while exactly one loop — the one the human armed last — starts the next turn.
+      // #609: the never-queue fence's fact, from the same live handle the host's own goal driver
+      // uses (`agent.status`). No handle reads as NOT running: degraded, never falsely blocked.
+      running: (sessionId: string) => {
+        try {
+          const agents = ctx.agents as unknown as { get?: (id: string) => { status?: string } | undefined } | undefined
+          return agents?.get?.(sessionId)?.status === 'running'
+        } catch { return false }
+      },
       displaceGoal: (sessionId: string) => {
         try {
           const goals = (typeof ctx.get === 'function' ? ctx.get('goals') : undefined) as { disarm?: (agent: unknown) => unknown } | undefined
@@ -818,7 +826,7 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
         // this may heal the row). Covers rows consumed by a pre-#285 version, which is exactly what the
         // maintainer's row 4036 was: sent twice before the update, re-rendered forever after it.
         if (deliveredOffer(session, st)) {
-          await promptRow.mutate(sessionId, ((row: Record<string, unknown>) => ({ ...row, promptSuggestion: noSuggestion })) as never)
+          await promptRow.mutate(sessionId, ((row: Record<string, unknown>) => ({ ...row, promptSuggestion: { ...noSuggestion, status: 'idle' as const } })) as never)
           return { ok: false, reason: 'that offer was already sent as your own turn — the next completed turn brings a fresh one' }
         }
         submitOffer(sessionId, st.text)
@@ -829,7 +837,7 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
         // the maintainer's double-Run test reran the same step twice: the row kept offering what had
         // already happened. mutate, never a snapshot (the shared-row rule); push mirror rides the
         // next write — the clicking tab folds locally immediately (prompt-dock run()).
-        await promptRow.mutate(sessionId, ((row: Record<string, unknown>) => ({ ...row, promptSuggestion: noSuggestion })) as never)
+        await promptRow.mutate(sessionId, ((row: Record<string, unknown>) => ({ ...row, promptSuggestion: { ...noSuggestion, status: 'idle' as const } })) as never)
         // #518: consumption must ride the fold NOW. A mirror that "rides the next write" left the
         // executed offer rendered, with live buttons, on every reload — the maintainer's ghost bar.
         // This is a state CHANGE append (ready -> resting/off), exactly the mirror the off-button
@@ -865,7 +873,7 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
         if (session !== undefined) pushBar(session, sessionId)
       },
       setOn: async (sessionId: string, session?: unknown) => {
-        await promptRow.mutate(sessionId, ((row: Record<string, unknown>) => ({ ...row, promptSuggestion: noSuggestion })) as never)
+        await promptRow.mutate(sessionId, ((row: Record<string, unknown>) => ({ ...row, promptSuggestion: { ...noSuggestion, status: 'idle' as const } })) as never)
         pushBar(session, sessionId)
       },
     }

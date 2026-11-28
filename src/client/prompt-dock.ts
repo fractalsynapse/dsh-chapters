@@ -602,7 +602,9 @@ export function PromptDock(props: DockProps): ReactElement | null {
         // entry, so a cold mount resurrected the executed offer with enabled buttons — the bar must
         // show the truth (nothing to run; next offer arrives at the next completed turn) everywhere.
         if (sessionId !== undefined) {
-          const runEntry = { ev: { t: 'polled', status: 'off' } as CacheEntry['ev'], autorun: null, at: Date.now() }
+          // #609: the consumed shape rides on as IDLE, not off — a reload must not hide a bar whose
+          // model is set; 'nothing to run yet, listening for the next turn' is the truth here.
+          const runEntry = { ev: { t: 'polled', status: 'idle' } as CacheEntry['ev'], autorun: null, at: Date.now() }
           stateCache.set(sessionId, runEntry)
           writePersisted(sessionId, runEntry)
         }

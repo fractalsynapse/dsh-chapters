@@ -608,7 +608,7 @@ export function registerHostCommands(
           // as resting here (the read stays side-effect-free per #231); the row heals at the next
           // claim, and runNow refuses+retires if anyone tries to Run it meanwhile.
           if (st.status === 'ready' && deliveredOffer(sessObj, st)) {
-            st = { ...st, status: 'off', text: '', turnSeq: null }
+            st = { ...st, status: 'idle', text: '', turnSeq: null }
           }
           const { spec, source } = config.prompt.effective()
           // #113: `off` must mean OFF. A session with a defining model and no stored offer is `idle` — enabled,
@@ -643,6 +643,17 @@ export function registerHostCommands(
             ?? (invocation.agent as { agent?: { session?: { id?: string } } })?.agent?.session?.id
           if (runId === undefined || config.prompt.bar === undefined) {
             return { kind: 'error', text: 'run needs a session scope and the chapters prompt store' }
+          }
+          // #609, the never-queue fence at the human's Run: firing an offer while a turn runs makes
+          // the host QUEUE the injection — a directive from one moment landing inside another. The
+          // maintainer's rule is absolute: the loop does not queue. Run refuses while busy; the
+          // offer waits on the bar for the idle edge, where autorun (or a patient click) fires it.
+          {
+            const ag = invocation.agent as { status?: string; agent?: { status?: string } }
+            const st0 = ag.status ?? ag.agent?.status
+            if (st0 === 'running') {
+              return { kind: 'error', text: 'not firing — a turn is running. The loop never queues: your offer stays on the bar and fires at the next idle boundary (autorun), or Run again when idle.' }
+            }
           }
           console.error(`[chapters-prompt] /run invoked for session=${String(runId)}`)
           // #289: the live session rides the call so runNow can refuse a DELIVERED offer — one whose
