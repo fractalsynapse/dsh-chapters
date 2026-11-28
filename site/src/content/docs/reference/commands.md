@@ -398,9 +398,9 @@ zero chapters. Close it with `childAutoArchive: false`.
 /chapters-prompt off                         # disable for the WHOLE PLANE — clears the model for every session (#291 says so in its reply)
 /chapters-prompt off-session                 # the bar's ✕ verb: suggestions OFF for THIS session only, model kept (#291)
 /chapters-prompt state                       # the k:v heartbeat the client bar renders: status, model+source, autorun flag and rounds fired, turn, intent, goal revision, heartbeat, LIVE rounds cap
-/chapters-prompt run                         # the bar's Run button verb: submits THIS session's current offer as your turn (refuses a delivered/consumed one, #289)
+/chapters-prompt run                         # the bar's Run button verb: submits THIS session's current offer as your turn (refuses a delivered/consumed one, #289; refuses while a turn is running — the loop never queues an injection mid-turn, #609)
 /chapters-prompt suggest                     # machine verb: the composer bar pulls this; ≤ one bounded call per turn boundary; writes the offer to the bar
-/chapters-prompt autorun on|off              # the loop: run each turn's offer automatically (arm/disarm are accepted aliases); `on` refuses with no model and says why
+/chapters-prompt autorun on|off              # the loop: run each turn's offer automatically (arm/disarm are accepted aliases); `on` refuses with no model and says why; firing waits for turn boundaries — #609: an armed loop never queues mid-turn
 /chapters-prompt rounds [n | unlimited | show | clear]  # #505: the autorun round cap, live — the default is UNLIMITED; a goal-active run was never capped (#188); `clear` drops the override back to config
 ```
 

@@ -1426,6 +1426,12 @@ three models swapped live at runtime, autorun uncapped; durable-log watching nam
 mechanism. Open: #491/#462 await the still-undelivered scheduled cycle (cron ~10h late, past
 pattern — dispatch fallback decided for tomorrow if absent); #456 Tier B remains the campaign day.
 
+## 0.2.63 cut (2026-11-28): the loop never queues; the bar never hides itself — the #609 maintainer rules made enforceable
+
+**Shipped:** #609 (PR #610) — running fence at `maybeFire` and busy refusal at Run, both read from `agent.status` (the host goal-driver's own fact); implicit retirements (quiet, delivered, consumption, boot reclaim, set-on, dock reload-cache) persist `idle` so a set model always shows a visible bar; only explicit off verbs hide it. Plus the 2026-11-28 refresh sweep docs (#608/#607).
+
+**Evidence:** candidate suite 1846/0/1+ (1840 pass, 5 skip), tape-replay CI leg green on the merge, ratchet 58=baseline, `corpus:stamp` re-run post-build (lib 1c70b5e85c25d536, promptAnchor unchanged). Open on release: executed verify-0263 against the registry tarball (rehearsed vs 0.2.62 first) and the maintainer's live re-arm run.
+
 ## 0.2.62 cut (2026-11-28): bar retracted (trace-audited zero), /compact receiver bug repaired (ES privates vs the cordis proxy), source-first rule binding
 
 **Shipped:** #599 (PR #600) removal + #597 AGENTS rule + #601 (PR #602) proxy-safe binding with hazard/late-dispatch/first-writer/boundary rows. /compact proven kind=success on rc.2 AND rc.5 matrix trees. #545 remains OPEN — the resumed-timeline invisibility of chapters command rows is a separate, still-under-investigation defect (now from host source, not bundle archaeology). Suite 1845/0/1+, both PRs all-contexts green first pass.

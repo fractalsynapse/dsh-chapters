@@ -75,6 +75,10 @@ has an icon, a status label, the suggested prompt, and three actions:
   consumes its offer:** the server retires the row's suggestion the moment it submits it, so no
   pull, no second tab, and no repeated click can ever re-run a step that already ran (#285 —
   the self-proving test: click Run twice; the second click has nothing left to run).
+- **The loop never queues (#609).** Run while a turn is running is refused, with the reason
+  said: the offer stays on the bar for the idle edge. Autorun fires only at completed-turn
+  boundaries, never mid-step — a directive must never land inside someone else's turn, and a
+  queue card that appears where your bar was is exactly what that rule prevents.
 - **And a delivered offer is never served again (#289).** An offer whose exact words later
   arrived as one of your own turns has run, whatever path sent it — including rows consumed
   by a version that predates run-consumption. The state read renders it resting, and a Run
@@ -112,7 +116,10 @@ model defining the work, and you should know which mind suggested it.
 
 `idle` exists because an earlier build collapsed "enabled but nothing to say yet" into `off`, and the bar
 rendered nothing while the feature was in fact working. A disabled feature and a waiting one must not look
-alike.
+alike. Since #609 that is a visibility rule, not just a display nicety: every implicit
+retirement — nothing to recommend, an offer delivered as your own turn, a run that consumed
+its offer, a reclaimed stale claim, `on` — keeps the bar `idle`. `off` now means exactly one
+thing: you switched it off. When the prompt model is set, the bar is visible.
 
 ## Why a docked bar and not a ghost over the placeholder
 
