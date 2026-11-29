@@ -283,3 +283,61 @@ test('#626: takeoverAtBoundary touches nothing it should not — unarmed loops, 
   assert.equal(l3.takeoverAtBoundary('S', GOAL), true, 'armed + owner with no seam: the boundary decision is still made (the queued suggestion wins by the host fence)')
   assert.ok(warns.some((m) => m.includes('competing-prompt fence')))
 })
+
+// ─────────────── #626 hand-back: a taken boundary + GOAL: hold must not orphan the goal ───────────────
+
+test('#626 hand-back: takeover at the boundary, then a goal-edit offer — the driver is re-armed LOUDLY, once', () => {
+  const goal = { phase: 'active' as const, activation: 'armed' as const, revision: 7 }
+  const logs: string[] = []
+  const restores: number[] = []
+  const l = makePromptLoop({
+    followup: () => undefined, maxRounds: () => 10,
+    displaceGoal: () => { goal.activation = 'disarmed'; return true },
+    restoreGoal: () => { restores.push(1); goal.activation = 'armed'; return true },
+    log: (m) => { logs.push(m) }, warn: (m) => { logs.push(m) },
+  })
+  l.setArmed('S', true) // displaces at arm time (0.2.65 behavior)...
+  goal.activation = 'armed' // ...then the human presses goal play — the live re-arm sequence
+  assert.equal(l.takeoverAtBoundary('S', goal), true)
+  assert.equal(goal.activation, 'disarmed', 'the boundary was taken')
+  const took = l.maybeFire('S', offer({ turnSeq: 42, goalRevision: 7, intent: 'goal-edit' }), { ...goal })
+  assert.equal(took, false, 'a GOAL: step still waits for the human keystroke (#113 stands)')
+  assert.deepEqual(restores, [1], 'exactly one hand-back — the take is undone, not stacked')
+  assert.ok(logs.some((m) => m.includes('HANDING the boundary back to the goal driver')), 'the hand-back is spoken, not silent (#61)')
+  assert.equal(goal.activation, 'armed', 'the fixed round stands again — no orphaned objective')
+  // and it is ONE-SHOT: a second held goal-edit must not re-arm what is already handed back
+  const took2 = l.maybeFire('S', offer({ turnSeq: 43, goalRevision: 7, intent: 'goal-edit' }), { ...goal })
+  assert.equal(took2, false)
+  assert.deepEqual(restores, [1], 'the flag cleared — the loop only undoes a take it actually holds')
+})
+
+test('#626 hand-back: never arms what the loop did not take — plain holds, never-taken sessions, and disarmed goals', () => {
+  const restores: number[] = []
+  const l = makePromptLoop({
+    followup: () => undefined, maxRounds: () => 10,
+    restoreGoal: () => { restores.push(1); return true },
+    log: () => undefined, warn: () => undefined,
+  })
+  l.setArmed('S', true)
+  // goal-edit offer WITHOUT a prior takeoverAtBoundary: the driver owns its own state; hands off
+  assert.equal(l.maybeFire('S', offer({ turnSeq: 5, goalRevision: 1, intent: 'goal-edit' }), { phase: 'active', activation: 'armed', revision: 1 }), false)
+  assert.deepEqual(restores, [], 'no take, no hand-back — a human-disarmed goal must stay disarmed')
+})
+
+test('#626 hand-back: a fired (non-goal-edit) offer clears the take — later holds never resurrect the driver', () => {
+  const goal = { phase: 'active' as const, activation: 'armed' as const, revision: 2 }
+  const restores: number[] = []
+  const fired: string[] = []
+  const l = makePromptLoop({
+    followup: (_id, text) => { fired.push(text) }, maxRounds: () => 10,
+    displaceGoal: () => { goal.activation = 'disarmed'; return true },
+    restoreGoal: () => { restores.push(1); return true },
+    log: () => undefined, warn: () => undefined,
+  })
+  l.setArmed('S', true)
+  l.takeoverAtBoundary('S', goal)
+  assert.equal(l.maybeFire('S', offer({ turnSeq: 9, goalRevision: 2 }), { ...goal }), true, 'the taken boundary is DRIVEN by the loop (J1 shape)')
+  assert.equal(fired.length, 1)
+  assert.equal(l.maybeFire('S', offer({ turnSeq: 10, goalRevision: 2, intent: 'goal-edit' }), { ...goal }), false)
+  assert.deepEqual(restores, [], 'the take was spent by the fire; the hold has nothing to undo')
+})

@@ -30,6 +30,16 @@ export interface PromptLoopDeps {
    * starting two turns at one boundary.
    */
   displaceGoal?: (sessionId: string) => boolean
+  /**
+   * #626 hand-back: undo a takeover the LOOP took. When the boundary was displaced but
+   * the fresh suggestion turns out to be a `GOAL:` edit, the offer is held for the human
+   * keystroke (#113 authority rule) — and an armed loop that displaced the driver AND
+   * holds the offer leaves the objective with NO driver at all (measured on the dev
+   * instance, J1 run 2: disarmed driver + held goal-edit = goal orphaned mid-objective).
+   * This re-arms the host driver through its own `resume` door. Called ONLY for a
+   * boundary this loop actually took; a goal the human stopped stays stopped.
+   */
+  restoreGoal?: (sessionId: string) => boolean
   /** live-session authoring: the runner supplies the agent handle it was given at the turn boundary. */
   followup: (sessionId: string, text: string) => void
   /** counts only FIRED rounds, so a suggestion nobody armed never spends the budget. */
@@ -91,11 +101,11 @@ export interface PromptLoop {
 }
 
 export function makePromptLoop(deps: PromptLoopDeps): PromptLoop {
-  interface Slot { armed: AutorunFlag; fired: number; firedFor: number | null }
+  interface Slot { armed: AutorunFlag; fired: number; firedFor: number | null; boundaryTaken: boolean }
   const slots = new Map<string, Slot>()
   const slot = (id: string): Slot => {
     let s = slots.get(id)
-    if (s === undefined) { s = { armed: 'disarmed', fired: 0, firedFor: null }; slots.set(id, s) }
+    if (s === undefined) { s = { armed: 'disarmed', fired: 0, firedFor: null, boundaryTaken: false }; slots.set(id, s) }
     return s
   }
   const note = (m: string): void => { deps.log?.(m) }
@@ -142,6 +152,9 @@ export function makePromptLoop(deps: PromptLoopDeps): PromptLoop {
           deps.warn?.(`prompt: boundary takeover could not disarm the goal driver for ${id}: ${String((error as Error)?.message ?? error)}`)
         }
       }
+      // The take is RECORDED: if the offer born of this boundary turns out to be a
+      // GOAL: edit (held for the keystroke), maybeFire hands the boundary back (#626).
+      s.boundaryTaken = taken
       // Spoken at the boundary second, so the log answers "who owns this turn"
       // with a timestamp, not a guess (#61: deliver what you know).
       deps.log?.(`prompt: TAKING the boundary from the goal driver at turn end for ${id} — the fixed round stands down BEFORE it can queue; the fresh directive lands with the offer (${taken
@@ -165,6 +178,21 @@ export function makePromptLoop(deps: PromptLoopDeps): PromptLoop {
       // faked the kind — escalate the loop into authority it was never given. Hold it for the keystroke
       // and SAY so, rather than trying.
       if (state.intent === 'goal-edit') {
+        // #626 hand-back: a GOAL: step waits for the human — but if THIS loop displaced
+        // the driver at this very boundary, holding without a hand-back orphans the
+        // objective (no driver armed, no fire coming). Undo exactly our own take.
+        if (s.boundaryTaken) {
+          s.boundaryTaken = false
+          let rearmed = false
+          if (deps.restoreGoal !== undefined) {
+            try { rearmed = deps.restoreGoal(id) === true } catch (error: unknown) {
+              deps.warn?.(`prompt: hand-back could not re-arm the goal driver for ${id}: ${String((error as Error)?.message ?? error)}`)
+            }
+          }
+          deps.log?.(`prompt: HANDING the boundary back to the goal driver for ${id} — the fresh step re-cuts the goal and waits for your keystroke, so the fixed round stands again (${rearmed
+            ? 'goal driver re-armed; objective unchanged'
+            : 're-arm seam unavailable — press goal play to resume the rounds'})`)
+        }
         deps.log?.(`prompt: NOT auto-run for ${id} — this step re-cuts the goal, which needs your keystroke (Run)`)
         return false
       }
@@ -210,6 +238,7 @@ export function makePromptLoop(deps: PromptLoopDeps): PromptLoop {
       }
       s.fired += 1
       s.firedFor = state.turnSeq
+      s.boundaryTaken = false // the taken boundary was driven by the take; nothing to hand back
       deps.followup(id, state.text)
       note(`prompt: autorun fired round ${String(s.fired)} of ${cap > 0 ? String(cap) : '∞'} for ${id} (turn ${String(state.turnSeq)})`)
       return true
@@ -218,7 +247,7 @@ export function makePromptLoop(deps: PromptLoopDeps): PromptLoop {
     goalSignal: (id) => (deps.goalSignal === undefined ? null : deps.goalSignal(id)),
 
     reset(id) {
-      slots.set(id, { armed: 'disarmed', fired: 0, firedFor: null })
+      slots.set(id, { armed: 'disarmed', fired: 0, firedFor: null, boundaryTaken: false })
     },
   }
 }

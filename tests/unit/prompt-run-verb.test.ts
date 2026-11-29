@@ -126,5 +126,23 @@ test('#626: the turn/end handler calls takeoverAtBoundary BEFORE promptRunner (t
   const run = idx.indexOf('promptRunner(session as never, event as never)')
   assert.ok(take > 0, 'the boundary takeover must exist in the listener')
   assert.ok(run > take, 'and sit BEFORE the runner call — after it, the offer-latency problem returns')
-  assert.match(idx.slice(take - 260, take), /event\?\.type === 'turn\/end'/, 'the takeover fires on the turn/end event specifically')
+  assert.match(idx.slice(take - 800, take), /event\?\.type === 'turn\/end'/, 'the takeover fires on the turn/end event specifically')
+})
+
+test('#626 boundary takeover is a LIVE GoalView read and degrades LOUDLY (J1 dev-run forensics 09:12Z: no TAKING, no warn — a silent skip)', () => {
+  const idx = readFileSync(path.join(ROOT, 'src', 'index.ts'), 'utf8')
+  const take = idx.indexOf('promptLoop.takeoverAtBoundary(session.id, g626)')
+  assert.ok(take > 0)
+  const seg = idx.slice(take, take + 700)
+  assert.match(seg, /catch \(error: unknown\)/, 'the seam try/catch must bind the error')
+  assert.match(seg, /boundary takeover could not evaluate the goal/, 'and log it — the dev run skipped the takeover in total silence, which is how F4 hid for a release')
+})
+
+test('#626 channels and seams: the loop logs to the VISIBLE console.error channel and wires restoreGoal (dev-instance forensics)', () => {
+  const idx = readFileSync(path.join(ROOT, 'src', 'index.ts'), 'utf8')
+  const loopDeps = idx.slice(idx.indexOf("const promptLoop = makePromptLoop("), idx.indexOf('promptLoop = makePromptLoop(') + 9000)
+  assert.match(loopDeps, /log: \(m\) => \{ diagnosticNote\(ctx\.logger, 'prompt:loop', m\); console\.error\(`\[chapters-prompt\] \$\{m\}`\)/,
+    'the loop deps must log where the maintainer can READ them — ctx.logger.info was a dead channel and made a working takeover look broken (J1 run 2/3)')
+  assert.match(loopDeps, /restoreGoal: \(sessionId: string\)/, 'the hand-back seam is wired beside displaceGoal')
+  assert.match(loopDeps, /goals\.resume\(agent, \{ id: view\.id, revision: view\.revision \}\)/, 'through the host\'s own resume door — never a raw activation poke')
 })
