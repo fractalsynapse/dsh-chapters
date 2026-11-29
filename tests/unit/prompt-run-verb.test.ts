@@ -119,3 +119,12 @@ test('#613: no client-side auto-fire remains — the server loop is the single f
   const bar = readFileSync(path.join(ROOT, 'src', 'client', 'prompt-bar.ts'), 'utf8')
   assert.ok(bar.includes('export function shouldAutoFire'), 'the predicate survives as documented vocabulary (the #613 fold history lives in these rules)')
 })
+
+test('#626: the turn/end handler calls takeoverAtBoundary BEFORE promptRunner (the race is decided by ordering)', () => {
+  const idx = readFileSync(path.join(ROOT, 'src', 'index.ts'), 'utf8')
+  const take = idx.indexOf("promptLoop.takeoverAtBoundary(session.id, g626)")
+  const run = idx.indexOf('promptRunner(session as never, event as never)')
+  assert.ok(take > 0, 'the boundary takeover must exist in the listener')
+  assert.ok(run > take, 'and sit BEFORE the runner call — after it, the offer-latency problem returns')
+  assert.match(idx.slice(take - 260, take), /event\?\.type === 'turn\/end'/, 'the takeover fires on the turn/end event specifically')
+})
