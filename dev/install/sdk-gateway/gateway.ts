@@ -220,6 +220,8 @@ export interface GatewayConfig {
   idleMs: number
   dshBin: string
   profile: string
+  /** #629 launcher overlay applied to every spawned child (--patch). */
+  profilePatch?: string
   initializeTimeoutMs: number
 }
 
@@ -233,6 +235,7 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): GatewayConf
     dshBin: env.DSH_BIN ?? '/usr/local/lib/node_modules/@deepseek-ai/dsh/lib/bin.js',
     profile: env.DSH_SDK_PROFILE ?? 'sdk',
     initializeTimeoutMs: Number(env.GATEWAY_INIT_TIMEOUT_MS ?? 30_000),
+    profilePatch: env.DSH_PROFILE_PATCH ?? '',
   }
 }
 
@@ -243,7 +246,11 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): GatewayConf
  * the bin lives in this image's installed closure, so client and runtime
  * cannot drift. */
 export function spawnDshRuntime(config: GatewayConfig): RuntimeChild {
-  const proc = spawn(process.execPath, [config.dshBin, '--profile', config.profile], {
+  const args = [config.dshBin, '--profile', config.profile]
+  // #629: container-necessity rows ride a launcher overlay so the profile's
+  // cordis.patch.yml can be the user's LIVE config, verbatim, read-only.
+  if (config.profilePatch) args.push('--patch', config.profilePatch)
+  const proc = spawn(process.execPath, args, {
     stdio: ['pipe', 'pipe', 'pipe'],
     env: process.env,
   })

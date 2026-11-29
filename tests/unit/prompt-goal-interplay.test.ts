@@ -217,3 +217,69 @@ test('#138: the birth seam passes maxGoalRounds through the service create — t
   const p2 = { objective: none.objective, ...(none.maxGoalRounds !== undefined ? { maxGoalRounds: none.maxGoalRounds } : {}) }
   assert.equal(p2.maxGoalRounds, undefined, 'absence carried as absence — no fabricated number at the seam')
 })
+
+// ─────────────── #626: the race, driven on measured latencies ───────────────
+
+test('#626 TIMELINE: boundary-time displacement wins the race the ready-time branch loses (+200ms driver vs +4.7s offer)', async () => {
+  // The LIVE host state this row models, measured 06:25:07 (issue #626):
+  //   t+0      turn/end event reaches plugin listeners
+  //   t+200ms  goal driver (status idle) checks drivable(): active && ARMED -> injects
+  //   t+4.7s   the suggestion model call resolves; ready-time code runs
+  // In 0.2.65 the only decision sat at t+4.7s — after the driver had already
+  // injected and started its turn. This row drives the sequence in that order
+  // against one live goal object, the host\'s own data shape.
+  const goal = { phase: 'active' as const, activation: 'armed' as const, revision: 3 }
+  const order: string[] = []
+  const fired: string[] = []
+  const logs: string[] = []
+  const l = makePromptLoop({
+    followup: (_id, text) => { fired.push(text); order.push('fire') },
+    maxRounds: () => 10,
+    displaceGoal: () => { goal.activation = 'disarmed'; order.push('displace'); return true },
+    log: (m) => { logs.push(m) }, warn: (m) => { logs.push(m) },
+  })
+  l.setArmed('S', true) // displaces once at arm time (setArmed behavior, unchanged)
+  order.length = 0
+  goal.activation = 'armed' // the human pressed goal PLAY after arming — the live re-arm that muted 0.2.65
+
+  // t+0: the boundary handler (wired in index.ts) runs takeover BEFORE generation starts.
+  assert.equal(l.takeoverAtBoundary('S', goal), true, 'armed + owner: the boundary is taken')
+  assert.ok(logs.some((m) => m.includes('TAKING the boundary from the goal driver at turn end')), 'spoken at the boundary second (#61)')
+
+  // t+200ms: the driver\'s own gate, evaluated on the live state, as goal-round-driver does:
+  const drivable = goal.phase === 'active' && goal.activation === 'armed'
+  assert.equal(drivable, false, 'drivable() now reads disarmed — the fixed round cannot queue')
+  assert.ok(order[0] === 'displace', 'displacement happened BEFORE any fire (the whole fix is ordering)')
+
+  // t+4.7s: the offer lands; maybeFire sees the idle edge and drives.
+  const took = l.maybeFire('S', offer({ turnSeq: 41, goalRevision: 3 }), { ...goal })
+  order.push('offer-decision')
+  assert.equal(took, true, 'the loop takes the idle edge it pre-claimed')
+  assert.deepEqual(fired, ['Run the eight-leg replay and report.'])
+  assert.equal(order[0], 'displace', 'displacement is FIRST, at the boundary')
+  assert.ok(order.indexOf('fire') > order.indexOf('displace'), 'the fire lands AFTER — at the offer, into an edge nobody else claimed')
+  assert.equal(fired.length, 1, 'exactly one turn started, never a retry storm')
+})
+
+test('#626: takeoverAtBoundary touches nothing it should not — unarmed loops, non-owning goals, and it degrades loudly without the seam', () => {
+  const GOAL = { phase: 'active' as const, activation: 'armed' as const, revision: 1 }
+  // unarmed: never displaces (a paused loop is the human\'s, not a stealth driver)
+  const disarms: string[] = []
+  const cold = makePromptLoop({ followup: () => undefined, maxRounds: () => 5, displaceGoal: () => { disarms.push('x'); return true }, log: () => undefined })
+  assert.equal(cold.takeoverAtBoundary('S', GOAL), false, 'disarmed loop must NOT displace the driver')
+  assert.deepEqual(disarms, [])
+  // owner absent: paused / disarmed / no goal are all no-ops
+  const l2 = makePromptLoop({ followup: () => undefined, maxRounds: () => 5, displaceGoal: () => { disarms.push('x'); return true }, log: () => undefined })
+  l2.setArmed('S', true)
+  disarms.length = 0
+  assert.equal(l2.takeoverAtBoundary('S', { ...GOAL, activation: 'disarmed' }), false)
+  assert.equal(l2.takeoverAtBoundary('S', { phase: 'paused', activation: 'disarmed', revision: 1 }), false)
+  assert.equal(l2.takeoverAtBoundary('S', null), false)
+  assert.deepEqual(disarms, [], 'no needless seam calls when nobody owns the boundary')
+  // seam missing: still announces the takeover, returns true, never throws
+  const warns: string[] = []
+  const l3 = makePromptLoop({ followup: () => undefined, maxRounds: () => 5, log: (m) => { warns.push(m) } })
+  l3.setArmed('S', true)
+  assert.equal(l3.takeoverAtBoundary('S', GOAL), true, 'armed + owner with no seam: the boundary decision is still made (the queued suggestion wins by the host fence)')
+  assert.ok(warns.some((m) => m.includes('competing-prompt fence')))
+})

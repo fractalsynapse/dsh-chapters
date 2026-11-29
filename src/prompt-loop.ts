@@ -63,6 +63,20 @@ export interface PromptLoop {
   setArmed(sessionId: string, on: boolean): { autorun: AutorunFlag; fired: number; displaced: boolean }
   /** A human took the wheel: disarm now, keep the offer visible, and say why. */
   disarmForHuman(sessionId: string): AutorunFlag
+  /**
+   * #626: the boundary-time takeover. Called SYNCHRONOUSLY at the `turn/end`
+   * event — before generation starts and long before the offer lands (~+4.7 s,
+   * measured). The host goal driver queues its fixed round ~+200 ms after the
+   * boundary (status-idle trigger), so the ready-time branch in `maybeFire`
+   * arrives AFTER the race was decided: 0.2.65 lost every boundary that way
+   * (live falsification 06:25:07, issue #626). When the loop is armed and the
+   * driver owns the boundary, this re-asserts the displacement NOW: the driver's
+   * own gates (`drivable()` reads activation; `readyToDrive` yields to a queued
+   * next-turn message) then stand it down, and `maybeFire` fires the fresh
+   * directive into an idle edge when it lands. Returns whether a takeover was
+   * taken (armed + owner); no goal/no arm/no owner ⇒ untouched.
+   */
+  takeoverAtBoundary: (sessionId: string, goal: GoalSignal | null) => boolean
   /** Called after the runner persisted a `ready` offer. Fires at most one turn per offer. */
   /**
    * `goal` is the LIVE goal signal from the service, or null when there is no goal. Passing it in rather than
@@ -116,6 +130,24 @@ export function makePromptLoop(deps: PromptLoopDeps): PromptLoop {
       s.armed = 'disarmed'
       note(`prompt: autorun disarmed for ${id} — a human prompt took the wheel`)
       return s.armed
+    },
+
+    takeoverAtBoundary(id, goal) {
+      const s = slot(id)
+      if (s.armed !== 'armed') return false
+      if (!goalDriverOwnsTheTurn(goal)) return false
+      let taken = false
+      if (deps.displaceGoal !== undefined) {
+        try { taken = deps.displaceGoal(id) === true } catch (error: unknown) {
+          deps.warn?.(`prompt: boundary takeover could not disarm the goal driver for ${id}: ${String((error as Error)?.message ?? error)}`)
+        }
+      }
+      // Spoken at the boundary second, so the log answers "who owns this turn"
+      // with a timestamp, not a guess (#61: deliver what you know).
+      deps.log?.(`prompt: TAKING the boundary from the goal driver at turn end for ${id} — the fixed round stands down BEFORE it can queue; the fresh directive lands with the offer (${taken
+        ? 'goal continuation disarmed; the objective is unchanged'
+        : 'displacement seam unavailable — the queued suggestion will still win the edge by the host driver competing-prompt fence'})`)
+      return true
     },
 
     maybeFire(id, state, goal = null) {

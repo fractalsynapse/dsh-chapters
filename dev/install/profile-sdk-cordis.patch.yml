@@ -4,10 +4,10 @@
 # (ui-settings-general, ui-theme, ui-chat, directory-picker*) — those target
 # client/UI entries the sdk composition never mounts. Everything that matters
 # to hosted agents rides here: the Alibaba/Qwen token-plan marketplace, the
-# local vLLM provider override (baseURL/apiKeyEnv env-interpolated at boot),
+# (vLLM removed #629) provider overrides env-interpolated at boot:
 # default model + chapters preset, tinyfish/codegraph configs, llm-gate, and
 # fetch-timeouts. The entrypoint's generate_profile_patch() prepends the
-# `local:` provider into the llm-pi-ai row below — patch rows REPLACE whole
+# real providers only — the llm-pi-ai row below carries qwen-token-plan; rows REPLACE whole
 # config blocks on 0.2.x (base README "Overrides replace whole settings
 # blocks"), so BOTH routes must live in one row or the marketplace vanishes.
 
@@ -101,13 +101,7 @@
   config:
     default: chapters
 
-- id: llm-gate
-  config:
-    providers:
-      local:
-        maxConcurrent: 4
-        maxQueued: 16
-        queueTimeoutMs: 7200000
+# (llm-gate local: row removed #629 — no local model server exists in the dev stack)
 
 - id: fetch-timeouts
   config:

@@ -52,7 +52,79 @@ required journey, a gate with no observations, or an unexercised assertion leave
 its claim unverified. Record failures and missing evidence, and keep applicable
 acceptance open until the evidence exists or the maintainer explicitly decides otherwise.
 
+## Failure Review (MANDATORY — read docs/failure-review.md often)
+
+[docs/failure-review.md](docs/failure-review.md) is the root-cause record of the 0.2.62→0.2.65
+arc, where four consecutive releases each shipped a serious Suggested-Next-Step defect (queued
+injections and a hidden bar #609; a client-side second firing authority #613; autorun mute beside
+an armed goal #620; a takeover placed where it could not win the boundary race #626). Its core
+finding: every failure was two components owning one truth, tested with collapsed time, defended
+as design, and shipped without running the maintainer's own journey. Before designing behavior,
+before releasing, and on every maintainer symptom, apply the skill
+[.dsh/skills/failure-review/SKILL.md](.dsh/skills/failure-review/SKILL.md). The non-negotiables:
+
+- **Journey before ship.** The user-visible contract is executed end-to-end against the exact
+  candidate (live session or rig boot of the tarball) with the transcript posted on the release
+  issue, before publishing. The standing journey table (J1–J5) lives in the failure review; a
+  behavior whose journey the rig cannot run (e.g. goal + autorun together) gets a rig leg or an
+  explicit "unproven until live" acceptance box — never a silent gap.
+- **Writers/readers ledger per fact.** Any PR changing a mutable fact (row field, flag,
+  precedence) enumerates EVERY writer and reader across `src/` including `src/client/`, states
+  what the change does to each, and labels itself PARTIAL (same-day follow-up issue) if it
+  covers less than all. Client mirrors defer to the server; a mirror that can disagree is a bug.
+- **Race fixes are tested on the event timeline with measured latencies** (driver commits at
+  ~+200 ms idle; generation lands at ~+4.7 s; poll cadence), by driving the sequence, not by
+  calling the predicate with pre-resolved inputs. Zero-latency unit rows cannot close an ordering
+  defect — never cite them as if they could.
+- **The site-doc promise outranks the local rule.** Behavior issues quote the promise they serve.
+  When a maintainer's symptom contradicts a "by design" defense, the design is the candidate bug.
+- **No claim from unreadable output.** Garbled or truncated tool results mean re-run, not narrate.
+  Release ritual strictly: CI green on the candidate → merge → fetch → verify tree → tag → publish
+  → tarball verifier with discrimination rehearsal → main→staging sync → close with real outputs.
+- **Speed yields to correctness.** Rapid consecutive releases to answer symptoms produced the next
+  incident three times. One shipped fix with its journey proven beats three fast ones.
+
+## Development Instance (MANDATORY verification path)
+
+The repo-owned dev stack (`dev/install/`, issue #629) is how claims become facts.
+It runs the REAL harness with the maintainer's OWN model configuration and
+credentials: the live profile patch and credentials document mount read-only and
+ride verbatim; container rows go through a separate `--patch` overlay. No local
+model server exists in this repo — vLLM was removed.
+
+Daily loop (from `dev/install/`, key exported in the shell):
+
+```bash
+./dev.sh up      # web UI + SDK gateway; refuses to boot without the provider key
+./dev.sh url     # UI address incl. the login token
+./dev.sh proof   # external-app real-model roundtrip: initialize → prompt → answer → idle
+./dev.sh test <npm script>   # repo test chain inside dsh-test
+./dev.sh logs    # follow both services
+./dev.sh down
+```
+
+Binding rules:
+
+- **Nothing user-visible ships unproven.** Before any release tag, the behavior's
+  journey (J1–J5 in `docs/failure-review.md`) is EXECUTED on this instance (or the
+  rig in `MODE=live` via `./dev.sh test npm run test:e2e:live` / `scripts/e2e-one.sh`)
+  against real models, and the transcript — event sequences, `[auto]` turns, log
+  lines — is quoted on the release issue. `dev.sh proof` must be green as the API
+  precondition. A release whose journey was skipped is mislabeled: its acceptance
+  stays open, stated as such in the changelog.
+- **Rebuild on trust, not on tags:** after merging to staging, `docker compose
+  build dsh-web` then `up -d --force-recreate` — the images bake the repo source;
+  a stale image once booted a deleted entrypoint (`#629` field evidence).
+- **Secrets policy:** keys travel ONLY as environment passthrough
+  (`QWEN_TOKEN_PLAN_API_KEY`, `TINYFISH_API_KEY`). Never in compose files, never
+  in git, never in logs — the entrypoint echoes states, never values (pinned).
+- **Isolation:** published ports bind host loopback (3081/8765); the live instance
+  on 3080 and the maintainer's running loops are never touched or restarted by
+  dev work. The gateway hosts its own volume workspace — one store never serves
+  two registries.
+
 ## Find the governing record
+
 
 | Question | Record |
 | --- | --- |
@@ -65,6 +137,8 @@ acceptance open until the evidence exists or the maintainer explicitly decides o
 | Isolated build, harness boot, tapes and parity | [Development](docs/development.md), [dev install](dev/install/README.md) |
 | Which harness versions are supported and where each seam breaks | the host-matrix record in [Verification](docs/verify.md); run `bash scripts/host-matrix.sh` (nightly workflow `host-matrix.yml`) |
 | Claims, field checks and reproduction | [Verification record](docs/verify.md) |
+| **Why the last releases broke, and the binding procedure that follows** | **[Failure review](docs/failure-review.md)** |
+| The dev instance daily loop, real-model journeys, and pre-release proof | **[Dev platform](dev/install/README.md)** (`dev.sh`), enforced above |
 | Dated results, corrections and open work | [Project state](docs/project-state.md), [backlog](docs/backlog.md) |
 
 Read the relevant governing record before implementing changes in its area. Knowledge
