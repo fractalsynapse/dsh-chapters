@@ -8,7 +8,7 @@
 #   - Agent loop config (parallel tool calls)
 #   - Directory picker pinned to in-browser mode
 #   - Plugin configs (tinyfish, codegraph, chapters preset)
-#   - Dev overrides (local LLM provider, llm-gate, fetch-timeouts)
+#   - Dev overrides (fetch-timeouts; local vLLM removed #629)
 #
 # The installer checks for each section before appending, so re-running is safe.
 
@@ -132,13 +132,7 @@
   config:
     default: chapters
 
-- id: llm-gate
-  config:
-    providers:
-      local:
-        maxConcurrent: 4
-        maxQueued: 16
-        queueTimeoutMs: 7200000
+# (llm-gate local: row removed #629 — no local model server exists in the dev stack)
 
 - id: fetch-timeouts
   config:

@@ -1,116 +1,73 @@
-# DSH Chapters — Complete Development & Test Platform
+# DSH Chapters — Development instance on REAL models (#629)
 #
-# A self-contained stack: DSH Web UI + vLLM model server + test runner.
-# Everything runs locally — no external API keys required for core operation.
+# One command: `docker compose up -d` starts
+#   dsh-web        — the full Web UI (real UX, your browser)
+#   dsh-agent-api  — the SDK API gateway (other applications hook in)
+# and keeps dsh-test on demand (docker compose run --rm dsh-test <cmd>).
+#
+# NO LOCAL MODEL SERVER EXISTS ANYMORE (#629): vLLM was removed from this repo.
+# The harness runs YOUR model services with YOUR credentials:
+#   - configuration: your live profile patch (cordis.patch.yml) is bind-mounted
+#     READ-ONLY and used verbatim; container necessities ride a separate
+#     launcher overlay (--patch), never your file.
+#   - credentials: environment passthrough ONLY (QWEN_TOKEN_PLAN_API_KEY,
+#     TINYFISH_API_KEY) — nothing is copied into git, nothing is logged.
+#   - workspace: THIS REPO is mounted at /workspace (rw) — live sessions do
+#     real chapters/goals/enrichment work on the real codebase.
 #
 # Usage:
-#   Full stack (GPU):     docker compose up -d
-#   Web UI only:          docker compose up -d dsh-web
-#   Build all:            docker compose build
-#   Logs:                 docker compose logs -f
-#   Run tests:            docker compose exec dsh-test npm run test:e2e:replay
-#   Stop:                 docker compose down
-#   Full cleanup:         docker compose down -v --remove-orphans
+#   start:      ./dev.sh up          (or DSH_USER_CONFIG=... docker compose up -d)
+#   UI:         http://localhost:${DSH_PORT:-3081}  (token: ./dev.sh url)
+#   API proof:  ./dev.sh proof       (external roundtrip on your real model)
+#   unit/e2e:   docker compose run --rm dsh-test npm run test:unit
+#   stop:       docker compose down     purge state: docker compose down -v
 #
-# Services:
-#   dsh-web    — DSH with full Web UI on port 3080
-#   vllm       — Qwen3-4B-AWQ serving inference + systemone on port 8080
-#   dsh-test   — Node.js + Playwright + Chromium for acceptance testing
+# Ports are published on 127.0.0.1 ONLY: this box already runs the live dsh on
+# 3080, and the API surface executes code — loopback plus token is the boundary.
 
 name: dsh-chapters-dev
 
 services:
-  # ── vLLM Model Server ──────────────────────────────────────────────────────
-  # Serves Qwen3-4B-AWQ under two model names:
-  #   qwen3-4b-instruct   — general inference / agent conversations
-  #   qwen3-4b-systemone  — decision model endpoint
-  # Both resolve to the same weights; the distinction is semantic routing.
-  vllm:
-    build:
-      context: .
-      dockerfile: vllm.Dockerfile
-    image: dsh-vllm:${IMAGE_TAG:-latest}
-    container_name: dsh-vllm
-    restart: unless-stopped
-    ports:
-      - "${VLLM_PORT:-8080}:8080"
-    environment:
-      MODEL_ID: ${VLLM_MODEL_ID:-Qwen/Qwen3-4B-AWQ}
-      SERVED_NAMES: ${VLLM_SERVED_NAMES:-qwen3-4b-instruct qwen3-4b-systemone}
-      MAX_MODEL_LEN: ${VLLM_MAX_MODEL_LEN:-32768}
-      GPU_MEMORY_UTILIZATION: ${VLLM_GPU_MEM:-0.75}
-      TENSOR_PARALLEL_SIZE: ${VLLM_TP_SIZE:-1}
-      HUGGING_FACE_HUB_TOKEN: ${HF_TOKEN:-}
-    volumes:
-      - vllm-cache:/root/.cache/huggingface
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
-    healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
-      interval: 15s
-      timeout: 5s
-      retries: 30
-      start_period: 120s
-    networks:
-      - dsh-net
-
-  # ── DSH Web UI Service ─────────────────────────────────────────────────────
+  # ── DSH Web UI ───────────────────────────────────────────────────────────────
   dsh-web:
     build:
       context: ../..
       dockerfile: dev/install/Dockerfile
       args:
-        DSH_HOST_VERSION: ${DSH_HOST_VERSION:-latest}
+        # pinned to the maintainer's live host — floating `latest` made two
+        # images share a tag and hid seam drift (the #54 lesson)
+        DSH_HOST_VERSION: ${DSH_HOST_VERSION:-0.2.2-rc.5}
     image: dsh-chapters-dev:${IMAGE_TAG:-latest}
     container_name: dsh-chapters-dev
     restart: unless-stopped
-    depends_on:
-      vllm:
-        condition: service_healthy
     ports:
-      - "${DSH_PORT:-3080}:3080"
+      - "127.0.0.1:${DSH_PORT:-3081}:3090" # host loopback -> container forwarder -> dsh loopback:3080 (#629: loopback-only binds were unreachable through published ports — measured RST)
     environment:
-      # LLM — points at the vLLM service by default
-      LLM_BASE_URL: ${LLM_BASE_URL:-http://vllm:8080/v1}
-      LLM_MODEL: ${LLM_MODEL:-qwen3-4b-instruct}
-      LLM_CONTEXT_WINDOW: ${LLM_CONTEXT_WINDOW:-32768}
-      LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-15000}
-      LOCAL_API_KEY: ${LOCAL_API_KEY:-sk-local}
-      # SystemOne decision endpoint (same vLLM, different model name)
-      SYSTEMONE_BASE_URL: ${SYSTEMONE_BASE_URL:-http://vllm:8080/v1}
-      SYSTEMONE_MODEL: ${SYSTEMONE_MODEL:-qwen3-4b-systemone}
-      # Plugin API keys (optional — marketplace features need these)
+      # credentials & provider, straight from your shell (NEVER committed)
       QWEN_TOKEN_PLAN_API_KEY: ${QWEN_TOKEN_PLAN_API_KEY:-}
       TINYFISH_API_KEY: ${TINYFISH_API_KEY:-}
-      # DSH configuration — the container always binds 3080 INSIDE itself;
-      # DSH_PORT only picks the host-side port of the mapping below.
+      # template-mode fallback only; the mounted live config wins
+      LLM_PROVIDER: ${LLM_PROVIDER:-qwen-token-plan}
+      LLM_MODEL: ${LLM_MODEL:-qwen3.8-flash}
+      # your live profile patch, mounted read-only below
+      DSH_USER_CONFIG: /user-config/cordis.patch.yml
       DSH_PORT: "3080"
-      # 0.2.x refuses --host 0.0.0.0 (RCU safety, startup.js); bind loopback and
-      # reach the UI through the published port mapping instead.
       DSH_HOST: "127.0.0.1"
       DSH_HOME: /dsh-home
     volumes:
       - dsh-sessions:/dsh-home/sessions
       - dsh-storage:/dsh-home/storages
-      # Credentials are NOT a volume: a named volume mounted at a FILE path is
-      # created as an empty DIRECTORY (mode 755) when the image has no file
-      # there, and credentials-local refuses any world-readable credentials
-      # document — a permanent restart loop. The entrypoint seeds the file with
-      # mode 600 instead; nothing here needs it persisted (API keys ride in via
-      # env: LOCAL_API_KEY / QWEN_TOKEN_PLAN_API_KEY).
+      - ${DSH_USER_CONFIG_HOST:-${HOME}/.dsh/profiles/web/cordis.patch.yml}:/user-config/cordis.patch.yml:ro
+      - ${DSH_USER_CREDENTIALS:-${HOME}/.dsh/.credentials.yaml}:/user-config/.credentials.yaml:ro
+      # live sessions (#629): THIS repo, read-write — chapters/enrichment land in
+      # .dsh-chapters/ (gitignored); the agent works on the real codebase.
+      - ../../:/workspace
     extra_hosts:
       - "host.docker.internal:host-gateway"
     healthcheck:
-      # No /api/health route exists on host 0.2.x (measured: 404 even authenticated),
-      # and the SPA index answers 401 until a browser completes the token exchange —
-      # an HTTP-status probe can never go green from inside. TCP connect instead;
-      # node is guaranteed present in this image.
-      test: ["CMD", "node", "-e", "const n=require(\"net\"),s=n.connect(3080,\"127.0.0.1\",()=>{s.end();process.exit(0)});s.on(\"error\",()=>process.exit(1))"]
+      # dsh web has no HTTP status reachable from inside pre-token-exchange
+      # (measured, #25); probe the published path through the forwarder.
+      test: ["CMD", "node", "-e", "const n=require(\"net\"),s=n.connect(3090,\"127.0.0.1\",()=>{s.end();process.exit(0)});s.on(\"error\",()=>process.exit(1))"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -118,37 +75,72 @@ services:
     networks:
       - dsh-net
 
-  # ── DSH Test Runner ────────────────────────────────────────────────────────
-  # Full CI-capable test environment: Node.js 22, Playwright, Chromium.
-  # Mounts the repo source so edits are reflected without rebuild.
-  # Usage:
-  #   docker compose run --rm dsh-test npm run test:e2e:replay
-  #   docker compose run --rm dsh-test npm run test:unit
-  #   docker compose exec dsh-test bash   # interactive shell
+  # ── SDK API gateway — the hook for OTHER applications (#629) ────────────────
+  # WebSocket JSON-RPC (newline frames, one per message) to `dsh --profile sdk`
+  # children, chapters preset mounted. Auth: dsh-auth.<token> subprotocol.
+  # Token: pin GATEWAY_TOKEN or read the generated one (./dev.sh token).
+  dsh-agent-api:
+    image: dsh-chapters-dev:${IMAGE_TAG:-latest}
+    container_name: dsh-chapters-sdk
+    restart: unless-stopped
+    depends_on:
+      dsh-web:
+        condition: service_started
+        required: false
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT:-8765}:8765"
+    environment:
+      DSH_ROLE: gateway
+      QWEN_TOKEN_PLAN_API_KEY: ${QWEN_TOKEN_PLAN_API_KEY:-}
+      TINYFISH_API_KEY: ${TINYFISH_API_KEY:-}
+      LLM_PROVIDER: ${LLM_PROVIDER:-qwen-token-plan}
+      LLM_MODEL: ${LLM_MODEL:-qwen3.8-flash}
+      DSH_USER_CONFIG: /user-config/cordis.patch.yml
+      GATEWAY_TOKEN: ${GATEWAY_TOKEN:-}
+      GATEWAY_API_KEYS: ${GATEWAY_API_KEYS:-}
+      GATEWAY_PORT: "8765"
+      GATEWAY_IDLE_MS: "${GATEWAY_IDLE_MS:-1800000}"
+      DSH_HOME: /dsh-home
+      DSH_GATEWAY_BIND: "0.0.0.0" # namespaced inside; loopback-published outside
+    volumes:
+      - dsh-sdk-home:/dsh-home
+      # #629: hosted sessions get their OWN volume workspace — the repo mount is
+      # web-owned. Two registries minting chapter numbers into one shared store
+      # is split-fact ownership (the failure-review pattern), so it never ships.
+      - dsh-sdk-workspace:/workspace
+      - ${DSH_USER_CONFIG_HOST:-${HOME}/.dsh/profiles/web/cordis.patch.yml}:/user-config/cordis.patch.yml:ro
+      - ${DSH_USER_CREDENTIALS:-${HOME}/.dsh/.credentials.yaml}:/user-config/.credentials.yaml:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8765/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    networks:
+      - dsh-net
+
+  # ── Test runner (on demand — not part of `up`) ──────────────────────────────
+  # docker compose run --rm dsh-test npm run test:unit
+  # docker compose run --rm dsh-test npm run test:e2e:replay
+  # docker compose run --rm dsh-test npm run test:e2e:live   # real models, your keys
   dsh-test:
+    profiles: ["test"]
     build:
       context: ../..
       dockerfile: dev/install/test.Dockerfile
     image: dsh-chapters-test:${IMAGE_TAG:-latest}
-    container_name: dsh-chapters-test
-    depends_on:
-      vllm:
-        condition: service_healthy
     environment:
-      # Point tests at the vLLM service
-      LLM_BASE_URL: http://vllm:8080/v1
-      LLM_MODEL: qwen3-4b-instruct
-      LOCAL_API_KEY: sk-local
-      SYSTEMONE_BASE_URL: http://vllm:8080/v1
-      SYSTEMONE_MODEL: qwen3-4b-systemone
-      # Playwright config
+      QWEN_TOKEN_PLAN_API_KEY: ${QWEN_TOKEN_PLAN_API_KEY:-}
+      TINYFISH_API_KEY: ${TINYFISH_API_KEY:-}
+      LLM_PROVIDER: ${LLM_PROVIDER:-qwen-token-plan}
+      LLM_MODEL: ${LLM_MODEL:-qwen3.8-flash}
       PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
       CI: "true"
       NODE_ENV: test
     volumes:
-      # Mount repo source for live editing during test development
-      - ../../:/workspace:ro
-      # Persist test results and coverage reports
+      - ../../:/workspace
       - test-results:/workspace/test-results
       - coverage:/workspace/coverage
     working_dir: /workspace
@@ -160,8 +152,10 @@ volumes:
     name: dsh-chapters-sessions
   dsh-storage:
     name: dsh-chapters-storage
-  vllm-cache:
-    name: dsh-vllm-cache
+  dsh-sdk-workspace:
+    name: dsh-chapters-sdk-workspace
+  dsh-sdk-home:
+    name: dsh-chapters-sdk-home
   test-results:
     name: dsh-test-results
   coverage:
