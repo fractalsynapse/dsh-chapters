@@ -70,3 +70,11 @@ test('the ignored dev home is copied through a filter that provably drops every 
   assert.match(boot, /e2e-profile-base/, 'that base is named, not improvised')
   assert.match(boot, /dsh-host-lock/, 'and the host binary resolves from the pinned hermetic install')
 })
+
+test('#617: the rig chapters patch row carries id AND name — id-only rows leave store-root replacement to merge order', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'tests', 'e2e', 'boot.ts'), 'utf8')
+  const i = src.indexOf("const row = `- id: '@fractalsynapse/dsh-chapters'")
+  assert.ok(i > 0, 'rig row template found')
+  const seg = src.slice(i, i + 300)
+  assert.match(seg, /name: '@fractalsynapse\/dsh-chapters'/, 'the row must name the entry, or the host may append rather than REPLACE — the #617 enrich-flake root (store root resolved by merge-order coin, archive vanished from the polled home)')
+})
