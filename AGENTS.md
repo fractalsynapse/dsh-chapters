@@ -52,6 +52,38 @@ required journey, a gate with no observations, or an unexercised assertion leave
 its claim unverified. Record failures and missing evidence, and keep applicable
 acceptance open until the evidence exists or the maintainer explicitly decides otherwise.
 
+## Failure Review (MANDATORY — read docs/failure-review.md often)
+
+[docs/failure-review.md](docs/failure-review.md) is the root-cause record of the 0.2.62→0.2.65
+arc, where four consecutive releases each shipped a serious Suggested-Next-Step defect (queued
+injections and a hidden bar #609; a client-side second firing authority #613; autorun mute beside
+an armed goal #620; a takeover placed where it could not win the boundary race #626). Its core
+finding: every failure was two components owning one truth, tested with collapsed time, defended
+as design, and shipped without running the maintainer's own journey. Before designing behavior,
+before releasing, and on every maintainer symptom, apply the skill
+[.dsh/skills/failure-review/SKILL.md](.dsh/skills/failure-review/SKILL.md). The non-negotiables:
+
+- **Journey before ship.** The user-visible contract is executed end-to-end against the exact
+  candidate (live session or rig boot of the tarball) with the transcript posted on the release
+  issue, before publishing. The standing journey table (J1–J5) lives in the failure review; a
+  behavior whose journey the rig cannot run (e.g. goal + autorun together) gets a rig leg or an
+  explicit "unproven until live" acceptance box — never a silent gap.
+- **Writers/readers ledger per fact.** Any PR changing a mutable fact (row field, flag,
+  precedence) enumerates EVERY writer and reader across `src/` including `src/client/`, states
+  what the change does to each, and labels itself PARTIAL (same-day follow-up issue) if it
+  covers less than all. Client mirrors defer to the server; a mirror that can disagree is a bug.
+- **Race fixes are tested on the event timeline with measured latencies** (driver commits at
+  ~+200 ms idle; generation lands at ~+4.7 s; poll cadence), by driving the sequence, not by
+  calling the predicate with pre-resolved inputs. Zero-latency unit rows cannot close an ordering
+  defect — never cite them as if they could.
+- **The site-doc promise outranks the local rule.** Behavior issues quote the promise they serve.
+  When a maintainer's symptom contradicts a "by design" defense, the design is the candidate bug.
+- **No claim from unreadable output.** Garbled or truncated tool results mean re-run, not narrate.
+  Release ritual strictly: CI green on the candidate → merge → fetch → verify tree → tag → publish
+  → tarball verifier with discrimination rehearsal → main→staging sync → close with real outputs.
+- **Speed yields to correctness.** Rapid consecutive releases to answer symptoms produced the next
+  incident three times. One shipped fix with its journey proven beats three fast ones.
+
 ## Find the governing record
 
 | Question | Record |
@@ -65,6 +97,7 @@ acceptance open until the evidence exists or the maintainer explicitly decides o
 | Isolated build, harness boot, tapes and parity | [Development](docs/development.md), [dev install](dev/install/README.md) |
 | Which harness versions are supported and where each seam breaks | the host-matrix record in [Verification](docs/verify.md); run `bash scripts/host-matrix.sh` (nightly workflow `host-matrix.yml`) |
 | Claims, field checks and reproduction | [Verification record](docs/verify.md) |
+| **Why the last releases broke, and the binding procedure that follows** | **[Failure review](docs/failure-review.md)** |
 | Dated results, corrections and open work | [Project state](docs/project-state.md), [backlog](docs/backlog.md) |
 
 Read the relevant governing record before implementing changes in its area. Knowledge
