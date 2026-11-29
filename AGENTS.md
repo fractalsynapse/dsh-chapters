@@ -84,7 +84,47 @@ before releasing, and on every maintainer symptom, apply the skill
 - **Speed yields to correctness.** Rapid consecutive releases to answer symptoms produced the next
   incident three times. One shipped fix with its journey proven beats three fast ones.
 
+## Development Instance (MANDATORY verification path)
+
+The repo-owned dev stack (`dev/install/`, issue #629) is how claims become facts.
+It runs the REAL harness with the maintainer's OWN model configuration and
+credentials: the live profile patch and credentials document mount read-only and
+ride verbatim; container rows go through a separate `--patch` overlay. No local
+model server exists in this repo — vLLM was removed.
+
+Daily loop (from `dev/install/`, key exported in the shell):
+
+```bash
+./dev.sh up      # web UI + SDK gateway; refuses to boot without the provider key
+./dev.sh url     # UI address incl. the login token
+./dev.sh proof   # external-app real-model roundtrip: initialize → prompt → answer → idle
+./dev.sh test <npm script>   # repo test chain inside dsh-test
+./dev.sh logs    # follow both services
+./dev.sh down
+```
+
+Binding rules:
+
+- **Nothing user-visible ships unproven.** Before any release tag, the behavior's
+  journey (J1–J5 in `docs/failure-review.md`) is EXECUTED on this instance (or the
+  rig in `MODE=live` via `./dev.sh test npm run test:e2e:live` / `scripts/e2e-one.sh`)
+  against real models, and the transcript — event sequences, `[auto]` turns, log
+  lines — is quoted on the release issue. `dev.sh proof` must be green as the API
+  precondition. A release whose journey was skipped is mislabeled: its acceptance
+  stays open, stated as such in the changelog.
+- **Rebuild on trust, not on tags:** after merging to staging, `docker compose
+  build dsh-web` then `up -d --force-recreate` — the images bake the repo source;
+  a stale image once booted a deleted entrypoint (`#629` field evidence).
+- **Secrets policy:** keys travel ONLY as environment passthrough
+  (`QWEN_TOKEN_PLAN_API_KEY`, `TINYFISH_API_KEY`). Never in compose files, never
+  in git, never in logs — the entrypoint echoes states, never values (pinned).
+- **Isolation:** published ports bind host loopback (3081/8765); the live instance
+  on 3080 and the maintainer's running loops are never touched or restarted by
+  dev work. The gateway hosts its own volume workspace — one store never serves
+  two registries.
+
 ## Find the governing record
+
 
 | Question | Record |
 | --- | --- |
@@ -98,6 +138,7 @@ before releasing, and on every maintainer symptom, apply the skill
 | Which harness versions are supported and where each seam breaks | the host-matrix record in [Verification](docs/verify.md); run `bash scripts/host-matrix.sh` (nightly workflow `host-matrix.yml`) |
 | Claims, field checks and reproduction | [Verification record](docs/verify.md) |
 | **Why the last releases broke, and the binding procedure that follows** | **[Failure review](docs/failure-review.md)** |
+| The dev instance daily loop, real-model journeys, and pre-release proof | **[Dev platform](dev/install/README.md)** (`dev.sh`), enforced above |
 | Dated results, corrections and open work | [Project state](docs/project-state.md), [backlog](docs/backlog.md) |
 
 Read the relevant governing record before implementing changes in its area. Knowledge
