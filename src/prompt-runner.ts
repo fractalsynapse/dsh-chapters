@@ -118,8 +118,22 @@ export function makePromptRoundRunner(deps: PromptRunnerDeps): (session: { id: s
     const next = prev.then(job, job)
     chains.set(id, next.then(() => undefined, () => undefined))
   }
-  const write = async (id: string, next: PromptSuggestionState): Promise<void> => {
-    await deps.store.mutate(id, (row) => ({ ...row, promptSuggestion: next }))
+  // #624: terminal writes carry the boundary that OWNS them. A write lands only while the row is
+  // still `analyzing` for that same turnSeq — if anything moved the plane on (a turn started, a
+  // command write), the generation result is stale by definition and DROPS rather than clobbering.
+  // The runner's section() chain serialises this within one session today; the guard is what keeps
+  // it true when anything else ever writes, and it makes the running line unbreakable.
+  const write = async (id: string, next: PromptSuggestionState, ownerTurn?: number): Promise<boolean> => {
+    let landed = false
+    await deps.store.mutate(id, (row) => {
+      if (ownerTurn !== undefined) {
+        const cur = row.promptSuggestion ?? noSuggestion
+        if (cur.status !== 'analyzing' || cur.turnSeq !== ownerTurn) return row
+      }
+      landed = true
+      return { ...row, promptSuggestion: next }
+    })
+    return landed
   }
 
   // #583: a failed offer must not silently stall an ARMED loop — the maintainer's rule for every
@@ -180,30 +194,35 @@ export function makePromptRoundRunner(deps: PromptRunnerDeps): (session: { id: s
       status: 'ready', text: offer.text, turnSeq, error: '', at: deps.now(),
       intent: offer.intent, goalRevision: out.goalRevision ?? null,
         }
-        await write(id, ready)
+        const landed = await write(id, ready, turnSeq)
+        retryState.delete(id) // boundary resolved (or dropped) — no re-decides outstanding
+        if (!landed) {
+          deps.log?.(`prompt: offer dropped for ${id} — the plane moved on while it was being generated; the running line stands (#624)`)
+          deps.pushRow?.(session, id)
+          return
+        }
         deps.pushRow?.(session, id)
         deps.log?.(`prompt: recommended next step ready for ${id} (turn ${String(turnSeq)}, ${offer.intent})`)
         deps.onReady?.(id, ready)
-        retryState.delete(id) // boundary resolved: no re-decides outstanding
         return
       }
       if (out.quiet === true) {
         // #609: 'nothing to recommend' is IDLE, not off — the feature is enabled and waiting.
         // Maintainer rule: with a defining model the bar is ALWAYS visible; off-vs-idle is the
         // difference between 'switched off' and 'listening' (#113's principle, now enforced).
-        await write(id, { ...noSuggestion, status: 'idle', turnSeq: null })
+        await write(id, { ...noSuggestion, status: 'idle', turnSeq: null }, turnSeq)
         deps.pushRow?.(session, id)
         deps.log?.(`prompt: nothing to recommend for ${id} — bar stays silent`)
         return
       }
-      await write(id, { ...noSuggestion, status: 'failed', turnSeq, error: out.reason ?? 'the suggestion call returned nothing', at: deps.now() })
+      await write(id, { ...noSuggestion, status: 'failed', turnSeq, error: out.reason ?? 'the suggestion call returned nothing', at: deps.now() }, turnSeq)
       deps.pushRow?.(session, id)
       deps.warn?.(`prompt: generation failed for ${id}: ${out.reason ?? 'unknown'}`)
       scheduleRetry(session, turnSeq)
     } catch (error) {
       // A failed generation is a DELIVERED failure (#61): the bar shows it, it does not vanish.
       const message = String((error as Error)?.message ?? error).slice(0, 200)
-      await write(id, { ...noSuggestion, status: 'failed', turnSeq, error: message, at: deps.now() }).catch(() => undefined)
+      await write(id, { ...noSuggestion, status: 'failed', turnSeq, error: message, at: deps.now() }, turnSeq).catch(() => undefined)
       deps.pushRow?.(session, id)
       deps.warn?.(`prompt: generation threw for ${id}: ${message}`)
       scheduleRetry(session, turnSeq)
@@ -227,7 +246,9 @@ export function makePromptRoundRunner(deps: PromptRunnerDeps): (session: { id: s
           let superseded = false
           await deps.store.mutate(sid, (row) => {
             const cur = row.promptSuggestion ?? noSuggestion
-            if (cur.status !== 'ready') return row
+            // #624: an in-flight generation belongs to the boundary that just died too — the epoch
+            // ends here, and its terminal write (ownership-guarded) will drop against this row.
+            if (cur.status !== 'ready' && cur.status !== 'analyzing') return row
             superseded = true
             return { ...row, promptSuggestion: { ...noSuggestion, status: 'running', turnSeq: null, at: deps.now() } }
           })

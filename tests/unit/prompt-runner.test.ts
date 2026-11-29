@@ -295,3 +295,45 @@ test('#620: after a supersede, the next turn/end regenerates normally — the ro
   assert.equal(last.status, 'ready', 'fresh offer for the new boundary — the round cycle keeps its eye open')
   assert.equal(last.turnSeq, 60)
 })
+
+// ─────────────── #624: boundary ownership of terminal writes ───────────────
+
+test('#624: a plane that moved on mid-generation DROPS the stale terminal write — no resurrection, no clobber', async () => {
+  const { makePromptRoundRunner } = await import('../../src/prompt-runner.ts')
+  let release: (v: unknown) => void = () => undefined
+  const gate = new Promise((res) => { release = res })
+  const row: Record<string, unknown> = {}
+  const store = { mutate: async (_id: string, fn: (r: never) => never) => { const n = fn(row as never); Object.assign(row, n); return n } }
+  const logs: string[] = []
+  let readyCalls = 0
+  const runner = makePromptRoundRunner({
+    enabled: () => true, eligible: () => true, store: store as never, now: () => 'at',
+    log: (m) => { logs.push(m) }, warn: () => {}, armed: () => true, setTimer: () => ({ cancel: () => {} }),
+    onReady: () => { readyCalls += 1 },
+    generate: async () => { await gate; return { ok: true, text: 'a late offer' } },
+  })
+  runner({ id: 'S' } as never, { type: 'turn/end', seq: 41, data: {} } as never)
+  await until(() => ((row as { promptSuggestion?: { status?: string } }).promptSuggestion?.status === 'analyzing'))
+  // the human hits off WHILE the generation is in flight: the plane moves on.
+  await store.mutate('S', ((r: Record<string, unknown>) => ({ ...r, promptSuggestion: { status: 'off', text: '', turnSeq: null, error: '', at: 'off-now', intent: 'worker-step', goalRevision: null } })) as never)
+  release(undefined)
+  await until(() => logs.some((m) => m.includes('offer dropped')))
+  // negative-window: the drop must be final — no later write resurrects the row
+  const ps = (row as { promptSuggestion?: { status?: string } }).promptSuggestion
+  assert.equal(ps?.status, 'off', 'the OFF row stands — the late ready write was dropped, not resurrected over it')
+  assert.equal(readyCalls, 0, 'and the loop never sees an onReady for a dead boundary (no fire, no queue)')
+  assert.ok(logs.some((m) => m.includes('offer dropped')), 'the drop is spoken: ' + logs.join(' | '))
+})
+
+test('#624: turn/start supersedes an in-flight analyzing epoch too — the running line covers it either way', async () => {
+  const w = world()
+  // force the row into analyzing for a turn that is NOT completing (write it directly), then a turn starts.
+  await w.f.store.mutate('S', ((r: Record<string, unknown>) => ({ ...r, promptSuggestion: { status: 'analyzing', text: '', turnSeq: 39, error: '', at: 'x', intent: 'worker-step', goalRevision: null } })) as never)
+  const before = w.writes()
+  w.run({ id: 'S' }, { type: 'turn/start', seq: 40, data: {} } as never)
+  await until(() => w.writes() > before)
+  const sup = w.f.writes[w.writes() - 1]!
+  assert.equal(sup.status, 'running', 'analyzing is a dead epoch at turn start — superseded like ready')
+  assert.equal(sup.turnSeq, null)
+  assert.ok(w.logs.some((m) => m.includes('superseded')))
+})
