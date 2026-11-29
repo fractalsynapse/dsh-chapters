@@ -154,7 +154,10 @@ export function buildChaptersTools(
     return {
       readCallerEvents: async () => [...(caller.session.snapshotEvents?.() ?? [])] as SessionEventLike[],
       getState: (sessionId) => store.get(sessionId),
-      putState: (sessionId, state) => store.put(sessionId, state),
+      // #634: putState is the new-row contract (continue-core links fresh children).
+      // If the state carries a rev, the caller read an existing row — enforce the CAS
+      // instead of letting a stale whole-row write clobber live state (#59 class).
+      putState: (sessionId, state) => store.put(sessionId, state, (state as { rev?: number }).rev),
       // `store.mutate` resolves with the written row; the port contract is fire-and-forget void, so the
       // value is deliberately dropped here rather than leaking a row into a tool result.
       mutateState: async (sessionId, fn) => { await store.mutate(sessionId, fn) },

@@ -823,7 +823,12 @@ load-bearing, not historical:
 
 - `getState` is for **reads** (ancestor walks, root resolution) and for nothing else.
 - `putState` survives only for **brand-new rows** — a child row that no other writer can hold yet
-  (`linkChild(freshSession(childId), …)` at `continue-core.ts:527`).
+  (`linkChild(freshSession(childId), …)` at `continue-core.ts:527`). Since **#634** the rule is enforced
+  by the store itself: `makeDomainStore` returns ONE instance per domain (the per-session section lock
+  was per-copy before, and two stale readers both committed `rev 0→1` — measured erasing a live
+  boundary claim), and `put` without `expectedRev` on an EXISTING row throws with the numbers instead
+  of silently last. `putState` now forwards the rev its state carries, so a tool that read an existing
+  row is CAS-checked like every other door.
 - **Every write to an EXISTING row goes through `mutateState`**, because `store.put` replaces the whole
   value: a `getState`→`putState` pair loses any commit another door made in between. The chapter allocator
   (`reserve`, `reservePlan`) runs *after* hundreds of fs writes, and the commit runs after `agents.create`

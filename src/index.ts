@@ -1520,9 +1520,11 @@ async function witness(
         title: 'witness', summary: `first boot ${new Date().toISOString()}`,
         startSeq: 0, endSeq: 0, topics: [], messages: 0, sha256: '0'.repeat(64), estimatedTokens: 0, artifacts: [],
       }
-      await store.put(WITNESS_SESSION, appendChapters(reserved.state, [record]))
+      // #634: the witness row is re-PUT after creation — that is an update, so it
+      // composes through mutate (the unguarded-put refusal would, and should, reject it).
+      await store.mutate(WITNESS_SESSION, (row) => appendChapters(row, [record]))
     } else {
-      await store.put(WITNESS_SESSION, prior)
+      await store.mutate(WITNESS_SESSION, (row) => ({ ...row, ...prior }))
     }
     out.storedChapters = (await store.get(WITNESS_SESSION)).chapters.length
   } catch (error) {
