@@ -1,0 +1,312 @@
+# Failure Review — the Suggested Next Step arc (0.2.62 → 0.2.65), 2026-11-28/29
+
+**Status: OPEN RECORD. This file is the authority on why four consecutive releases each
+shipped a serious defect, and what procedure now binds every future release.**
+
+Maintainer directive (2026-11-29, live loop stopped): *"Go through every failure you have
+caused with your haphazard release and development strategy… write that to a prominent file
+in docs… add the important information to AGENTS.md… make it a skill. We absolutely cannot
+ship a product to the public with this performance."*
+
+Read this file **before** designing any behavior that races the host, **before** cutting any
+release, and **immediately** when a maintainer reports a symptom. The enforced procedure
+lives in [.dsh/skills/failure-review/SKILL.md](../.dsh/skills/failure-review/SKILL.md);
+the distilled rules are in `AGENTS.md` § Failure Review.
+
+---
+
+## 1. The ledger
+
+Every entry: symptom → measured evidence → direct cause → why the design allowed it →
+why the test system missed it → fix → proof status. Timings are from the durable event log
+(session-30472e9d), not recollection.
+
+### F1 — #609: queued injections and the disappearing bar (shipped in 0.2.62, reported 15:02)
+
+- **Symptom.** The maintainer pressed goal play, then the bar's ▶; the bar vanished, a
+  queue card appeared, and a 15-minute-stale directive ran mid-turn.
+- **Evidence.** `15:02:13` goal resume → `15:02:15` arm + Run of the 14:47-era offer →
+  splice `target: next-turn` **behind the running goal turn** → `already pending` errors →
+  mid-step consumption → delivered-retirement wrote `off` → bar gone.
+- **Direct cause.** No running-gate on either fire path; implicit retirements wrote `off`
+  (hidden) instead of `idle` (visible).
+- **Design-level cause.** The one-engine invariant lived **in a comment** ("Displace, do
+  not defer. One loop owns the next turn") and nothing enforced it at the moment of firing.
+  #289's retirement rule and #512's immediate-arm-fire design were each locally defensible
+  and jointly produced the failure. No one ran the maintainer's actual three-click flow
+  against the shipped build before publishing.
+- **Why tests missed it.** Unit rows tested predicates in isolation at zero latency; the
+  tape projects never combined a live goal round with an armed prompt loop.
+- **Fix.** 0.2.63: `agent.status` fence on both fire paths; `idle` everywhere implicit; only
+  explicit off verbs hide the bar. Executed verify-0263 (17/17) against the tarball; 0.2.64
+  rehearsal reproduced the old failure, proving the check discriminates.
+- **Proof status.** FIXED and live-confirmed (the 04:27-era refusals prove the fence holds).
+
+### F2 — #613: the client-side second firing authority (shipped in 0.2.63, measured overnight)
+
+- **Symptom.** Regular `chapters-prompt: not firing — a turn is running…` cards all over the
+  human timeline — machine-paced, nobody pressing anything.
+- **Evidence.** Every refused `run` landed 1–10 s after a `step/end→step/start` pair and in
+  the SAME second as the bar's own `state` pull, on the dock's command stream (14 refusals,
+  0 queue events — the fence held). The maintainer's counter-hypothesis (model calling a
+  tool) was tested and refuted: no chapters-prompt tool seat exists.
+- **Direct cause.** `baseBarReducer case 'polled'` folded `running: false` on every poll —
+  the #221 wire-authority rule written for hosts with NO idle signal — while the host-derived
+  running flag fold was idempotent and never re-dispatched. On rc.5, which DOES publish the
+  signal, the poll fold silently destroyed it and re-armed the client auto-fire each cycle.
+- **Design-level cause.** Two writers of one decision (fire-or-not): the server loop and a
+  client mirror, kept in step by a reducer rule whose precondition (edgeless host) no longer
+  held. The #609 release added the server fence WITHOUT auditing which other component was
+  knocking on it — the audit that found this shipped a release later.
+- **Why tests missed it.** The dock's running-fold had unit rows for the edgeless shape;
+  no test paired a READY+ARMED state with a polled event arriving mid-round.
+- **Fix.** 0.2.64: client auto-fire deleted entirely; the server loop is the single firing
+  authority; regression row asserts no client call survives.
+- **Proof status.** FIXED; live-confirmed (04:28+ shows no paired refusals post-install).
+
+### F3 — #620-A: yield-forever precedence — autorun mute beside an active goal (shipped in 0.2.63, kept in 0.2.64)
+
+- **Symptom.** The maintainer armed autorun expecting it to replace the goal's fixed
+  re-injection with fresh directives (the promise in our own concepts doc). It fired **zero**
+  turns in 8.5 hours. *"If autorun doesn't drive the goal turns tell me WHAT IS IT GOOD FOR."*
+- **Evidence.** 19:53:33 ARMED → five boundaries (00:40…04:19) each produced a fixed
+  `goal_round` and zero `[auto]` turns; the sole exception (04:27:06) fired only because the
+  goal was manually paused seconds earlier. The loop's own state read confirmed:
+  `autorun: armed (0 round(s) started this process)`.
+- **Direct cause.** `maybeFire` held every fire while `goal.phase==='active' &&
+  goal.activation==='armed'`; a goal-play re-press (the documented user flow when the bar
+  confuses) re-armed the driver, and the loop yielded silently and forever.
+- **Design-level cause.** A local rule (#545's race avoidance) was promoted to precedence
+  over the feature's stated purpose, and then **defended as "by design"** to the maintainer
+  twice ("last-armed wins") instead of recognized as a product bug. The concepts doc
+  contradicted the code and nobody reconciled them until the user exploded.
+- **Why tests missed it.** The interplay rows pinned the yield behavior itself — a wrong
+  contract, tested faithfully. No acceptance journey executed "goal play + autorun on,
+  watch the next round" end-to-end, although a live session was available for hours.
+- **Fix.** 0.2.65: takeover — an armed loop re-displaces the driver at boundaries and fires.
+- **Proof status.** **NOT PROVEN.** 0.2.65's first real boundary FAILED live (see F4). The
+  fix exists; the effect does not yet.
+
+### F4 — #626: the takeover placed where it could not win (shipped in 0.2.65, falsified live 06:25)
+
+- **Symptom.** After 0.2.65, the first post-install boundary still arrived as the fixed
+  goal_round; the armed loop again started nothing. Watcher verdict: TAKEOVER FAILED.
+- **Evidence.** `06:25:07.327` turn/end → `06:25:07.527` **driver injects (+200 ms)** →
+  `06:25:07.529` turn/start → `06:25:12.009` **our offer lands (+4.7 s, model latency)** →
+  `06:25:12.160` supersede flips the row. The takeover branch in `maybeFire` runs only at
+  the ready write — five seconds after the boundary was decided. Dead code by timing.
+- **Direct cause.** The decision point was attached to the advice, not the event. The race
+  numbers were known (driver commits on status-idle, ~200 ms; generation costs ~5 s) and the
+  design ignored them anyway.
+- **Design-level cause.** The unit tests for #620 called `maybeFire` with an already-complete
+  state and an instantly-available signal: they proved the predicate, not the ordering. A
+  race fix verified without a race is not verified.
+- **Why tests missed it.** Same as F3: no goal+autorun journey; the tape [prompt] project
+  runs no goal at all.
+- **Fix (designed, #626).** Displace synchronously in the **turn/end handler**, before the
+  runner even starts generating: the host driver's own gates (`drivable()` reads activation;
+  `readyToDrive`/`readyAfterCheckpoint` re-check; `competingQueued` stands it down when a
+  next-turn message lands first) then leave the boundary idle, and the loop fires ~5 s later
+  into a session no one else claimed. The ready-time branch stays only as fallback for
+  mid-generation re-arms.
+- **Proof status.** UNIMPLEMENTED/UNRELEASED at the time of writing. Until a live boundary
+  shows `[auto]` replacing the goal_round, autorun-driving is unproven. **Nothing else ships
+  ahead of this.**
+
+### F5 — #624: the unguarded row write (found by audit, not yet released)
+
+- **What.** `turn/start` supersede clears the row, but the runner's terminal `write()`
+  replaces it unconditionally: any plane move between claim and write (off-command, external
+  writer) resurrects a stale offer over the newer truth. The per-session `section()` chain
+  hides this today — by scheduling accident, not construction.
+- **How found.** Post-release audit after F4 — which is exactly the audit that SHOULD have
+  run before 0.2.65 and would also have found F3/F4. Same class as F2: fix one writer of a
+  shared fact, ship, discover the others later.
+- **Proof status.** Fix + tests green locally (1847/0), PR #625 open, CI green on a re-run
+  after one load-flake leg (#617 class). HELD — no release until #626 lands and this record
+  is accepted.
+
+### F6 — Process failures during the same window (each a near-miss or a healed defect)
+
+- **0.2.64 main→staging sync skipped**, discovered while preparing 0.2.65 (healed in the
+  0.2.65 prepare chain). The ritual has a sync step; it was executed from memory, not list.
+- **A tag push was attempted before CI/merge state was confirmed** during a degraded-tools
+  window; verified post-hoc as harmless, but the order violation is on record.
+- **Claims made from garbled tool output** during that window (verifier "passes" narrated
+  before the file could be read). Every such claim was re-executed from clean output before
+  this file; anything not re-executed must be treated as unverified. (This is why the
+  skill requires pasting the actual output into the issue.)
+- **The 15:02 diagnosis took three passes** (first blamed displacement failure; the
+  corrected event map showed displacement worked and the fire timing was the bug). The
+  corrections are preserved on the issue — good practice; the bad part is shipping
+  corrections while the acceptance journey that would have produced the right first answer
+  was available all day.
+
+### F0 — The antecedent pattern: #590 → #599 (0.2.60 → 0.2.62)
+
+The dock reply-row bar was built and shipped on a bundle-reading of the host, retracted
+two releases later, after the AGENTS efficiency rule (read `examples/dsh` source first) was
+adopted. The Suggested-Next-Step arc repeated the same disease with new organs: parallel
+authority (F2), promise drift (F3), timing-blindness (F4). Reading source was the rule;
+**auditing authority against the host's real event timeline is the missing rule this record
+adds.**
+
+---
+
+### F7 — invisible takeover: the fix worked and logged into a dead sink (0.2.66 candidate, dev instance 2026-11-29 14:4xZ)
+
+J1 run 3 (real models, dev instance): the boundary takeover DID displace the driver — the live
+GoalView flipped `armed→disarmed` at the boundary and never re-armed; an `[auto]` suggestion turn
+drove the next round. And `docker logs` showed NOTHING: the loop's `deps.log` writes
+`ctx.logger.info`, a channel this host does not surface, while every readable `[chapters-prompt]`
+line goes through `console.error`. The unit rows passed because they capture `deps.log` directly —
+the TESTS read the channel the PRODUCTION host discards. Root pattern of this whole review, one
+layer down: **a feature whose only witness is a sink nobody reads is unverified no matter how many
+lines it writes.** Cure applied: the loop deps mirror the runner's channel; the regression row is a
+byte-pin **with a negative control** (same assertions must fail against the previous head); the
+standing J1 assertion checks the visible log, not the callback.
+
+### F8 — the correct hold orphaned the goal (0.2.66 candidate, J1 run 2)
+
+Run 2: takeover displaced the driver at the boundary; the fresh suggestion classified `GOAL:`-edit,
+which #113 rightly holds for the human keystroke. Both rules correct, outcome wrong: disarmed
+driver + held offer = the objective had no driver at all, silently. Two independently-defensible
+owners handed the truth to NOBODY — the ledger's own shape (two writers, one fact) reappearing as
+two non-firers. Cure (#639): `slot.boundaryTaken` records a real take; a goal-edit hold that
+follows one HANDS THE BOUNDARY BACK through the host's own `GoalService.resume(agent, {id,
+revision})` door — never a raw activation poke, never for a goal the human stopped, one-shot (a
+fire clears the flag). Spoken loudly. Three loop rows pin exactly the take/never-took/spent cases.
+
+### F9 — the cure shipped its own flake (#635 helper, CI reload/rules/fork legs 2026-11-29)
+
+The renamed-row click hardening added a state assertion comparing `currentSessionId()` (raw
+localStorage, `session-` prefixed) with the adopted `sid` (normalized bare uuid by the candidate
+scan) — mixed shapes, so `===` could never match whenever the adoption path ran; the 20 s poll
+became a NEW deterministic leg-killer on three CI legs. Discovered honestly because the failure
+dumped both ids (the #61 evidence rule earning its keep AGAIN). Cure (#638): prefix-insensitive
+compare. Pattern: **a state-goal assertion must normalize its identifiers with the same function
+on both sides** — rig ids have two shapes by design (log paths want the bare form, app state keeps
+the prefix).
+
+## 2. Cross-cutting root causes
+
+1. **RC1 — Split fact ownership.** Every defect here is two components holding one truth:
+   line row (runner, commands, client cache), running flag (client fold, server seam, host
+   driver), fire authority (server loop, client auto-fire), turn precedence (goal driver,
+   prompt loop). Fixes touched one writer; the fact's other writers shipped unchanged.
+2. **RC2 — Time-blind verification.** All four live failures are ordering/latency failures
+   at millisecond scale (+200 ms driver vs +4.7 s generation; same-second poll folds;
+   mid-turn writes). Every gate used — unit rows, byte verifiers, function-level executed
+   checks — collapses time to zero. A predicate tested with instant signals cannot fail a
+   race it would lose in production.
+3. **RC3 — Promise drift defended as design.** The site doc states what the feature is for;
+   the code contradicted it; symptom reports were answered with mechanism instead of
+   judgment. "Working as designed" is admissible only when the design implements the promise.
+4. **RC4 — Verification theater.** Checks were selected because they pass cleanly (byte
+   greps, fake-store function calls) rather than because they can fail. Discrimination
+   rehearsal exists in the ritual and helped — but rehearsal proves the CHECK works, not that
+   the FEATURE works. Only the journey proves the feature.
+5. **RC5 — Audit sequencing inverted.** The writers/readers audit and the promise-check run
+   post-release (or post-incident). Three of six findings would have been caught pre-ship.
+6. **RC6 — Ritual compression under anger.** Fast consecutive releases to answer symptoms
+   produced new surface area per release; every rush became the next incident. Speed was
+   the feature being optimized instead of correctness.
+
+---
+
+## 3. The cures (binding procedure)
+
+### 3.1 Journey-before-ship (kills RC3/RC4 — the central rule)
+
+No release of a behavior with a user-visible contract ships until **the maintainer's stated
+workflow is executed end-to-end against the candidate** — live session or a rig boot of the
+tarball — and the verbatim transcript (event sequences, log lines) is posted on the release
+issue. For this product the standing journey set:
+
+| Journey | Steps | Must observe |
+| --- | --- | --- |
+| J1 goal+autorun | goal play → arm autorun → let one round end | the next turn is an `[auto]` suggestion, NOT the fixed goal_round; takeover logged at the boundary second; bar shows running during the turn |
+| J2 poll-during-round | armed loop, long turn, watch timeline | zero machine-paced refusal cards; zero queue cards |
+| J3 stale-offer | let an offer age past a turn start | row is `running`; Run answers "no offer on screen" |
+| J4 mid-generation move-on | generation in flight, then `off` | row stays `off`; late write drops, logged |
+| J5 restart | kill server at any of the above | rows re-load and parse; no zombie `analyzing`; bar truth restored |
+
+J1 was never executable: **no rig leg combines a goal with an armed prompt loop** (the
+[prompt] tape project runs no goal). Creating that leg (issue filed under § 4) is a
+prerequisite for any further Suggested-Next-Step release.
+
+### 3.2 The writers/readers ledger (kills RC1)
+
+Any PR that changes a mutable fact (row field, flag, precedence) must carry in its body:
+
+- every writer of the fact (grep the field and the status union across `src/` INCLUDING
+  `src/client/`), every reader, and what this change does to each;
+- for client mirrors: either the mirror defers to the server (preferred — #613's lesson) or
+  the PR proves the folds agree under interleaving, not just individually.
+
+A fix that covers less than all writers is labeled PARTIAL on the issue, with the remainder
+filed the same day — not discovered by the user next week.
+
+### 3.3 Timeline tests (kills RC2)
+
+Ordering/race behavior is tested by DRIVING THE EVENT TIMELINE with the measured deltas:
+`turn/end` → +200 ms (driver path) → +4.7 s (generation resolution) → supersede. Where the
+rig cannot model it (host listeners are the timer), the candidate gets the journey (3.1) and
+the issue keeps an "unproven until live" box. Unit tests that call a decision function with
+pre-resolved inputs CANNOT close an ordering defect — do not cite them as if they could.
+
+### 3.4 Promise citation (kills RC3)
+
+Every behavior-change issue quotes the site-doc sentence the behavior must satisfy, or
+records that the promise is NEW (docs-first amendment in the same PR). When the maintainer's
+report contradicts a defense of "by design", the design is a candidate bug, not the report.
+
+### 3.5 Readable-output rule (kills F6-class process failures)
+
+No claim of "green", "merged", "published" or "verified" without the actual tool output in
+hand — a garbled or truncated read means RE-RUN the check, not narrate it. Release ritual in
+strict order: candidate CI green → merge → fetch → verify tree → tag → publish wait →
+tarball verifier (with discrimination rehearsal) → main→staging sync → close with outputs.
+
+### 3.6 Symptom = acceptance failure (kills the response pattern)
+
+When the maintainer reports a live symptom: (1) build the event map from the durable log
+BEFORE proposing cause; (2) reproduce on the installed artifact; (3) only then design;
+(4) the fix's acceptance includes the ORIGINAL symptom's journey (J-table) plus the writers
+ledger. Answers that explain why the user's expectation is architecturally mis-served must
+carry a fix plan in the same message.
+
+---
+
+## 4. Open obligations at the time of writing (all block further shipping)
+
+1. **#626** — boundary-time displacement: implement, timeline-test (3.3), merge, release
+   0.2.66 **with #624**, then the J1 live journey IS the release acceptance; if the next
+   boundary is not an `[auto]` turn, the release failed and reverts to analysis.
+2. **#625/#624** — held PR: merge on green; ships only inside the 0.2.66 ritual.
+3. **#617** — the load-flake windows ([enrich] and [prompt] legs both observed): convert the
+   timed `expect.poll` waits to quiescence-observed form (the #452 idiom the #456 ratchet
+   enforces). Until then, every tape-leg failure needs the single-variable local repro before
+   ANY verdict (this was done correctly for #614/#625 — keep doing it).
+4. **New rig leg:** goal+autorun as a thirteenth tape project, so J1 runs in CI forever after.
+5. Unproven-carryover: F1's live "bar never vanishes behind a queue card" and F3/F4's
+   replacement journey were confirmed only on 0.2.63/64-era behavior; re-run J1/J2/J3 after
+   0.2.66 installs.
+6. Outside this arc but owed: upstream scroll-anchor report (drafted, not filed), SAIP rule
+   curation decision, #615 heartbeat-card noise.
+
+## 5. The numbers (single source of timing facts used above)
+
+- Goal driver injects at status-idle: **~200 ms** after `turn/end` (06:25:07.327→.527).
+- Suggestion generation to `ready`: **~4.3–4.7 s** (06:25:07.709 analyzing → 12.009 ready).
+- Bar poll cadence on the live mount: **~10–110 s** between state pulls; same-second run
+  knock during the #613 window.
+- SAIP goal round lengths: 45–95 minutes; overnight boundaries 00:40/02:05/02:47/03:23/04:19/06:25 UTC.
+- Load-flake windows observed: CI+local 2026-11-28 21:50–22:40 UTC ([enrich]); CI 2026-11-29
+  05:41–05:57 UTC ([prompt] with local 4/4 green at 06:30).
+
+---
+
+*Corrections to this file are made by adding dated entries, never by deleting evidence —
+the same rule the durable log follows (invariant #1). Cross-references: issues #609, #613,
+#614, #616, #617, #618, #620, #621, #622, #623, #624, #625, #626; releases 0.2.62–0.2.65.*

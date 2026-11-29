@@ -1426,6 +1426,19 @@ three models swapped live at runtime, autorun uncapped; durable-log watching nam
 mechanism. Open: #491/#462 await the still-undelivered scheduled cycle (cron ~10h late, past
 pattern — dispatch fallback decided for tomorrow if absent); #456 Tier B remains the campaign day.
 
+## 0.2.66 cut (2026-11-29): takeover at the EVENT, store unity, and #617 dead
+
+**Shipped:** #626 (PRs #633/#639) — boundary-time takeover, visible logs, goal-edit hand-back;
+J1 EXECUTED on the dev instance with real models (release-image transcript on #626: TAKING →
+HANDING back → fixed rounds resume → `[auto]` fires). #624 (PR #625) — terminal writes carry
+boundary ownership. #634 (PR #635) — one store instance per domain, unguarded existing-row puts
+refuse with rev numbers, module-reload-safe locks. #617 CLOSED as three deterministic rig bugs
+(npm allow-scripts, patch-row `name:`, mixed-shape id compare) — twelve-leg CI sweep green on
+four consecutive candidates. AGENTS § Development Instance binding (#631); failure review F7–F9.
+
+**Open:** live acceptance on the maintainer's SAIP loop (next boundary must arrive as `[auto]`
+with the takeover logged at the boundary second); #615; re-anchor cadence decision.
+
 ## 0.2.65 cut (2026-11-29): autorun DRIVES goal turns (takeover, not yield) and turn/start supersedes the offer
 
 **Shipped:** #620 (PR #621) — armed loop takes every idle boundary from a re-armed goal driver (displacement re-asserted; race-safe by the host's competingQueued fence, read from pinned source); turn/start supersedes the ready row into the wire 'running' state across all unions; the #609 store-schema idle landmine fixed and pinned. Docs landed in the fix commit (concepts authority section rewritten, commands run/autorun lines).

@@ -242,7 +242,33 @@ export interface RegistryStore {
   putRule(id: string, value: import('./rules.ts').RuleRecord): Promise<void>
 }
 
+/**
+ * #634: ONE RegistryStore per domain object. Every wrapper carried its own
+ * `sections` map, so two wrappers over the SAME table could both read rev 0 and
+ * both `put rev 0->1` — the last writer silently erased the first (measured in
+ * the field AGAIN as of this issue: a stale door commit erased a live analyzing
+ * prompt row, the exact #59 failure the serialization was supposed to end).
+ * WeakMap keyed on the domain: wrappers share the lock wherever they are built.
+ */
+const storeSingletons = new WeakMap<object, RegistryStore>()
+
+// The section lock must survive MODULE reloads (instrumented coverage runs
+// re-evaluate this module and leak live domain objects into new instances).
+// The maps live on globalThis, keyed BY THE DOMAIN OBJECT — two wrappers over
+// one domain serialize against the same queue even across reloads; the
+// instance cache above stays a best-effort identity, the lock is the promise.
+type LockBag = { sections: Map<string, Promise<unknown>>; inside: Set<string> }
+const lockBags: WeakMap<object, LockBag> =
+  ((globalThis as { __dshChaptersLockBags?: WeakMap<object, LockBag> }).__dshChaptersLockBags ??= new WeakMap())
+const lockBagFor = (domain: object): LockBag => {
+  let bag = lockBags.get(domain)
+  if (bag === undefined) { bag = { sections: new Map(), inside: new Set() }; lockBags.set(domain, bag) }
+  return bag
+}
+
 export function makeDomainStore(domain: DomainLike): RegistryStore {
+  const shared = storeSingletons.get(domain as unknown as object)
+  if (shared !== undefined) return shared
   const table = domain.table('sessions')
   const projects = domain.table('projects')
   const settings = domain.table('settings')
@@ -254,8 +280,7 @@ export function makeDomainStore(domain: DomainLike): RegistryStore {
   // committed in between (measured in the field: a compaction's manifest, reservation, `finalized`
   // entry and chapter record all vanished while its 960 KB file stayed on disk, and the chapter number
   // was re-spent). Serialization plus a rev check turns that into a refusal with numbers.
-  const sections = new Map<string, Promise<unknown>>()
-  const inside = new Set<string>()
+  const { sections, inside } = lockBagFor(domain as unknown as object)
   const runExclusive = async <T>(sessionId: string, job: () => Promise<T>): Promise<T> => {
     if (inside.has(sessionId)) {
       // Nested sections would deadlock (the inner waits on the outer's gate). Refusing is honest and
@@ -286,13 +311,23 @@ export function makeDomainStore(domain: DomainLike): RegistryStore {
     await table.put(sessionId, { ...state, rev: currentRev + 1 })
   }
 
-  return {
+  const store: RegistryStore = {
     async get(sessionId) {
       return readRow(sessionId)
     },
     async put(sessionId, state, expectedRev) {
       return runExclusive(sessionId, async () => {
         const current = readRow(sessionId)
+        // #634: an unguarded whole-row put is legal ONLY for a key that does not
+        // exist yet (fresh-row creation: continue-core child links, tools putState).
+        // Overwriting an existing row without the rev you read is the clobber the
+        // #59 incident was; it is now refused with numbers, like `mutate` promises.
+        if (expectedRev === undefined && table.get(sessionId) !== undefined) {
+          throw new Error(
+            `registry put refused: session ${sessionId} exists (rev ${String(current.rev ?? 0)}) and no expectedRev was given — `
+            + 'compose through store.mutate, or pass the rev you read (#634, the #59 rule enforced).',
+          )
+        }
         if (expectedRev !== undefined && (current.rev ?? 0) !== expectedRev) {
           throw new Error(
             `registry put refused: session ${sessionId} moved under this write (expected rev ${expectedRev}, `
@@ -344,6 +379,8 @@ export function makeDomainStore(domain: DomainLike): RegistryStore {
       await rules.put(id, value)
     },
   }
+  storeSingletons.set(domain as unknown as object, store)
+  return store
 }
 
 /**

@@ -965,35 +965,41 @@ export async function newSessionWithTurn(page: Page, question: string, turnMs = 
     // assertion searched the wrong transcript). The tree row for our session is
     // labeled with our own question text; clicking it is the app's own path.
     const rowText = question.slice(0, 24)
+    // #617 root (CI forensics 2026-11-29): the tree row is LABELED by the question text only
+    // until the LLM title lands — session/title renames it. A text-filtered locator that
+    // PASSED the visibility check can therefore never resolve again before click() retries
+    // finish (the :165 timeout), and the not-visible branch sailed on with a WRONG view.
+    // The click is insurance for a state goal, so: pin the node with an element handle
+    // (no re-resolution by text), click softly, and OBSERVE THE GOAL — the view is on OUR
+    // session — via the app's own current-session state. Evidence still ships on failure.
     const own = page.locator('[role="treeitem"]', { hasText: rowText }).first()
-    if (await own.isVisible().catch(() => false)) {
+    const handle = await own.elementHandle({ timeout: 4_000 }).catch(() => null)
+    if (handle !== null) {
+      await handle.click({ timeout: 8_000 }).catch(() => undefined)
+      await page.waitForTimeout(1200)
+    } else {
+      console.warn(`e2e: no tree row matching "${rowText}" (renamed by the title, or list folded) — verifying the view by state`)
+    }
+    // #617 follow-up (CI artifact, reload leg 13:56Z): the two sides arrive in DIFFERENT
+    // shapes — currentSessionId() returns the raw localStorage value (`session-<uuid>`)
+    // while `sid` here is the ADOPTED id, normalized to the bare uuid by the candidate
+    // scan above (log paths want the bare form). A === on mixed shapes can never match;
+    // CI died in this very poll with sid=f75022a4… current=session-f75022a4…. Compare
+    // both shapes, either side prefixed or not.
+    const viewIsOurs = async (): Promise<boolean> => {
+      const cur = await currentSessionId(page).catch(() => null)
+      return cur !== null && (cur === sid || cur.replace(/^session-/, '') === sid)
+    }
+    if (!(await viewIsOurs())) {
+      const rows = await page.locator('[role="treeitem"]').allInnerTexts().catch(() => [])
+      const cur = await currentSessionId(page).catch(() => null)
+      console.error(`e2e: view not on our session after row insurance — sid=${String(sid)} current=${String(cur)} rows(${String(rows.length)}): ${rows.slice(0, 6).map((r) => JSON.stringify(r.slice(0, 40))).join(', ')}`)
       try {
-        await own.click()
-        await page.waitForTimeout(1200)
+        await expect.poll(viewIsOurs, { timeout: 20_000, intervals: [1000] }).toBe(true)
       } catch (error) {
-        // A detected failure is a delivered failure (#61). `locator.click: Test timeout of 300000ms exceeded`
-        // with a single "waiting for locator" line tells the next reader nothing about WHY the row never became
-        // actionable — measured on `prompt` under the full coverage run, where the same leg passes alone. So the
-        // state that the click depends on is printed before the failure is re-raised unchanged: the rows the
-        // sidebar actually offers, and the session the view believes is current.
-        const rows = await page.locator('[role="treeitem"]').allInnerTexts().catch(() => [])
-        const cur = await currentSessionId(page).catch(() => null)
-        console.error(`e2e: tree-row click failed for "${rowText}" — ${String((error as Error)?.message ?? error).slice(0, 90)}\n`
-          + `  current session: ${String(cur)}\n  rows (${String(rows.length)}): ${rows.slice(0, 8).map((r) => JSON.stringify(r.slice(0, 46))).join(' | ')}`)
-        // The row count alone did not settle it: `rows (0)` with `current session: null` is either "the app is
-        // alive and its session list is empty" (a store/restore problem) or "the document is gone" (a boot dying
-        // under memory pressure), and the fix belongs to different places. So the same failure reports the
-        // document's own state.
-        const doc = await page.evaluate(() => ({
-          keys: Object.keys((window as unknown as { dsh?: Record<string, unknown> }).dsh ?? {}),
-          body: (document.body?.innerText ?? '').length,
-        })).catch(() => ({ keys: [], body: -1 }))
-        console.error(`  document: url=${String(page.url())} title=${JSON.stringify(await page.title().catch(() => ''))}`
-          + ` bodyChars=${String(doc.body)} dshKeys=${doc.keys.slice(0, 10).join(',') || '-'}`)
+        console.error(`e2e: view never landed on our session sid=${String(sid)} (current=${String(cur)} after rows dumped above)`)
         throw error
       }
-    } else {
-      console.warn(`e2e: no tree row matching "${rowText}" — asserting on whatever view is open`)
     }
     await expect(page.locator('button[aria-label="Fork with chapters"]').first(), 'assistant row exposes the fork action').toBeVisible({ timeout: actionGraceMs })
   }
