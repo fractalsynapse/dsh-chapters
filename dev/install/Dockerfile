@@ -4,7 +4,8 @@
 # on port 3080. The web profile is pre-configured with dsh-chapters linked.
 #
 # Build:  docker build -f dev/install/Dockerfile -t dsh-chapters-dev .
-# Run:    docker run -p 3080:3080 -e LOCAL_API_KEY=sk-local dsh-chapters-dev
+# Run:    docker compose up -d   (from dev/install — #629: real models, live
+#         config mount, loopback-published ports; no local model server exists)
 
 # ── Stage 1: Build ─────────────────────────────────────────────────────────────
 FROM node:22-bookworm-slim AS builder
@@ -58,7 +59,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       git \
       curl \
       ca-certificates \
+      socat \
     && rm -rf /var/lib/apt/lists/*
+# socat (#629): dsh web refuses to bind beyond loopback (host RC-safety) while
+# published ports arrive on eth0 — the web role bridges with a local forwarder.
 
 # Install DSH host globally
 ARG DSH_HOST_VERSION=latest

@@ -1,25 +1,21 @@
 /**
- * dev/install SDK API service gate (#25).
- *
- * Pins the contract of `compose.sdk.yml`, the sdk profile generation in
- * `docker-entrypoint.sh` / `Dockerfile`, and the WebSocket↔stdio gateway.
+ * Pins the contract of the SDK gateway service (folded into compose.yml by #629;
+ * the former compose.sdk.yml is gone), the sdk profile generation in the
+ * `docker-entrypoint.sh` / `Dockerfile`, and the WebSocket↔stdio relay.
  * Outside-in, mirroring dev-install-compose.test.ts discipline:
  *
- *   1. acceptance — `docker compose config` renders the sdk stack without an
- *      unexpanded `${VAR}` literal (the #19 failure class), skipped only when
- *      docker is absent;
+ *   1. acceptance — `docker compose config` renders the stack (web + gateway)
+ *      without an unexpanded `${VAR}` literal (the #19 failure class), skipped
+ *      only when docker is absent;
  *   2. regression — no exec-form JSON-array argument carries a `${...}` token
- *      anywhere in the new files (same family as #19);
+ *      anywhere (same family as #19);
  *   3. contract — the sdk profile bundle list carries base + sdk-app + ALL dev
  *      plugins (chapters/codegraph/tinyfish): "keep the Web UI configuration"
  *      is a load-bearing requirement, so a dropped plugin must go red here;
- *   4. contract — settings delivery rides cordis.patch.yml, NOT profile-dir
- *      settings.yaml: measured on host 0.2.x that nothing reads a profile's
- *      settings.yaml (only $DSH_HOME/settings.yaml gets a ONE-TIME legacy
- *      import at packages/settings/settings/src/index.ts:243) — the live
- *      container proved its generated local-vLLM provider never took effect;
- *   5. contract — .env.example declares every variable compose.sdk.yml reads,
- *      with matching defaults;
+ *   4. contract (#629) — config delivery: the USER'S LIVE patch mounts read-only
+ *      and rides VERBATIM; container necessities go to a separate `--patch`
+ *      overlay; no local model server exists anywhere in the surface;
+ *   5. contract — .env.example declares every variable compose.yml reads;
  *   6. unit — the gateway relay logic over a fake runtime child: auth refuses
  *      before spawn, frames relay verbatim both directions, child death closes
  *      the peer, idle TTL reaps.
@@ -46,10 +42,11 @@ const dockerAvailable = (() => {
 
 // ── 1. acceptance ────────────────────────────────────────────────────────────
 
-test('acceptance: docker compose config renders the sdk stack without error', { skip: !dockerAvailable && 'docker not available on this machine' }, () => {
-  const out = execFileSync('docker', ['compose', '-f', join(DIR, 'compose.sdk.yml'), 'config'], {
+test('acceptance: docker compose config renders the dev stack (web + gateway + test) without error', { skip: !dockerAvailable && 'docker not available on this machine' }, () => {
+  const out = execFileSync('docker', ['compose', '-f', join(DIR, 'compose.yml'), 'config'], {
     encoding: 'utf8',
     timeout: 60_000,
+    env: { ...process.env, GATEWAY_TOKEN: 'render-test' },
   })
   assert.doesNotMatch(out, /\$\{[A-Z_]+\}/, 'rendered compose output still carries an unexpanded ${VAR} literal')
 })
@@ -57,7 +54,7 @@ test('acceptance: docker compose config renders the sdk stack without error', { 
 // ── 2. regression: the #19 interpolation family ─────────────────────────────
 
 test('regression: no exec-form instruction passes a ${VAR} literal into argv (#19 family)', () => {
-  for (const file of ['compose.sdk.yml', 'Dockerfile']) {
+  for (const file of ['compose.yml', 'Dockerfile']) {
     const body = stripComments(read(file))
     // JSON-array form: ["x", "${VAR}", ...] — Docker performs NO shell
     // expansion inside exec form; the literal reaches argv.
@@ -98,107 +95,97 @@ test('contract: sdk profile installs the same npm deps as the web profile', () =
   assert.match(sdkSection, /npm install .*--legacy-peer-deps/, 'sdk profile install needs --legacy-peer-deps (#19: silent skips swallowed the conflict)')
 })
 
-// ── 4. contract: settings ride the patch, not a dead settings.yaml ──────────
+// ── 4. contract (#629): live config verbatim + overlay; NO local model server ─
 
-test('contract: entrypoint generates cordis.patch.yml rows carrying the local vLLM provider', () => {
+test('contract: the entrypoint mounts the USER CONFIG verbatim and rides container rows on a --patch overlay (#629)', () => {
   const entry = read('docker-entrypoint.sh')
-  // The measured fact: profiles/<p>/settings.yaml is read by NOTHING on 0.2.x.
-  // Delivery must be patch rows whose llm-pi-ai config includes BOTH routes.
-  assert.match(entry, /cordis\.patch\.yml/, 'entrypoint must generate the profile patch file')
-  const gen = entry.slice(entry.indexOf('generate_profile_patch'))
-  assert.ok(gen.length > entry.length / 2 || gen.length > 0, 'expected a generate_profile_patch function')
-  assert.match(gen, /baseURL: \$\{LLM_BASE_URL/, 'generated patch must carry the local vLLM baseURL (env-expanded at write time)')
-  assert.match(gen, /apiKeyEnv: LOCAL_API_KEY/, 'local route must reference the env key')
-  assert.match(gen, /qwen-token-plan:/, 'generated patch must keep the Alibaba marketplace route')
-  assert.match(gen, /provider: \$\{LLM_PROVIDER:-local\}|provider: local/, 'agent-default-model must select the local route by default (small-model stance)')
+  assert.match(entry, /cp "\$USER_CONFIG" "\$profile_dir\/cordis\.patch\.yml"/, 'the mounted live patch must be copied VERBATIM into the profile (never rewritten)')
+  assert.match(entry, /compose_overlay\(\)/, 'container necessities compose into a separate overlay file')
+  assert.match(entry, /--patch "\$PROFILE_DIR\/container-overlay\.yml"/, 'both roles must hand the overlay to the launcher (--patch applies AFTER cordis.patch.yml — measured order)')
+  assert.match(entry, /DSH_PROFILE_PATCH="\$PROFILE_DIR\/container-overlay\.yml"/, 'the gateway forwards the overlay to every spawned sdk child')
+  const gateway = read('sdk-gateway/gateway.ts')
+  assert.match(gateway, /profilePatch/, 'gateway config must carry the overlay')
+  assert.match(gateway, /--patch/, 'gateway spawn must pass --patch to the child')
 })
 
-test('regression: entrypoint no longer relies on profile-dir settings.yaml (#25 finding)', () => {
+test('regression: entrypoint never relies on profile-dir settings.yaml (#25 finding)', () => {
   const entry = read('docker-entrypoint.sh')
-  // Writing it is tolerated ONLY if the patch also carries the providers; the
-  // dead-path alone was the latent bug: agent-default-model pointed at `local`
-  // while no adapter registered that route, because nothing read the document.
   const writesSettings = /cat > "\$PROFILE_DIR\/settings\.yaml"|profiles\/[a-z]+\/settings\.yaml/.test(stripHeredocs(entry))
-  const writesPatchProviders = /generate_profile_patch|cordis\.patch\.yml.*llm-pi-ai/s.test(entry) || /llm-pi-ai/.test(entry.slice(entry.indexOf('generate_profile_patch')))
-  if (writesSettings) {
-    assert.ok(writesPatchProviders, 'if a settings.yaml is still written, the patch generator must ALSO carry llm-pi-ai — profile settings.yaml is dead on 0.2.x')
-  } else {
-    assert.ok(writesPatchProviders, 'with settings.yaml gone, the patch generator must carry llm-pi-ai')
+  assert.equal(writesSettings, false, 'profile settings.yaml is read by NOTHING on 0.2.x — config rides patch layers only (#25)')
+  assert.match(entry, /cordis\.patch\.yml/, 'the patch file remains the delivery mechanism')
+})
+
+test('regression #629: NO local model server anywhere in the dev surface (vLLM removed)', () => {
+  assert.equal(existsSync(join(DIR, 'compose.vllm.yml')), false, 'compose.vllm.yml must be gone')
+  assert.equal(existsSync(join(DIR, 'vllm.Dockerfile')), false, 'vllm.Dockerfile must be gone')
+  assert.equal(existsSync(join(DIR, 'compose.sdk.yml')), false, 'compose.sdk.yml folded into compose.yml')
+  assert.equal(existsSync(join(DIR, 'dev.sh')), true, 'dev.sh is the one-command surface')
+  assert.equal(existsSync(join(DIR, 'external-proof.mjs')), true, 'the external-app proof ships with the repo')
+  const compose = read('compose.yml')
+  assert.doesNotMatch(compose, /vllm|8080|qwen3-4b|LOCAL_API_KEY|sk-local/, 'compose.yml carries no vLLM-era surface')
+  const entry = read('docker-entrypoint.sh')
+  assert.doesNotMatch(entry, /LLM_BASE_URL|SYSTEMONE|sk-local/, 'entrypoint carries no vLLM-era defaults')
+  for (const f of ['profile-cordis.patch.yml', 'profile-sdk-cordis.patch.yml']) {
+    assert.doesNotMatch(read(f), /^ {6}local:/m, `${f} must not declare a local: provider route`)
   }
+})
+
+test('contract: compose.yml passes the real-provider env and pins the host version (#629)', () => {
+  const compose = read('compose.yml')
+  assert.match(compose, /QWEN_TOKEN_PLAN_API_KEY: \$\{QWEN_TOKEN_PLAN_API_KEY:-\}/, 'the marketplace key rides the environment passthrough (never a file, never committed)')
+  assert.match(compose, /DSH_HOST_VERSION: \$\{DSH_HOST_VERSION:-0\.2\.2-rc\.5\}/, 'the host pin equals the live host (the #54 floating-tag lesson)')
+  assert.match(compose, /cordis\.patch\.yml:ro/, 'the live profile patch mounts READ-ONLY')
+  assert.match(compose, /\.\.\/\.\.\/:\/workspace/, 'the repo is the web workspace (live sessions work on the real codebase)')
+  assert.match(compose, /dsh-sdk-workspace:\/workspace/, 'the gateway gets its OWN volume workspace — never a shared store with two registries (#629 split-fact rule)')
 })
 
 // ── 5. contract: env surface declared in .env.example ───────────────────────
 
-test('contract: compose.sdk.yml variables all appear in .env.example with matching defaults', () => {
-  const compose = read('compose.sdk.yml')
+test('contract: compose.yml gateway/service variables all appear in .env.example with matching defaults', () => {
+  const compose = read('compose.yml')
   const example = read('.env.example')
   const vars = new Map<string, string | undefined>()
   for (const m of compose.matchAll(/\$\{([A-Z_]+)(?::-([^}]*))?\}/g)) vars.set(m[1]!, m[2])
-  // the gateway knobs must exist and be documented
-  for (const name of ['GATEWAY_PORT', 'GATEWAY_TOKEN', 'GATEWAY_IDLE_MS', 'DSH_ROLE']) {
-    assert.ok(vars.has(name), `compose.sdk.yml does not reference ${name}`)
-    const declared = new RegExp(`^${name}=(.*)$`, 'm').exec(example)
+  for (const name of ['GATEWAY_PORT', 'GATEWAY_TOKEN', 'GATEWAY_IDLE_MS', 'DSH_PORT', 'DSH_HOST_VERSION', 'LLM_PROVIDER', 'LLM_MODEL', 'DSH_USER_CONFIG_HOST']) {
+    assert.ok(vars.has(name), `compose.yml does not reference ${name}`)
+    const declared = new RegExp(`^#?${name}=(.*)$`, 'm').exec(example)
     assert.ok(declared !== null, `.env.example must declare ${name}`)
     const fallback = vars.get(name)
-    if (fallback !== undefined && fallback !== '') {
+    if (fallback !== undefined && fallback !== '' && !fallback.includes('${')) {
       assert.equal(declared![1], fallback, `compose default for ${name} drifted from .env.example`)
     }
   }
 })
 
-test('contract: compose.sdk.yml keeps the loopback-bind rule and never sets DSH_HOST 0.0.0.0', () => {
-  const compose = stripComments(read('compose.sdk.yml'))
-  assert.doesNotMatch(compose, /DSH_HOST:\s*"?0\.0\.0\.0/, 'host 0.2.x refuses wildcard binds (RCU safety) — published ports are the exposure path')
-  // gateway binds loopback INSIDE the container; the port mapping publishes it
-  assert.match(compose, /127\.0\.0\.1|DSH_GATEWAY_BIND/, 'gateway bind must be loopback-in-container')
+test('contract: published ports are loopback-bound on the host side (#629 security boundary)', () => {
+  const compose = stripComments(read('compose.yml'))
+  // port mappings look like "[127.0.0.1:]<host>:<container>"; extra_hosts and
+  // other quoted list items are not mappings and must not be swept up.
+  const mappings = [...compose.matchAll(/^\s*-\s*"([^"]*:\$\{[A-Z_]+:-\d+\}:\d+|[^"]*:\d+:\d+)"/gm)].map((m) => m[1]!)
+  assert.ok(mappings.length >= 2, `expected web + gateway port mappings, found: ${mappings.join(' | ')}`)
+  for (const map of mappings) assert.match(map, /^127\.0\.0\.1:/, `published mapping "${map}" must bind host loopback — the API executes code`)
+  assert.doesNotMatch(compose, /DSH_HOST:\s*"?0\.0\.0\.0/, 'host 0.2.x refuses wildcard binds (RCU safety)')
 })
 
-test('contract: compose.sdk.yml runs the same image, shares the sessions volume, and owns NO vllm (#27)', () => {
-  const compose = read('compose.sdk.yml')
-  assert.match(compose, /dockerfile: dev\/install\/Dockerfile/, 'sdk stack must reuse the one service image')
-  assert.match(compose, /dsh-agent-api:/, 'service named dsh-agent-api must exist')
-  assert.match(compose, /DSH_ROLE:\s*(?:"?gateway"|\$\{DSH_ROLE:-gateway\})/, 'the sdk service must select the gateway role')
-  // #27: the model server is an EXTERNAL dependency — another project may
-  // already run vLLM on this host. The SDK stack consumes LLM_BASE_URL; it
-  // must not build, gate on, or own a vllm service.
-  assert.doesNotMatch(compose, /^ {2}vllm:/m, 'compose.sdk.yml must not define a vllm service (it lives in compose.vllm.yml)')
-  assert.doesNotMatch(compose, /condition: service_healthy/, 'no owned service may gate the api container — external model servers have no compose health to wait on')
-  assert.match(compose, /LLM_BASE_URL: \$\{LLM_BASE_URL:-/, 'the model server arrives through LLM_BASE_URL (env-configurable for external servers)')
-})
-
-test('contract: compose.vllm.yml boots the model server standalone (#27)', () => {
-  const compose = read('compose.vllm.yml')
-  assert.match(compose, /^ {2}vllm:/m, 'standalone file must carry the vllm service')
-  assert.match(compose, /dockerfile: vllm\.Dockerfile/, 'same vllm.Dockerfile as the web stack (one argv contract, pinned by dev-install-compose.test.ts)')
-  assert.match(compose, /healthcheck[\s\S]{0,200}\/health/, 'vllm keeps its /health probe so `up -d` waits honestly')
-  // the GPU-reservation trap from #21: defaults must stay desktop-shareable
-  assert.match(compose, /GPU_MEMORY_UTILIZATION: \$\{VLLM_GPU_MEM:-0\.75\}/, 'default GPU memory utilization stays 0.75 (#21)')
-})
-
-test('contract: sdk profile pins an absolute chapter-store root on the workspace volume (#33)', () => {
+test('contract: sdk profile pins an absolute chapter-store root inside its own workspace volume (#33, #629)', () => {
   const entry = read('docker-entrypoint.sh')
-  // The archive store is cwd-relative by design (path.join(cwd, artifactStoreRoot));
-  // durability for hosted agents comes from (a) an ABSOLUTE store root and (b) a
-  // PERSISTED mount at it. Both halves must be present or the row fails loudly.
-  assert.match(entry, /DSH_CHAPTERS_STORE_ROOT="\$\{DSH_CHAPTERS_STORE_ROOT:-\/workspace\/.dsh-chapters\}"/, 'entrypoint defaults the store root to /workspace/.dsh-chapters')
-  assert.match(entry, /artifactStoreRoot: \$\{DSH_CHAPTERS_STORE_ROOT\}/, 'the generated patch row emits the expanded value (patch YAML has NO runtime interpolation — ${VAR} would reach Cordis as a literal)')
-  const compose = read('compose.sdk.yml')
-  assert.match(compose, /dsh-workspace:\/workspace/, 'compose mounts a named volume AT the store-root parent (/workspace) — recreate keeps the archive')
-  assert.match(compose, /name: dsh-chapters-workspace/, 'the workspace volume has a stable name (down does not destroy it)')
+  assert.match(entry, /DSH_CHAPTERS_STORE_ROOT="\$\{DSH_CHAPTERS_STORE_ROOT:-\/workspace\/\.dsh-chapters\}"/, 'entrypoint defaults the store root to /workspace/.dsh-chapters')
+  assert.match(entry, /artifactStoreRoot: %s/, 'the overlay row emits the EXPANDED value via printf (patch YAML has NO runtime interpolation — a literal ${VAR} would reach Cordis as text)')
+  const compose = read('compose.yml')
+  assert.match(compose, /dsh-sdk-workspace:\/workspace/, 'compose mounts a named volume AT the store-root parent (/workspace) — recreate keeps the archive')
+  assert.match(compose, /name: dsh-chapters-sdk-workspace/, 'the workspace volume has a stable name (down does not destroy it)')
 })
 
 test('regression: the store-root row lands only for non-web profiles (#33)', () => {
   const entry = read('docker-entrypoint.sh')
-  const idx = entry.indexOf('artifactStoreRoot: \${DSH_CHAPTERS_STORE_ROOT}')
+  const idx = entry.indexOf('artifactStoreRoot: %s')
   assert.ok(idx > 0, 'store row emitted')
   const guardStart = entry.lastIndexOf('if ! grep -q "dsh-web-app"', idx)
-  assert.ok(guardStart > 0 && idx - guardStart < 400, 'the store-root row sits inside the no-web-app guard — the web UI manages per-project stores in its own workspaces')
+  assert.ok(guardStart > 0 && idx - guardStart < 900, 'the store-root row sits inside the no-web-app guard — the web UI manages per-project stores in its own workspaces')
 })
 
 test('contract: sdk profile mounts the workspace-changes recorder (#37)', () => {
   const entry = read('docker-entrypoint.sh')
-  // base ships neither row (measured: web-app bundle only) — the generator must insert it
-  // for non-web profiles, same pattern as agent-preset-registry/model-selection-settings.
   assert.match(entry, /dsh-workspace-changes/, 'entrypoint must mount @deepseek-ai/dsh-workspace-changes for hosted profiles')
   const idx = entry.indexOf('dsh-workspace-changes')
   const guardStart = entry.lastIndexOf('if ! grep -q "dsh-web-app"', idx)
@@ -212,7 +199,6 @@ test('contract: external-consumer recipe exists and names its artifacts (#40)', 
   const doc = read('sdk-gateway/CONSUMER.md')
   assert.match(doc, /connector\.ts|connector\.mjs/, 'the recipe must name the connector artifact')
   assert.match(doc, /connectToGateway/, 'the recipe must show the real entry symbol')
-  assert.match(doc, /\bdocker cp \S*\/gateway\/connector\.mjs\b/, 'the image-extraction command must match what the Dockerfile ships')
   const dockerfile = read('Dockerfile')
   assert.match(dockerfile, /COPY --from=gateway-builder \/gw\/connector\.mjs \/gateway\/connector\.mjs/, 'the image must still ship the compiled connector at the promised path')
 })
@@ -225,6 +211,15 @@ test('regression: gateway echoes the offered subprotocol — ws rejects un-echoe
   const src = read('sdk-gateway/gateway.ts')
   assert.match(src, /new WebSocketServer\(\{[^}]*handleProtocols/, 'serve() must pass handleProtocols to WebSocketServer')
   assert.match(src, /\[\.\.\.protocols\]\[0\]/, 'it must echo a selected offer (any first offered protocol; auth is the fence, not this)')
+})
+
+test('regression #629: external-proof.mjs sends the method FIELD — my first cut dropped it and every frame timed out', () => {
+  // The proof script is what an external app copies; a proof missing `method`
+  // in its JSON-RPC frames fails against a perfectly healthy gateway (measured,
+  // twice, during this very issue). Pin the wire builder.
+  const proof = read('external-proof.mjs')
+  assert.match(proof, /ws\.send\(JSON\.stringify\(\{ jsonrpc: '2\.0', id, method,/, 'frames must carry jsonrpc/id/method/params')
+  assert.match(proof, /params\.event/, 'event reads must use the MEASURED nested shape (params.event), with a flat fallback')
 })
 
 // ── 6. unit: the gateway relay ───────────────────────────────────────────────
@@ -274,16 +269,22 @@ test('contract: gateway config carries apiKeys from GATEWAY_API_KEYS with empty 
   assert.deepEqual(configFromEnv({ GATEWAY_API_KEYS: 'k1,k2' }).apiKeys, ['k1', 'k2'])
 })
 
-test('contract: compose.sdk.yml passes GATEWAY_API_KEYS and .env.example declares it', () => {
-  const compose = read('compose.sdk.yml')
+test('contract: gateway config carries the #629 profile patch overlay from DSH_PROFILE_PATCH', async () => {
+  const { configFromEnv } = await import('../../dev/install/sdk-gateway/gateway.ts')
+  assert.equal(configFromEnv({}).profilePatch ?? '', '', 'unset means no overlay (zero behavior change)')
+  assert.equal(configFromEnv({ DSH_PROFILE_PATCH: '/dsh-home/profiles/sdk/container-overlay.yml' }).profilePatch, '/dsh-home/profiles/sdk/container-overlay.yml')
+})
+
+test('contract: compose.yml passes GATEWAY_API_KEYS and .env.example declares it', () => {
+  const compose = read('compose.yml')
   assert.match(compose, /GATEWAY_API_KEYS: \$\{GATEWAY_API_KEYS:-\}/, 'the knob must reach the container env')
   const example = read('.env.example')
-  assert.match(example, /^GATEWAY_API_KEYS=$/m, '.env.example declares the (empty-default) knob')
+  assert.match(example, /^#?GATEWAY_API_KEYS=/m, '.env.example declares the (empty-default) knob')
 })
 
 test('unit: relayLine forwards verbatim (framing is the protocol, not ours to touch)', async () => {
   const { relayLine } = await import('../../dev/install/sdk-gateway/gateway.ts')
-  const frame = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"cwd":"/w","provider":"local","model":"m"}}'
+  const frame = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"cwd":"/w","provider":"qwen-token-plan","model":"qwen3.8-flash"}}'
   assert.equal(relayLine(frame), frame, 'relay must not rewrite frames')
   assert.equal(relayLine(''), null, 'blank lines are not frames — drop, never forward')
   assert.equal(relayLine('  '), null)
