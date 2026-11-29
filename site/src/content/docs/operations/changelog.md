@@ -8,6 +8,53 @@ Releases publish automatically from a bare-semver tag. Since **#261** the publis
 
 **And one dead VERSION, distinct from the dead tags: 0.2.20** reached the registry via a manual `npm publish` from a stale working tree — manifest `0.2.20`, bundled `lib/version.js` still `0.2.18`. Versions, like tags, are forever; it is deprecated, and the release workflow now verifies every published tarball agrees with its tag before the run may pass, while `prepublishOnly: npm run build` makes the stale-tree failure mode unreachable locally. **Three dead tags, for the record: 0.2.17** (cut mid-migration; the old trusted-publisher binding 404'd it), **0.2.18** (token fix landed, the PUT became authorized — the transparency log then rejected its own earlier entry, which no re-run of the same commit escapes), and **0.2.19** (nothing reached the registry at all: a plain-scalar colon in the release workflow's own text poisoned GitHub's parse — zero jobs. The class is now gated: every CI run parses every workflow file as its first step, because a landmine that only explodes on a tag trigger costs one discovery per number). Pushed tags are immutable; each names its commit forever and the ship steps around them. 0.1.0, the one manual ship, predates attestation.
 
+### 0.2.66 — 2026-11-29 · the takeover at the boundary second, a store that cannot be clobbered, and the rig bugs #617 really was
+
+**Boundary-time takeover (#626, closes F4 of the failure review).**
+0.2.65's takeover decided when the offer landed — ~4.7 s after `turn/end`, while the goal driver
+queues its fixed round ~200 ms after the boundary. Decision after race: it lost every boundary it
+was tried on (measured live, 06:25:07). The displacement now runs SYNCHRONOUSLY in the `turn/end`
+listener, before generation starts: armed loop + driver-owned boundary ⇒ `GoalService.disarm` at
+the boundary second, spoken in the log (`TAKING the boundary from the goal driver at turn end`),
+and the host's own gates stand the driver down. The offer lands into the idle edge it pre-claimed.
+**Proven on the dev instance with real models** — the release image's J1 transcript shows the whole
+chain: takeover → goal-edit hold → `HANDING the boundary back` → fixed rounds resume → next clean
+boundary fires `[auto]` turns. That run also earned two fixes: the loop's announcements were
+writing to a logger channel the host does not surface (a working feature looked broken — F7), and a
+`GOAL:`-edit hold after a takeover could leave the objective with no driver at all (F8) — holds
+that follow a real take now re-arm the driver through its own `resume` door, loudly and once.
+
+**Write-boundary ownership (#624, PR #625).** A suggestion's terminal write (ready/dropped) may
+only land while its own claim still owns the row: a human send mid-generation supersedes, and the
+late write now drops (`offer dropped … the running line stands`) instead of resurrecting a stale
+offer onto a mid-turn bar.
+
+**Store unity (#634, PR #635).** `makeDomainStore` returns ONE instance per domain and the
+per-session section locks are keyed on the domain object process-wide — before this, every wrapper
+carried its own "exclusive" map and two stale readers could both commit `rev 0→1`, silently
+erasing the first (measured live: a door commit erased a boundary claim — the #59 incident class,
+still reachable). `put` on an EXISTING row without the rev you read is now refused with the
+numbers; `tools.putState` forwards its rev; witness updates compose through `mutate`. The
+contract already stated the rule; the store now enforces it.
+
+**#617 closed — it was never weather.** Three deterministic rig bugs, each with a regression row:
+the host-lock tree silently skipped lifecycle scripts on npm>=11 (spawn helper missing → every
+agent turn dies instantly with an empty upstream journal; `.npmrc` allow-list fixes clones and CI
+alike); the rig's chapters patch row identified the plugin by `id` only, leaving `artifactStoreRoot`
+replacement to the host's merge-order coin (archives landed workspace-relative while the spec polled
+the port-home — the "archive vanished" flake); and a view-focus assertion compared a bare uuid with
+a `session-` prefixed one — a cure that shipped its own flake (F9). With all three fixed the
+twelve-leg tape chain swept fully green on CI for the first time (PR #635 head 317e432, repeated on
+#638/#639/#625/#636).
+
+**Also:** the dev instance (`dev/install`, #629/#630) runs the real harness with real credentials
+and is the MANDATORY verification path in AGENTS.md (#631) — nothing user-visible ships without its
+journey executed there; the failure review gained F7–F9 with their cures.
+
+**What remains open, stated plainly:** #615 (heartbeat cards), the enrichment re-anchor cadence,
+and live-provider acceptance of 0.2.66 on the maintainer's own loop — the next SAIP boundary must
+arrive as `[auto]` with the takeover logged at the boundary second.
+
 ### 0.2.65 — 2026-11-29 · autorun drives the goal; the bar stops lying mid-round
 
 **Takeover (#620).** The maintainer's ruling, after a measured night: an armed autorun loop beside an active goal had fired ZERO turns — the #545-era rule yielded every boundary to the goal driver's fixed re-injection, so the feature built to replace the goal's autorun was mute by construction. New precedence: **while autorun is armed, every idle boundary belongs to the suggestion loop.** The goal's fixed round is displaced at each takeover (`GoalService.disarm` — objective and revision durable and untouched); re-pressing the goal's play re-arms a continuation the loop displaces again. The goal's own fixed rounds return only when autorun is disarmed. Race safety is the host's own construction, read from the pinned source: `competingQueued` (the driver stands down once any next-turn message is queued) and `drivable()` reading the activation the seam clears. Never-queue holds absolutely: boundaries are taken only at idle.
