@@ -119,7 +119,7 @@ model defining the work, and you should know which mind suggested it.
 | `analyzing` | "Analyzing the session…" | a generation is running for the current turn |
 | `ready` | **Recommended Next Step** + the prompt | an offer is on screen, yours to run or ignore |
 | `failed` | the reason, in red | the call did not work — the bar keeps the last offer rather than pretending. Since #583 the reason is the HOST'S OWN WORDS (`host llm.stream failed: …`) whenever the stream carried one: 'the call completed with no text blocks' is now reserved for completions that genuinely had no text. While autorun is armed, a failure re-decides on the drains' own ladder — 60s, 3m, 9m — and an armed loop that still cannot reach the model says `OFFER STALLED` once, loudly, instead of waiting in silence |
-| `running` (display overlay, not a wire state) | "Agent is running — a fresh suggestion lands when the turn ends" | a turn is in flight (from Run, autorun, or your own prompt): the previous offer is cleared and the bar collapsed, because acting on a stale offer is how a bar lies (#282) |
+| `running` (a wire state since #620; also a local overlay) | "Agent is running — a fresh suggestion lands when the turn ends" | a turn is in flight (from Run, autorun, or your own prompt): the previous offer is cleared and the bar collapsed, because acting on a stale offer is how a bar lies (#282) |
 
 `idle` exists because an earlier build collapsed "enabled but nothing to say yet" into `off`, and the bar
 rendered nothing while the feature was in fact working. A disabled feature and a waiting one must not look
@@ -153,9 +153,11 @@ different purpose, and they are built to run together:
   conversation slice, with the instruction that the recommended step must *advance* it — and
   that if the objective is already met, the right recommendation is to close the goal out
   rather than take another round;
-- arming the loop takes the next turn away from the goal's own auto-continuation: the goal stays the objective, its
-  driver pauses (the bar reads `Autorun off`, the goal control reads `Resume goal`), and autorun **disarms itself when
-  the goal completes**, because the loop existed to serve that purpose;
+- arming the loop takes the boundaries from the goal's own auto-continuation and KEEPS them: the goal stays
+  the objective (durable, unchanged), every turn is driven by a fresh suggestion replacing the fixed round,
+  and re-pressing the goal's play only re-arms a continuation the loop displaces again at the next boundary
+  (#620 — autorun armed means autorun drives). Autorun **disarms itself when the goal completes**, because
+  the loop existed to serve that purpose;
 - a **typed human prompt** disarms autorun immediately. Generation keeps going on later
   turn boundaries — suspending the loop is not disabling the feature — and re-arming is
   always your action. A prompt the loop fired itself (marked `[auto] ` in the lane) is not a
@@ -169,11 +171,18 @@ move, and a **worker** that executes it, potentially on different models.
 This is the part that has to be exact, because the host splits the authority and the feature has to live
 inside that split rather than around it:
 
-- **A goal that is active *and* armed owns the boundary.** The goal driver queues its own round when the
-  session goes idle, so if this loop also followed up, two turns would start at once and race the driver's
-  own reservation. When that is the case the bar **yields**: it keeps generating offers — the director's eye
-  stays open — and runs none of them. Autorun resumes the moment the goal is paused, blocked, completed,
-  disarmed, or absent.
+- **An armed loop owns the boundary — even against an armed goal (#620, maintainer ruling).** The old rule
+  here was "active *and* armed goal wins, the loop yields and keeps generating" — measured consequence:
+  autorun armed beside a running goal fired ZERO turns overnight, the feature mute by construction. New
+  rule: while autorun is armed, EVERY idle boundary belongs to the suggestion loop — it re-asserts the
+  displacement (the goal's fixed re-injection stands down, `GoalService.disarm`, the objective and revision
+  untouched) and runs its fresh directive instead. Pressing the goal's play button does not take turns
+  back: it re-arms the driver's continuation, which the loop displaces at the next boundary. The goal's
+  own fixed rounds return only when you disarm autorun (the toggle, a typed prompt, or `autorun off`).
+  This is race-safe by the host's own construction, not luck: the goal-round-driver skips its round when
+  any next-turn message is already queued (`competingQueued`), and its firing gate reads the activation the
+  displacement clears. Never-queue still holds absolutely: the loop takes the boundary when the session is
+  IDLE — a running turn is never joined, only waited out.
 - **A step that re-cuts the goal is never auto-run.** The gate is ours, and it is deliberate:
   since 0.2.51 a fired prompt rides the human lane, so the host WOULD grant it goal-edit authority —
   which is exactly why the loop withholds it. A `goal-edit` offer is held for a keystroke: you see it
@@ -193,7 +202,7 @@ inside that split rather than around it:
   the objective you just re-cut.
 
 So the pair divides cleanly: the **goal** is what you own and re-cut, the **suggestion** is what the director
-re-derives every turn. Autorun drives the worker; your keystroke drives the objective.
+re-derives every turn. Autorun armed means the director drives; your keystroke drives the objective.
 
 ## What the model reads
 

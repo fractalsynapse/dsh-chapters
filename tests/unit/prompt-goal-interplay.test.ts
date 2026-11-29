@@ -7,8 +7,12 @@
  * the host split between them. Both rules are measured facts about host 0.2.0-rc.2, not preferences:
  *
  *  - `dsh-goal-round-driver` queues its own round on idle when `phase==='active' && activation==='armed'`
- *    (`dsh-goal-round-driver/lib/index.js:124`), so a second followup at that boundary is a race against its
- *    reservation fence — this loop yields the turn and keeps the eye open.
+ *    (`dsh-goal-round-driver/src/index.ts:107`). #620 (maintainer ruling, live 2026-11-29): while autorun is
+ *    ARMED, this loop TAKES that boundary — it re-asserts the displacement (`GoalService.disarm`, durable
+ *    goal unchanged) and fires the fresh directive, replacing the fixed round. The host coordinates the race
+ *    itself: its `readyToDrive` skips the round when a next-turn message is already queued (`competingQueued`),
+ *    and `drivable()` reads the activation this seam clears. The old yield-forever rule made armed autorun
+ *    mute beside an active goal — the feature the maintainer built specifically to replace the fixed round.
  *  - `dsh-tool-goal`'s `requireDirectHuman` gates goal create/edit/pause/resume on a `user/message` with
  *    `source.kind==='user'` in the open turn (`:49-65`), so an autorun (plugin-kinded) message CANNOT re-cut
  *    a goal. A `GOAL:` offer is therefore held for the human's keystroke, and Run stays enabled for it.
@@ -42,19 +46,23 @@ function loop(deps: { maxRounds?: number, displace?: (id: string) => boolean } =
   return { l, fired, logs, warns }
 }
 
-test('an armed goal driver owns the next turn — the suggestion loop yields, and says why', () => {
+test('#620: an armed goal driver does NOT own the next turn — an armed loop takes it, and says so', () => {
   const { l, fired, logs } = loop()
   assert.equal(goalDriverOwnsTheTurn(GOAL), true)
-  assert.equal(l.maybeFire('S', offer({ goalRevision: 3 }), GOAL), false,
-    'two turn-starters at one boundary would race the driver\'s own reservation fence')
-  assert.equal(fired.length, 0)
-  assert.ok(logs.some((m) => m.includes('yielding the next turn to the goal driver')),
-    'a yield that is invisible looks like a broken loop (#61: deliver what you know)')
+  assert.equal(l.maybeFire('S', offer({ goalRevision: 3 }), GOAL), true,
+    'maintainer ruling: autorun armed + goal active = the loop DRIVES, replacing the fixed round')
+  assert.equal(fired.length, 1)
+  assert.ok(logs.some((m) => m.includes('TAKING the next turn from the goal driver')),
+    'the takeover is announced, never a silent snitch of the boundary (#61)')
+  assert.ok(logs.some((m) => m.includes('competing-prompt fence') || m.includes('disarmed')),
+    'and it names how the host fence makes this safe, seam present or not')
 
-  // …and the moment the driver is NOT owning it, the same loop does drive the worker.
-  assert.equal(l.maybeFire('S', offer({ goalRevision: 3 }), { ...GOAL, activation: 'disarmed' }), true,
-    'active but disarmed: the goal holds the objective, the suggestion runs the work')
-  assert.equal(l.maybeFire('S', offer({ turnSeq: 11, goalRevision: 3 }), { phase: 'paused', activation: 'disarmed', revision: 3 }), true,
+  // A driver that is NOT armed is the same ordinary fire.
+  assert.equal(l.maybeFire('S', offer({ turnSeq: 10, goalRevision: 3 }), { ...GOAL, activation: 'disarmed' }), false,
+    'one turn per offer still holds (same turnSeq already fired)')
+  assert.equal(l.maybeFire('S', offer({ turnSeq: 11, goalRevision: 3 }), { ...GOAL, activation: 'disarmed' }), true,
+    'fresh boundary, still drives')
+  assert.equal(l.maybeFire('S', offer({ turnSeq: 12, goalRevision: 3 }), { phase: 'paused', activation: 'disarmed', revision: 3 }), true,
     'a paused goal is not a competing turn-starter')
 })
 
@@ -125,11 +133,11 @@ test('the intent rides the wire and gates the client gate too, so the bar cannot
   assert.equal(shouldAutoFire({ ...s, goal: { phase: 'paused', activation: 'disarmed', revision: 4 } }), false,
     'the client refuses to auto-run a re-cut even before the server says no — belt and braces on an authority rule')
   s = promptBarReducer(s, { t: 'polled', status: 'ready', text: 'Run the replay.', turnSeq: 22, intent: 'worker-step' })
-  assert.equal(shouldAutoFire({ ...s, running: false, goal: GOAL }), false, 'and refuses to double-fire while the driver owns the turn')
+  assert.equal(shouldAutoFire({ ...s, running: false, goal: GOAL }), true, '#620: armed + driver-armed = TAKE the boundary (the predicate is server-loop vocabulary since #613)')
   assert.equal(shouldAutoFire({ ...s, running: false, goal: { ...GOAL, activation: 'disarmed' } }), true)
 })
 
-test('the full director cycle: offers keep coming while a goal is armed, and one turn starts per boundary', () => {
+test('#620: the full director cycle: while autorun is armed EVERY boundary is taken from the fixed driver, one turn per offer', () => {
   const { l, fired, logs } = loop()
   const armedGoal = GOAL
   let turnsStarted = 0
@@ -137,9 +145,9 @@ test('the full director cycle: offers keep coming while a goal is armed, and one
     const state = offer({ turnSeq, goalRevision: revision })
     if (l.maybeFire('S', state, armedGoal)) turnsStarted += 1
   }
-  assert.equal(turnsStarted, 0, 'while the driver is armed, our loop starts nothing — at any number of boundaries')
-  assert.equal(fired.length, 0)
-  assert.equal(logs.filter((m) => m.includes('yielding')).length, 3, 'each yield is reported, once per boundary')
+  assert.equal(turnsStarted, 2, '#620: fresh boundaries belong to the armed loop — one-per-offer is the only hold (turn 32 fires once; the loop never retries a fired offer)')
+  assert.ok(fired.length >= 1)
+  assert.equal(logs.filter((m) => m.includes('TAKING')).length, 3, 'each takeover is reported, once per boundary')
 })
 
 test('arming the director loop DISPLACES the goal\'s own continuation — it does not stand aside', () => {
@@ -161,12 +169,14 @@ test('arming the director loop DISPLACES the goal\'s own continuation — it doe
   assert.equal(l.maybeFire('S', offer({ goalRevision: 3 }), { phase: 'active', activation: 'disarmed', revision: 3 }), true)
 })
 
-test('without the disarm seam the loop degrades to yielding, never to double-firing', () => {
-  const l = makePromptLoop({ followup: () => undefined, maxRounds: () => 10, log: () => undefined })
+test('#620: without the disarm seam the loop still fires — the host\'s competing-prompt fence makes the queued suggestion win', () => {
+  const fired: string[] = []
+  const l = makePromptLoop({ followup: (id) => { fired.push(id) }, maxRounds: () => 10, log: () => undefined })
   const state = l.setArmed('S', true)
   assert.equal(state.displaced, false, 'no seam is reported, not faked')
-  assert.equal(l.maybeFire('S', offer({ goalRevision: 3 }), GOAL), false,
-    'so the armed goal driver still owns the boundary — one turn-starter, either way')
+  assert.equal(l.maybeFire('S', offer({ goalRevision: 3 }), GOAL), true,
+    'goal-round-driver readyToDrive (src/index.ts:116) skips its own round once a next-turn message is queued — the suggestion lands first, the fixed round stands down; a double-claim merges into one turn, never two queued turns')
+  assert.equal(fired.length, 1)
 })
 
 test('displacement changes nothing durable: the goal stays the objective the next offer is built from', () => {

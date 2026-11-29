@@ -104,7 +104,7 @@ const sessionStateSchema = z.object({
   // #113: the Suggested Next Step bar's durable facts. Optional-with-default (the `nextPlanNumber`
   // precedent) so a stored row from before the feature parses unchanged and no chapter bytes move.
   promptSuggestion: z.object({
-    status: z.enum(['off', 'analyzing', 'ready', 'failed']),
+    status: z.enum(['off', 'idle', 'running', 'analyzing', 'ready', 'failed']), // #609 idle + #620 running — the durable row must PARSE the statuses the loop writes
     text: z.string(),
     turnSeq: z.number().int().nullable(),
     error: z.string(),

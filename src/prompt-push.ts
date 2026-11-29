@@ -25,7 +25,7 @@ import { PROMPT_PROJECTION_KEY } from './prompt-keys.ts'
 /** The bar's durable facts, versioned. `v` rides along so a future shape never folds into a lie. */
 export interface PromptPushPayload {
   v: 1
-  status: 'off' | 'idle' | 'analyzing' | 'ready' | 'failed'
+  status: 'off' | 'idle' | 'running' | 'analyzing' | 'ready' | 'failed'
   text: string
   turnSeq: number | null
   error: string
@@ -84,7 +84,7 @@ export function foldPromptRecord(state: PromptPushPayload | null, event: { type?
  */
 const promptPayloadSchema = z.object({
   v: z.literal(1),
-  status: z.enum(['off', 'analyzing', 'ready', 'failed']),
+  status: z.enum(['off', 'idle', 'running', 'analyzing', 'ready', 'failed']), // #620 (and the #609 idle this had silently missed — client wire validation)
   text: z.string(),
   turnSeq: z.number().nullable(),
   error: z.string(),
