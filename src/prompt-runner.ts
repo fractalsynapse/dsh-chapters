@@ -213,6 +213,31 @@ export function makePromptRoundRunner(deps: PromptRunnerDeps): (session: { id: s
   return (session, event) => {
     try {
       const ev = event as { type?: string; seq?: number } | undefined
+      // #620: SUPERSEDE at turn start. A ready offer is a directive for the NEXT turn; the moment any
+      // turn starts — goal round, human keystroke, another tab — it is last cycle's advice. The row
+      // flips to the wire `running` state (offer cleared), the bar shows the sentence the human
+      // expects ("a fresh suggestion lands when the turn ends"), and the run verb answers honestly:
+      // there is no offer on screen. The stale-run class the 15:02 incident opened with dies here:
+      // a directive stops being clickable the instant a new turn begins.
+      if (ev?.type === 'turn/start') {
+        if (!deps.enabled()) return
+        if (!deps.eligible(session)) return
+        const sid = session.id
+        section(sid, async () => {
+          let superseded = false
+          await deps.store.mutate(sid, (row) => {
+            const cur = row.promptSuggestion ?? noSuggestion
+            if (cur.status !== 'ready') return row
+            superseded = true
+            return { ...row, promptSuggestion: { ...noSuggestion, status: 'running', turnSeq: null, at: deps.now() } }
+          })
+          if (superseded) {
+            deps.log?.(`prompt: offer superseded for ${sid} — a turn started; the bar waits for the boundary`)
+            deps.pushRow?.(session, sid)
+          }
+        })
+        return
+      }
       if (ev?.type !== 'turn/end' || typeof ev.seq !== 'number') return
       // Each early return NAMED, because "the bar never updates" has three different causes and only one of
       // them is a switch the human set. Silent guards are how tonight took a day.

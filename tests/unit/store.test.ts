@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { chapterDomainSpec, ensureStoreGitignore, makeAllocator, makeArchiveFs, makeDomainStore, commitChapters, type DomainLike } from '../../src/store.ts'
+import { parseSessionState, chapterDomainSpec, ensureStoreGitignore, makeAllocator, makeArchiveFs, makeDomainStore, commitChapters, type DomainLike } from '../../src/store.ts'
 import { freshSession, linkChild } from '../../src/registry.ts'
 import type { ChapterRecord } from '../../src/archive.ts'
 
@@ -139,4 +139,17 @@ test('#71 deleteSetting: with table delete it REMOVES the row (absent ≠ stored
   assert.equal(store2.getSetting('prompt.model'), '', 'stored empty is the OFF state')
   await store2.deleteSetting('prompt.model')
   assert.equal(store2.getSetting('prompt.model'), undefined, 'delete is the ABSENT state — config falls back')
+})
+
+test('#609/#620: the durable row parses every status the loop can WRITE — off, idle, running, analyzing, ready, failed', () => {
+  // #609 shipped idle writes while this schema still enumerated four statuses: the landmine loads on
+  // first idle write (parse-on-load throws and the row will not come back). Pinned for good, with
+  // #620's running added the same way — writes and the durable schema cannot drift silently.
+  for (const status of ['off', 'idle', 'running', 'analyzing', 'ready', 'failed'] as const) {
+    const parsed = parseSessionState({
+      rev: 1, chapters: [], nextChapterNumber: 1, parentSession: '', rootSession: 'S',
+      promptSuggestion: { status, text: '', turnSeq: null, error: '', at: 'now', intent: 'worker-step', goalRevision: null },
+    })
+    assert.equal(parsed.promptSuggestion?.status, status, `${status} must round-trip the durable schema`)
+  }
 })

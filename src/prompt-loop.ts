@@ -105,7 +105,7 @@ export function makePromptLoop(deps: PromptLoopDeps): PromptLoop {
       note(on
         ? `prompt: autorun armed for ${id} — ${displaced
             ? "goal continuation DISARMED (objective unchanged); the suggestion loop drives the worker"
-            : 'the goal keeps its own continuation; this loop yields the turn to it'}`
+            : 'the goal keeps its fixed round for THIS boundary; autorun takes the next one and replaces it (#620)'}`
         : `prompt: autorun disarmed for ${id} (${String(s.fired)} round(s) spent of ${(() => { const c = deps.maxRounds(); return c > 0 ? String(c) : '∞' })()})`)
       return { autorun: s.armed, fired: s.fired, displaced }
     },
@@ -136,12 +136,25 @@ export function makePromptLoop(deps: PromptLoopDeps): PromptLoop {
         deps.log?.(`prompt: NOT auto-run for ${id} — this step re-cuts the goal, which needs your keystroke (Run)`)
         return false
       }
-      // One turn-starter per boundary. The host driver queues its own round when the goal is active AND
-      // armed; two loops following up at one idle edge is a race with the driver's reservation fence. We
-      // keep generating (the director's eye stays open) and run nothing until the driver is not owning it.
+      // #620 maintainer ruling: an ARMED loop DRIVES — it does not defer. The old rule yielded every
+      // boundary to the goal driver while its activation was armed, so armed autorun + active goal
+      // meant ZERO fires: the feature mute by construction (measured overnight: armed since 19:53, five
+      // boundaries generated, five fixed driver rounds injected, no loop turn until the GOAL was paused).
+      // Takeover instead: re-assert the displacement (GoalService.disarm — durable goal unchanged) and
+      // take the boundary. The host coordinates the race itself: goal-round-driver skips its round when
+      // a next-turn message is already queued (`competingQueued`), and its `drivable()` gate reads the
+      // activation this seam clears — so a human goal-play re-arm is re-displaced at the next boundary,
+      // never silently deferred to again.
       if (goalDriverOwnsTheTurn(goal)) {
-        deps.log?.(`prompt: yielding the next turn to the goal driver for ${id} (goal active and armed) — offers continue, autorun does not`)
-        return false
+        let taken = false
+        if (deps.displaceGoal !== undefined) {
+          try { taken = deps.displaceGoal(id) === true } catch (error: unknown) {
+            deps.warn?.(`prompt: takeover could not disarm the goal driver for ${id}: ${String((error as Error)?.message ?? error)}`)
+          }
+        }
+        deps.log?.(`prompt: TAKING the next turn from the goal driver for ${id} — autorun replaces the fixed round with this fresh directive (${taken
+          ? 'goal continuation disarmed; the objective is unchanged'
+          : 'displacement seam unavailable — the queued suggestion still wins the boundary by the host driver own competing-prompt fence'})`)
       }
       // A goal edit invalidates the offer made against the previous revision: do not push last cycle's
       // directive into an objective the human just re-cut.

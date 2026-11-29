@@ -467,3 +467,11 @@ test('#497: the retry only chases a SANCTIONED starved pull — silence by desig
   assert.equal(firstPullRetryDue({ answered: false, featureAbsent: false, attempts: 2, owed: true, pushLive: false }), true,
     '#429 preserved EXACTLY: a sanctioned pull starved by a hydrating exec still retries (the revival flake stays fixed)')
 })
+
+test('#620: the WIRE running state renders the #282 sentence from the row, not only the local overlay', () => {
+  const s = promptBarReducer(initialBarState(null), { t: 'polled', status: 'running', turnSeq: null } as never)
+  assert.equal(s.status, 'running', 'the polled fold carries it')
+  assert.equal(s.text, null, 'no offer text on a running row')
+  assert.equal(barVisible(s), true, 'visible — running is not off')
+  assert.equal(barLabel(s), 'Agent is running — a fresh suggestion lands when the turn ends', 'same words as the overlay — one sentence, two sources')
+})

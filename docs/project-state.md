@@ -1426,6 +1426,12 @@ three models swapped live at runtime, autorun uncapped; durable-log watching nam
 mechanism. Open: #491/#462 await the still-undelivered scheduled cycle (cron ~10h late, past
 pattern — dispatch fallback decided for tomorrow if absent); #456 Tier B remains the campaign day.
 
+## 0.2.65 cut (2026-11-29): autorun DRIVES goal turns (takeover, not yield) and turn/start supersedes the offer
+
+**Shipped:** #620 (PR #621) — armed loop takes every idle boundary from a re-armed goal driver (displacement re-asserted; race-safe by the host's competingQueued fence, read from pinned source); turn/start supersedes the ready row into the wire 'running' state across all unions; the #609 store-schema idle landmine fixed and pinned. Docs landed in the fix commit (concepts authority section rewritten, commands run/autorun lines).
+
+**Evidence:** candidate suite 1851/0/1+ (1845 pass, 5 skip), tsc + client + build clean, ratchet 58=baseline, tape-replay CI green on #621; corpus re-stamped on the candidate. Also: the missed 0.2.64 main->staging sync is merged in at the head of this branch — staging carries the version history it was missing. Open: #617, #615, rule curation, upstream report. Live acceptance: the next goal round must arrive as an [auto] suggestion turn.
+
 ## 0.2.64 cut (2026-11-28): one firing authority — the client-side auto-fire retired (#613)
 
 **Shipped:** #613 (PR #614) — the dock's auto-fire effect removed; `maybeFire` at `onReady` is the only automatic fire path. Kills machine-paced refusal cards and the idle-edge stale-offer race against the goal driver. Regression row asserts no client `shouldAutoFire(` call survives. Site docs carry the rule.
