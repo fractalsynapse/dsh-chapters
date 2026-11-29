@@ -681,6 +681,26 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
           return true
         } catch { return false }
       },
+      // #626 hand-back seam: resume arms an active-but-disarmed goal through the host's
+      // OWN door (GoalService.resume — legal for phase active when activation is
+      // disarmed; durable objective untouched, revision increments like any mutation).
+      // Used ONLY to undo a takeover the loop itself took, never to arm a goal the
+      // human stopped.
+      restoreGoal: (sessionId: string) => {
+        try {
+          const goals = (typeof ctx.get === 'function' ? ctx.get('goals') : undefined) as {
+            resume?: (agent: unknown, ref: { id: string; revision: number }) => unknown
+            get?: (agent: unknown) => { id?: string; revision?: number } | undefined
+          } | undefined
+          const agents = ctx.agents as unknown as { get?: (id: string) => unknown } | undefined
+          const agent = agents?.get?.(sessionId)
+          if (goals?.resume === undefined || agent === undefined || goals.get === undefined) return false
+          const view = goals.get(agent)
+          if (view === undefined || typeof view.id !== 'string' || typeof view.revision !== 'number') return false
+          goals.resume(agent, { id: view.id, revision: view.revision })
+          return true
+        } catch { return false }
+      },
       // The goal signal comes from the SERVICE, never folded from the log: `activation` is process-local by
       // design (dsh-goal keeps it in a WeakMap), so the only honest read is the live GoalView. This is what
       // lets the loop know when the driver owns the next turn.
@@ -696,8 +716,13 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
           return { phase, activation: view.activation === 'armed' ? 'armed' : 'disarmed', revision: view.revision }
         } catch { return null }
       },
-      log: (m) => ctx.logger?.info?.(`dsh-chapters: ${m}`),
-      warn: (m) => ctx.logger?.warn?.(`dsh-chapters: ${m}`),
+      // #626 forensics (dev instance, 2026-11-29): the TAKING lines were REAL but INVISIBLE —
+      // the loop's deps logged to ctx.logger.info, a channel this host does not surface,
+      // while the runner's door lines use console.error with the [chapters-prompt] prefix.
+      // The takeover announced itself into a dead sink; the maintainer read silence.
+      // Mirror the runner's channel exactly (diagnosticNote + console.error).
+      log: (m) => { diagnosticNote(ctx.logger, 'prompt:loop', m); console.error(`[chapters-prompt] ${m}`) },
+      warn: (m) => { diagnosticNote(ctx.logger, 'prompt:loop', m); console.error(`[chapters-prompt] ${m}`) },
     })
     // A narrow, explicit view of the registry row for the bar. The surrounding `store` handle is loosely
     // typed here, and widening a host-facing type to make a call compile is the exact habit this repo has
@@ -1203,8 +1228,16 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
         if (event?.type === 'turn/end') {
           try {
             const g626 = promptLoop.goalSignal(session.id)
+            if (process.env.DSH626_DEBUG === '1') {
+              console.error(`[chapters-prompt] 626dbg boundary session=${String(session.id)} goalSignal=${JSON.stringify(g626)}`)
+            }
             if (g626 !== null) promptLoop.takeoverAtBoundary(session.id, g626)
-          } catch { /* seam absent: the ready-time takeover branch still decides at the offer */ }
+          } catch (error: unknown) {
+            // Loud degradation (failure-review: nothing decides silently). The
+            // ready-time takeover branch still decides at the offer, but the
+            // boundary skip itself must be visible in the log.
+            console.error(`[chapters-prompt] 626: boundary takeover could not evaluate the goal: ${String((error as Error)?.message ?? error)}`)
+          }
         }
         promptRunner(session as never, event as never)
       }) as never)

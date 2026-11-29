@@ -1,0 +1,4 @@
+services:
+  dsh-web:
+    environment:
+      DSH626_DEBUG: "1"
