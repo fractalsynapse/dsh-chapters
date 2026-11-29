@@ -1194,6 +1194,18 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
           // fold; nothing about correctness is lost by never appending this.
           if (config.promptPushBirth && prompt.effective().spec !== '') pushBar(session, session.id)
         }
+        // #626: the boundary takeover runs SYNCHRONOUSLY on turn/end, before the
+        // runner even starts generating. The race is decided in milliseconds
+        // (driver injects ~+200 ms after the boundary; the offer lands ~+4.7 s
+        // later) — a ready-time decision loses every time it is tried (0.2.65,
+        // measured 06:25:07). Armed + owner ⇒ displace now and announce it at the
+        // boundary second; maybeFire then fires the fresh directive into the edge.
+        if (event?.type === 'turn/end') {
+          try {
+            const g626 = promptLoop.goalSignal(session.id)
+            if (g626 !== null) promptLoop.takeoverAtBoundary(session.id, g626)
+          } catch { /* seam absent: the ready-time takeover branch still decides at the offer */ }
+        }
         promptRunner(session as never, event as never)
       }) as never)
       console.error('[chapters-prompt] turn/end door armed')

@@ -155,7 +155,10 @@ different purpose, and they are built to run together:
   rather than take another round;
 - arming the loop takes the boundaries from the goal's own auto-continuation and KEEPS them: the goal stays
   the objective (durable, unchanged), every turn is driven by a fresh suggestion replacing the fixed round,
-  and re-pressing the goal's play only re-arms a continuation the loop displaces again at the next boundary
+  and re-pressing the goal's play only re-arms a continuation the loop displaces again — at the boundary EVENT,
+  the instant the turn ends (#626), not when the offer lands seconds later: the driver queues its fixed round in
+  the first ~200 ms after the boundary, so a decision made after the model call loses the race every time (measured
+  live, 06:25:07)
   (#620 — autorun armed means autorun drives). Autorun **disarms itself when the goal completes**, because
   the loop existed to serve that purpose;
 - a **typed human prompt** disarms autorun immediately. Generation keeps going on later
