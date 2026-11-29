@@ -259,3 +259,39 @@ test('#609: the never-queue fence — maybeFire holds while a turn runs, and the
   assert.equal(loop.maybeFire('S', ready, null), true, 'idle edge: the same offer fires')
   assert.deepEqual(fired, ['do the next thing'])
 })
+
+// ─────────────── #620: supersede at turn start ───────────────
+
+test('#620: turn/start supersedes a ready offer — the bar shows the wire running state, not last cycle\'s directive', async () => {
+  const w = world()
+  w.run({ id: 'S' }, TURN_END(41))
+  await until(() => w.writes() >= 2)
+  assert.equal(w.f.writes[1]!.status, 'ready', 'the boundary landed an offer')
+  const pushesBefore = (w.f as { pushes?: number }).pushes ?? 0
+  w.run({ id: 'S' }, { type: 'turn/start', seq: 42, data: {} } as never) // ANY turn starter (goal round, human)
+  await until(() => w.writes() >= 3)
+  const sup = w.f.writes[2]!
+  assert.equal(sup.status, 'running', '#620: the row flips to the wire running state')
+  assert.equal(sup.text, '', 'and the stale directive is GONE — Run has nothing to click (the 15:02 stale-fire class dies here)')
+  assert.equal(sup.turnSeq, null, 'the offer epoch is cleared; the next boundary re-writes it')
+  assert.ok(w.logs.some((m) => m.includes('superseded')), 'the flip is spoken, never silent (#61)')
+  void pushesBefore
+  // turn/start on a non-ready row is a no-op: idle/idle stays idle (no write, no flicker).
+  const before = w.writes()
+  w.run({ id: 'S' }, { type: 'turn/start', seq: 43, data: {} } as never)
+  await new Promise((res) => setTimeout(res, 30))
+  assert.equal(w.writes(), before, 'running→(nothing): only a READY offer is superseded')
+})
+
+test('#620: after a supersede, the next turn/end regenerates normally — the round cycle keeps offering', async () => {
+  const w = world()
+  w.run({ id: 'S' }, TURN_END(50))
+  await until(() => w.writes() >= 2)
+  w.run({ id: 'S' }, { type: 'turn/start', seq: 51, data: {} } as never)
+  await until(() => w.writes() >= 3)
+  w.run({ id: 'S' }, TURN_END(60))
+  await until(() => w.writes() >= 5) // analyzing(50?) — the boundary re-claims: analyzing then ready for turn 60
+  const last = w.f.writes[w.writes() - 1]!
+  assert.equal(last.status, 'ready', 'fresh offer for the new boundary — the round cycle keeps its eye open')
+  assert.equal(last.turnSeq, 60)
+})
