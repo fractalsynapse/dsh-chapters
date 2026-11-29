@@ -153,6 +153,41 @@ adds.**
 
 ---
 
+### F7 — invisible takeover: the fix worked and logged into a dead sink (0.2.66 candidate, dev instance 2026-11-29 14:4xZ)
+
+J1 run 3 (real models, dev instance): the boundary takeover DID displace the driver — the live
+GoalView flipped `armed→disarmed` at the boundary and never re-armed; an `[auto]` suggestion turn
+drove the next round. And `docker logs` showed NOTHING: the loop's `deps.log` writes
+`ctx.logger.info`, a channel this host does not surface, while every readable `[chapters-prompt]`
+line goes through `console.error`. The unit rows passed because they capture `deps.log` directly —
+the TESTS read the channel the PRODUCTION host discards. Root pattern of this whole review, one
+layer down: **a feature whose only witness is a sink nobody reads is unverified no matter how many
+lines it writes.** Cure applied: the loop deps mirror the runner's channel; the regression row is a
+byte-pin **with a negative control** (same assertions must fail against the previous head); the
+standing J1 assertion checks the visible log, not the callback.
+
+### F8 — the correct hold orphaned the goal (0.2.66 candidate, J1 run 2)
+
+Run 2: takeover displaced the driver at the boundary; the fresh suggestion classified `GOAL:`-edit,
+which #113 rightly holds for the human keystroke. Both rules correct, outcome wrong: disarmed
+driver + held offer = the objective had no driver at all, silently. Two independently-defensible
+owners handed the truth to NOBODY — the ledger's own shape (two writers, one fact) reappearing as
+two non-firers. Cure (#639): `slot.boundaryTaken` records a real take; a goal-edit hold that
+follows one HANDS THE BOUNDARY BACK through the host's own `GoalService.resume(agent, {id,
+revision})` door — never a raw activation poke, never for a goal the human stopped, one-shot (a
+fire clears the flag). Spoken loudly. Three loop rows pin exactly the take/never-took/spent cases.
+
+### F9 — the cure shipped its own flake (#635 helper, CI reload/rules/fork legs 2026-11-29)
+
+The renamed-row click hardening added a state assertion comparing `currentSessionId()` (raw
+localStorage, `session-` prefixed) with the adopted `sid` (normalized bare uuid by the candidate
+scan) — mixed shapes, so `===` could never match whenever the adoption path ran; the 20 s poll
+became a NEW deterministic leg-killer on three CI legs. Discovered honestly because the failure
+dumped both ids (the #61 evidence rule earning its keep AGAIN). Cure (#638): prefix-insensitive
+compare. Pattern: **a state-goal assertion must normalize its identifiers with the same function
+on both sides** — rig ids have two shapes by design (log paths want the bare form, app state keeps
+the prefix).
+
 ## 2. Cross-cutting root causes
 
 1. **RC1 — Split fact ownership.** Every defect here is two components holding one truth:
