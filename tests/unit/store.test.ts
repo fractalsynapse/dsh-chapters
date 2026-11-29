@@ -153,3 +153,51 @@ test('#609/#620: the durable row parses every status the loop can WRITE — off,
     assert.equal(parsed.promptSuggestion?.status, status, `${status} must round-trip the durable schema`)
   }
 })
+
+// ─────────────── #634: one lock per domain, no unguarded overwrite ───────────────
+
+
+// #634 helper: a fake DomainLike with real per-table maps (get/put/entries/delete).
+function storeFakeDomain() {
+  const maps: Record<string, Map<string, never>> = {}
+  const mkTable = (name: string) => {
+    const m = maps[name] ??= new Map<string, never>()
+    return {
+      get: (k: string): never => m.get(k) as never,
+      put: async (k: string, v: never) => { m.set(k, v) },
+      delete: async (k: string) => m.delete(k),
+      entries: () => m.entries(),
+    } as never
+  }
+  return { table: (name: string) => mkTable(name), domainName: 'test' }
+}
+
+test('#634: two makeDomainStore wrappers over ONE domain are the SAME instance — the section lock is process-real', () => {
+  const domain = storeFakeDomain()
+  const a = makeDomainStore(domain as never)
+  const b = makeDomainStore(domain as never)
+  assert.equal(a, b, 'per-instance sections maps were the bug: two wrappers, two locks, both reading rev 0 (the traced clobber)')
+})
+
+test('#634: put without expectedRev on an EXISTING row refuses with numbers; fresh rows still pass', async () => {
+  const domain = storeFakeDomain()
+  const store = makeDomainStore(domain as never)
+  await store.mutate('S', (row) => ({ ...row, promptSuggestion: { ...row.promptSuggestion, status: 'analyzing', turnSeq: 19 } }))
+  const stale = await store.get('S')
+  await store.mutate('S', (row) => ({ ...row, note: 'lived' }))
+  await assert.rejects(() => store.put('S', { ...stale }), /exists .* no expectedRev/, 'the stale whole-row write — the exact race the trace caught — must be REFUSED, not silently last')
+  await store.put('FRESH-KID', freshSession('FRESH-KID'))
+  assert.notEqual(await (domain as unknown as { table: (n: string) => { get: (k: string) => unknown } }).table('sessions').get('FRESH-KID'), undefined, 'new-row creation (continue-core links) stays unburdened')
+})
+
+test('#634: the raced interleaving is now impossible — a stale put cannot erase a live claim', async () => {
+  const domain = storeFakeDomain()
+  const store = makeDomainStore(domain as never)
+  // writer A claims analyzing (as the boundary handler does)
+  await store.mutate('S', (row) => ({ ...row, promptSuggestion: { ...row.promptSuggestion, status: 'analyzing', turnSeq: 19 } }))
+  // writer B read BEFORE A (rev 0 era), commits AFTER A — the clobber shape from the trace
+  const before = freshSession('S')
+  await assert.rejects(() => store.put('S', { ...before, promptSuggestion: { ...before.promptSuggestion, status: 'off' } }))
+  const row = await store.get('S')
+  assert.equal(row.promptSuggestion?.status, 'analyzing', 'the claim survives; the eraser is refused with numbers')
+})
