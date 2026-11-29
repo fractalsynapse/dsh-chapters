@@ -117,7 +117,13 @@ export function resolveHostBinary(
 }
 
 export function applyRigPluginPatch(existing: string, opts: { storeRoot: string; promptModel?: string | undefined }): string {
+  // The `name:` field is NOT decoration: an id-only row leaves replacement-vs-append
+  // to the host's merge order, and the coin flip decides whether artifactStoreRoot is
+  // the per-boot absolute home or the bundle's relative default — with the enrich spec
+  // polling the home, tails losing the flip read as 'archive vanished' (the #617 flake,
+  // 2026-11-29 forensics: fork command/done said success while the home stayed empty).
   const row = `- id: '@fractalsynapse/dsh-chapters'
+  name: '@fractalsynapse/dsh-chapters'
   config:
     # per-boot absolute store root (#61): the acceptance chain must never write
     # into the project's real .dsh-chapters/ tree. The host merges a patch row by id.
