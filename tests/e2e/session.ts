@@ -980,7 +980,16 @@ export async function newSessionWithTurn(page: Page, question: string, turnMs = 
     } else {
       console.warn(`e2e: no tree row matching "${rowText}" (renamed by the title, or list folded) — verifying the view by state`)
     }
-    const viewIsOurs = async (): Promise<boolean> => (await currentSessionId(page).catch(() => null)) === sid
+    // #617 follow-up (CI artifact, reload leg 13:56Z): the two sides arrive in DIFFERENT
+    // shapes — currentSessionId() returns the raw localStorage value (`session-<uuid>`)
+    // while `sid` here is the ADOPTED id, normalized to the bare uuid by the candidate
+    // scan above (log paths want the bare form). A === on mixed shapes can never match;
+    // CI died in this very poll with sid=f75022a4… current=session-f75022a4…. Compare
+    // both shapes, either side prefixed or not.
+    const viewIsOurs = async (): Promise<boolean> => {
+      const cur = await currentSessionId(page).catch(() => null)
+      return cur !== null && (cur === sid || cur.replace(/^session-/, '') === sid)
+    }
     if (!(await viewIsOurs())) {
       const rows = await page.locator('[role="treeitem"]').allInnerTexts().catch(() => [])
       const cur = await currentSessionId(page).catch(() => null)
