@@ -8,22 +8,22 @@
     {
       "leg": "unit",
       "ok": true,
-      "ms": 77624,
-      "detail": "pass 1621 / fail 0 / todo 1"
+      "ms": 80841,
+      "detail": "pass 1625 / fail 0 / todo 1"
     },
     {
       "leg": "integration",
       "ok": true,
-      "ms": 5516,
+      "ms": 6848,
       "detail": "pass 198 / fail 0 / todo 0"
     },
     {
       "leg": "compose",
       "ok": false,
-      "ms": 142718,
+      "ms": 146627,
       "detail": "known-host-broken (fail-boot) — the host binary from this tree never produced a reachable server — declared broken, https://github.com/fractalsynapse/dsh-chapters/issues/553"
     }
   ],
   "verdict": "fail",
-  "ts": "2026-11-28T13:10:38.927Z"
+  "ts": "2026-11-29T13:32:17.830Z"
 }
