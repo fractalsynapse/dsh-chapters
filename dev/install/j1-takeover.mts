@@ -34,7 +34,9 @@ function sessionLog(sid) {
     return execFileSync('zstd', ['-dc', '/tmp/j1-live-session.jsonl.zstd'], { encoding: 'utf8', maxBuffer: 128 * 1024 * 1024 })
   } catch { return '' }
 }
-const serverLog = () => { try { return dockerExec(['logs', 'dsh-chapters-dev']) } catch { return '' } }
+// execFileSync captures STDOUT only; `docker logs` writes everything to STDERR —
+// run 4 proved the TAKING line was there while the driver read ''. Shell-wrap to merge streams.
+const serverLog = () => { try { return execFileSync('sh', ['-c', 'docker logs dsh-chapters-dev 2>&1'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }) } catch { return '' } }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 const typeComposer = async (page, line) => {
