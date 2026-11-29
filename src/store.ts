@@ -252,6 +252,20 @@ export interface RegistryStore {
  */
 const storeSingletons = new WeakMap<object, RegistryStore>()
 
+// The section lock must survive MODULE reloads (instrumented coverage runs
+// re-evaluate this module and leak live domain objects into new instances).
+// The maps live on globalThis, keyed BY THE DOMAIN OBJECT — two wrappers over
+// one domain serialize against the same queue even across reloads; the
+// instance cache above stays a best-effort identity, the lock is the promise.
+type LockBag = { sections: Map<string, Promise<unknown>>; inside: Set<string> }
+const lockBags: WeakMap<object, LockBag> =
+  ((globalThis as { __dshChaptersLockBags?: WeakMap<object, LockBag> }).__dshChaptersLockBags ??= new WeakMap())
+const lockBagFor = (domain: object): LockBag => {
+  let bag = lockBags.get(domain)
+  if (bag === undefined) { bag = { sections: new Map(), inside: new Set() }; lockBags.set(domain, bag) }
+  return bag
+}
+
 export function makeDomainStore(domain: DomainLike): RegistryStore {
   const shared = storeSingletons.get(domain as unknown as object)
   if (shared !== undefined) return shared
@@ -266,8 +280,7 @@ export function makeDomainStore(domain: DomainLike): RegistryStore {
   // committed in between (measured in the field: a compaction's manifest, reservation, `finalized`
   // entry and chapter record all vanished while its 960 KB file stayed on disk, and the chapter number
   // was re-spent). Serialization plus a rev check turns that into a refusal with numbers.
-  const sections = new Map<string, Promise<unknown>>()
-  const inside = new Set<string>()
+  const { sections, inside } = lockBagFor(domain as unknown as object)
   const runExclusive = async <T>(sessionId: string, job: () => Promise<T>): Promise<T> => {
     if (inside.has(sessionId)) {
       // Nested sections would deadlock (the inner waits on the outer's gate). Refusing is honest and
