@@ -111,6 +111,18 @@ relayed there. A stale child can hold boot resources: `docker restart dsh-chapte
 **Empty profile `package.json` crash-loop.** The entrypoint deletes zero-byte manifests so
 app-boot re-initializes (#19); if it recurs, the image build is ancient.
 
+## Rig gotchas measured the hard way
+
+- **npm >= 11 blocks lifecycle scripts by default.** `dev/dsh-host-lock/.npmrc` allow-lists the five
+  packages whose scripts the host tree NEEDS (subprocess spawn helper, native bindings). A clone that
+  drops it boots, serves the UI, and dies every agent turn with an instant no-assistant response —
+  the upstream proxy journal stays EMPTY, which reads like a network bug and is not. If a leg fails
+  on one machine but passes on another, run `npm install-scripts ls` inside `dev/dsh-host-lock` FIRST.
+- **Fresh scratch worktrees are not proven rigs.** A worktree whose `var/` lacks the anchor/pin state
+  the distill flow wrote can derive ambient model ids instead of fixture ids (observed:
+  `qwen3.8-flash-next` where the main rig writes the fixture name); its e2e results are UNTRUSTED
+  until proven (issue #617 notes, 2026-11-29). Run authoritative legs from the main checkout or CI.
+
 ## Uninstall
 
 ```bash
