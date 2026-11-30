@@ -8,6 +8,35 @@ Releases publish automatically from a bare-semver tag. Since **#261** the publis
 
 **And one dead VERSION, distinct from the dead tags: 0.2.20** reached the registry via a manual `npm publish` from a stale working tree — manifest `0.2.20`, bundled `lib/version.js` still `0.2.18`. Versions, like tags, are forever; it is deprecated, and the release workflow now verifies every published tarball agrees with its tag before the run may pass, while `prepublishOnly: npm run build` makes the stale-tree failure mode unreachable locally. **Three dead tags, for the record: 0.2.17** (cut mid-migration; the old trusted-publisher binding 404'd it), **0.2.18** (token fix landed, the PUT became authorized — the transparency log then rejected its own earlier entry, which no re-run of the same commit escapes), and **0.2.19** (nothing reached the registry at all: a plain-scalar colon in the release workflow's own text poisoned GitHub's parse — zero jobs. The class is now gated: every CI run parses every workflow file as its first step, because a landmine that only explodes on a tag trigger costs one discovery per number). Pushed tags are immutable; each names its commit forever and the ship steps around them. 0.1.0, the one manual ship, predates attestation.
 
+### 0.2.67 — 2026-11-30 · the push transport works where the harness is installed the normal way
+
+**The anchor bug (#643, every `npm install -g` host).** The push seam resolved
+`@deepseek-ai/dsh-session` with `createRequire(process.argv[1])` — the RAW argv path. For a PATH
+shim (`/usr/local/bin/dsh`) node's upward walk starts OUTSIDE the package tree and never reaches
+`/usr/local/lib/node_modules`, so the module — present all along in the host's own nested closure —
+"could not be found", the transport marked itself unavailable for the process, and the bar silently
+degraded to the pull floor: `chapters-prompt state` command runs (two durable history nodes each)
+where the promise says records ride the push channel and commands happen only when YOU run one.
+Flat installs (a `~/node_modules/.bin/dsh` shape) coincidentally resolve, which is why the
+maintainer's host pushed while our own dev rig ran pull-mode-only for the entire life of the
+feature. The default anchor is now REALPATHED before resolving (injected test seam anchors stay
+verbatim); the failure path is seam-tested, and the contract names the mechanism.
+
+**The dev rig now runs the production transport class (#644).** The container's host version is
+pinned in lockstep with the maintainer's live host (the `latest` ARG had silently frozen it two
+releases back), and the boot log gained a witness line that is a gate, not trivia:
+`prompt push transport LIVE`. Push-mode J1 on the fixed container: **2 chapters-prompt runs, both
+user-typed; zero `state` pulls; `[auto]` turns drove the goal rounds.** The wrong first cure —
+installing the bundle packages as global siblings, which duplicated every preset plugin and made
+0.2.2-rc.5 refuse session create — is reverted and recorded (failure review **F10**: an
+install-shape fix gets booted and journey-run before it is called a fix; claims about an
+environment come from that environment's witnesses).
+
+**Known and open:** the live host's mid-round `state` pulls predate this release's mechanism (the
+live anchor already resolved) and are being chased on #643 — leading hypothesis: subagent-job edges
+scheduling the +20 s staleness-confirm without a row-change push to cancel it; the full-elimination
+path is folding the durable push records from the session snapshot the dock already subscribes to.
+
 ### 0.2.66 — 2026-11-29 · the takeover at the boundary second, a store that cannot be clobbered, and the rig bugs #617 really was
 
 **Boundary-time takeover (#626, closes F4 of the failure review).**

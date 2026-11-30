@@ -1426,6 +1426,17 @@ three models swapped live at runtime, autorun uncapped; durable-log watching nam
 mechanism. Open: #491/#462 await the still-undelivered scheduled cycle (cron ~10h late, past
 pattern — dispatch fallback decided for tomorrow if absent); #456 Tier B remains the campaign day.
 
+## 0.2.67 cut (2026-11-30): push anchor for PATH-shim installs; the dev rig finally runs production's transport class
+
+**Shipped:** #643/#644 — realpath of the default push anchor (every `npm i -g` host was silently
+pull-floor), realpath-failure seam test, dev container host-version pin (0.2.2-rc.5, live-lockstep),
+corrected install shape with the reverted wrong-cure documented, push-mode J1 acceptance (zero
+non-user state pulls), failure-review F10, contract/README witness lines.
+
+**Open at cut:** #643 live-client state pulls (job-edge staleness-confirm hypothesis; next step is
+counting pulls in the SAIP durable log after the maintainer reengages; full elimination = dock
+folds durable push records from the session snapshot); #615; re-anchor cadence decision.
+
 ## 0.2.66 cut (2026-11-29): takeover at the EVENT, store unity, and #617 dead
 
 **Shipped:** #626 (PRs #633/#639) — boundary-time takeover, visible logs, goal-edit hand-back;
