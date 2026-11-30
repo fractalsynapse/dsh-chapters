@@ -78,6 +78,18 @@ const main = async () => {
       if (typeof sid === 'string') sid = sid.replace(/^session-/, '')
       else sid = null
     }
+    if (sid === null) {
+      // 0.2.2-rc.5 shape (#643 run): a fresh draft on this home renders 'Choose workspace' —
+      // the session id commits only after the draft is bound. Bind it through the app's own menu.
+      const chooser = page.locator('button:has-text("Choose workspace")').first()
+      if (await chooser.isVisible().catch(() => false)) {
+        await chooser.click()
+        await sleep(1500)
+        const item = page.locator('[role=menuitem]').filter({ hasText: 'dsh-chapters' }).first()
+        if (await item.count()) { await item.click(); for (let i = 0; i < 15 && sid === null; i++) { await sleep(1000); sid = await page.evaluate(() => { try { return JSON.parse(localStorage.getItem('dsh.sessions.current') ?? 'null')?.sessionId ?? null } catch { return null } }).catch(() => null) } }
+      }
+    }
+    if (typeof sid === 'string') sid = sid.replace(/^session-/, '')
     if (sid === null) { console.error('j1: FAIL — no current session after New session click'); process.exit(1) }
     console.log(`j1: session=${sid.slice(0, 12)}…`)
 
