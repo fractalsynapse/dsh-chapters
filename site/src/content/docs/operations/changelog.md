@@ -8,6 +8,31 @@ Releases publish automatically from a bare-semver tag. Since **#261** the publis
 
 **And one dead VERSION, distinct from the dead tags: 0.2.20** reached the registry via a manual `npm publish` from a stale working tree — manifest `0.2.20`, bundled `lib/version.js` still `0.2.18`. Versions, like tags, are forever; it is deprecated, and the release workflow now verifies every published tarball agrees with its tag before the run may pass, while `prepublishOnly: npm run build` makes the stale-tree failure mode unreachable locally. **Three dead tags, for the record: 0.2.17** (cut mid-migration; the old trusted-publisher binding 404'd it), **0.2.18** (token fix landed, the PUT became authorized — the transparency log then rejected its own earlier entry, which no re-run of the same commit escapes), and **0.2.19** (nothing reached the registry at all: a plain-scalar colon in the release workflow's own text poisoned GitHub's parse — zero jobs. The class is now gated: every CI run parses every workflow file as its first step, because a landmine that only explodes on a tag trigger costs one discovery per number). Pushed tags are immutable; each names its commit forever and the ship steps around them. 0.1.0, the one manual ship, predates attestation.
 
+### 0.2.68 — 2026-11-30 · the timeline keeps only the commands you typed: the bar reads its row from the object layer
+
+**The pull floor ends (#649, PRs #650/#651).** Your live console named it: `The connection to
+http://127.0.0.1:3080/plugins/events was interrupted while the page was loading` — the harness's
+plugin SSE (`dsh-client-hmr`, opened without an `onerror` handler or reconnect path) died during
+page load and stayed dead, so the bar's projection seat never received anything and the dock fell
+back to its honest-but-verbose floor: ~1 `chapters-prompt state` pull per minute, two command
+cards each — 104 pulls through one long SAIP round while the SERVER's push transport wrote every
+record correctly. The dev container never reproduced it because its browser survived the load.
+The cure rides a channel that does not die: the host retains current projection values on the
+session object layer (the same place #372 reads `agentPreset` and the transcript lives), and the
+dock now folds `projectionValues.chaptersPrompt` from the session snapshot it already subscribes
+to — the SAME reducer as the seat, so the two channels cannot disagree. Executed acceptance with
+`/plugins/events` blocked for the whole page (the failure reproduced on demand): **2
+chapters-prompt runs — both typed by the journey — zero state pulls, takeover and `[auto]` turns
+intact.** Where a host retains nothing, the value is UNKNOWN and the floor stands, honestly.
+
+**The state readout stopped lying by omission (#649 rider).** `goal: none` beside an active goal
+read as "no goal exists" — it actually described the pending OFFER's revision binding. The line
+now names both facts: `goal: no pending offer (session goal: active rev 22 armed)`.
+
+**Known, upstream:** the harness should reconnect its plugin event stream after an interrupted
+load; the plugin no longer depends on that channel's health, but every plugin's push surface
+still does. Report-only for the maintainer's discretion.
+
 ### 0.2.67 — 2026-11-30 · the push transport works where the harness is installed the normal way
 
 **The anchor bug (#643, every `npm install -g` host).** The push seam resolved

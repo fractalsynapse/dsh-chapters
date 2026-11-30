@@ -172,6 +172,10 @@ export interface PromptBarAccess {
    * schedule matches the operator's setting without a second channel. Absent ⇒ the client treats
    * it as zero (no ambient clock). */
   quietHeartbeatSec?: number
+  /** #649 rider: the LIVE session goal (the same GoalView read the loop's boundary gate uses), so
+   * the state readout can tell the offer's binding and the session's goal apart — `goal: none`
+   * next to an active goal read as "no goal exists" and confused the maintainer twice. */
+  goalOf?: (sessionId: string) => GoalSignal | null
   /** #218: mirror a just-served state read into the push transport, so the NEXT mount reads the
    *  projection instead of pulling again — discovery self-extinguishes. Optional: a pull-only
    *  surface (no writer) simply does not implement it, and the caller's feature check makes that a
