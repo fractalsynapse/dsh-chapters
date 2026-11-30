@@ -205,14 +205,19 @@ error onto the live box, and defended the theory while the durable log I had pri
 (65 `plugin:dsh-chapters/prompt` records) sat in the transcript disproving it. The maintainer
 found my error by reading their own Settings screen.
 
-Cures shipped together: bundle-layer install in the Dockerfile (dsh + dsh-base + dsh-web-app at a
-version pinned to the maintainer's live host, killing a silent 0.2.1/0.2.2 drift the `latest` ARG
-cache had frozen); realpath of the default anchor with seam anchors verbatim; `transport LIVE`
-confirmed in the container log; and the J1 journey re-executed in genuine push mode with a pull
-COUNT as the assertion (zero non-user `state` runs). The gate that was missing: **the dev
-environment must run the same transport class as production, and the log line that names the
-transport is a gate output, not trivia.** Claims about an environment get made from that
-environment's witnesses — never from a sibling's error message.
+Cures shipped together: the realpath of the default anchor with seam anchors verbatim (the actual
+cure — the module was always in the host's nested closure); `transport LIVE` confirmed in the
+container log; the version pin (the `latest` ARG had frozen the build cache at 0.2.1-rc.2 while live
+ran 0.2.2-rc.5); and the J1 journey re-executed in genuine push mode with a pull COUNT as the
+assertion — result: **2 chapters-prompt runs, both user-typed; zero `state` pulls; 14 push records;
+`[auto]` turns driving the rounds**. My own first "cure" — installing dsh-base/dsh-web-app as global
+siblings — was WRONG and got reverted the same hour: the loader saw a second copy of every preset
+plugin and 0.2.2-rc.5 refused session create (`agent-preset/invalid: prompt section "tool:bash" is
+already registered`), which the push-mode J1 run caught at its New-session step. Two lessons, one
+ledger line: **the dev environment must run the same transport class as production**, and **an
+install-shape "fix" gets booted and journey-run before it is called a fix** — the refusal was
+findable in ten minutes of `docker compose up` plus one click, exactly as it was found. Claims about
+an environment get made from that environment's witnesses — never from a sibling's error message.
 
 ## 2. Cross-cutting root causes
 
