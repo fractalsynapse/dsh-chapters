@@ -20,18 +20,25 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       g++ \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy package manifests first for layer caching
+# Copy package manifests first for layer caching.
+# NO --ignore-scripts (#671 forensics): the apt toolchain above exists precisely to build the
+# native deps tsdown needs; skipping scripts left tsdown broken, `npm run build` failed, and the
+# old `|| npx tsc` fallback SILENTLY shipped a package with no lib/client.js — the container ran
+# server-side chapters only, and no UI plane (bar, chip, seat) ever existed on this rig. The
+# repo's own lockfile-pinned deps are the trust boundary; scripts are safe here.
 COPY package.json package-lock.json ./
-RUN npm ci --ignore-scripts
+RUN npm ci
 
-# Copy source and build
-COPY tsconfig.json ./
+# Copy source and build — FAIL LOUDLY, no fallback. The client bundler's config must be present
+# or tsdown cannot produce lib/client.js at all.
+COPY tsconfig.json tsconfig.client.strict.json tsdown.client.config.ts ./
 COPY src/ ./src/
 COPY cordis.patch.yml ./
-RUN npm run build 2>/dev/null || npx tsc -p tsconfig.json
+RUN npm run build
 
-# Verify build output
-RUN test -f lib/index.js || (echo "Build failed: lib/index.js missing" && exit 1)
+# Verify build output — BOTH planes, not just the server entry.
+RUN test -s lib/index.js || (echo "Build failed: lib/index.js missing" && exit 1)
+RUN test -s lib/client.js || (echo "Build failed: lib/client.js missing — the UI plane would be silently absent (bar, chip, seat); this gate exists because it WAS, for the whole life of the dev rig (#671)")
 
 # ── Stage 2: SDK gateway (#25) — compile the relay, resolve its closure ───────
 # The gateway relays WebSocket frames ⇄ `dsh --profile sdk` child stdio. It

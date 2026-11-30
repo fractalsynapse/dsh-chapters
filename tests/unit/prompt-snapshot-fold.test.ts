@@ -64,6 +64,10 @@ test('#665: the dock renders the pill beside the glyph with hover objective and 
   assert.match(dock, /chipFor\(goalKnown \?\? null\)/, 'render reads the PRECEDENCE, not one field')
   assert.match(dock, /useProjectionHook\('goal'\)/, "#665b: the host's own goal seat is the primary source — immediate on /goal, the same value GoalBar renders")
   assert.match(dock, /seatGoal !== undefined \? seatGoal : state\.sessionGoal/, 'folded sessionGoal stays the fallback for hosts that publish no goal seat; undefined-vs-null is the honesty line')
+  // #665c: the seat value nests the snapshot under .goal (measured host types); an unreadable
+  // seat shape degrades to `undefined` = fall back to the folded field, never to a blank pill.
+  assert.match(dock, /goalSeat\.goal \?\? goalSeat/, 'unwrap the measured nested shape, tolerate a flat one')
+  assert.match(dock, /if \(phase === '' \|\| !Number\.isFinite\(revision\) \|\| revision < 0\) return undefined/, 'an unparseable seat is UNKNOWN -> fallback, never invented (the witness caught the flat-read bug: pill silently absent on 0.2.71)')
   assert.match(dock, /dsh-chapters_promptChip--\$\{chip\.tone\}/, 'tone class from the pure rule')
   assert.match(dock, /Session goal \(rev .*\):\\n\$\{g\.objective\}/, 'hover carries the WHOLE objective (#188: the pill is layout, the title is the fact)')
   for (const tok of ['--dsw-alias-state-warn-primary)', '--dsw-alias-state-error-primary)', '--dsw-alias-state-success-primary)']) {

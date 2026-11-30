@@ -301,7 +301,13 @@ export function PromptDock(props: DockProps): ReactElement | null {
   // pill immediately, without waiting for any prompt-row change (the release-image witness caught
   // the row-change-only sources lagging exactly that). undefined = seat not published (older hosts)
   // -> fall back to the folded sessionGoal; null = authoritative "no goal".
-  const goalSeat = useProjectionHook('goal') as { phase?: unknown; revision?: unknown; objective?: unknown } | null | undefined
+  // #665c MEASURED shape (host packages/goal/goal/src/types.ts): the seat value is
+  // `GoalProjection | null` = { goal: GoalSnapshot{phase,revision,objective,…}, roundsStarted,
+  // createdAt, updatedAt } — the snapshot NESTS under .goal (the FLAT shape is the service's
+  // GoalView, a different object; reading .phase off the seat was my third shape-assumption of
+  // the week and the witness caught it again). Unwrap defensively; a seat publishing the flat
+  // shape still works, a seat publishing neither falls back to the folded field.
+  const goalSeat = useProjectionHook('goal') as { goal?: { phase?: unknown; revision?: unknown; objective?: unknown }; phase?: unknown; revision?: unknown; objective?: unknown } | null | undefined
   const [state, dispatch] = useReducer(promptBarReducer, initialBarState(), (s) => {
     // #203: activation renders from the module cache — zero invocations — folded through the live
     // reducer path, so there is no second fold implementation to drift.
@@ -362,6 +368,9 @@ export function PromptDock(props: DockProps): ReactElement | null {
   edgesRef.current = props.running !== undefined
   if (!probed.current) {
     probed.current = true
+    // #665c probe (the #208 pattern): what does THIS host actually hand the dock for the goal
+    // seat? One print, removed with the fix it informs.
+    console.info(`[client:prompt] goalSeat raw: ${JSON.stringify(goalSeat === undefined ? 'UNDEFINED' : goalSeat === null ? 'NULL' : Object.keys(goalSeat)).slice(0, 120)}`)
     // One print, on the first mount: which composer verbs does THIS host actually hand a dock? The click-to-draft
     // requirement needs one, `setDraft` is accepted but never reaches the editor, and guessing at the surface
     // again would be a third wrong theory in a row.
@@ -787,7 +796,13 @@ export function PromptDock(props: DockProps): ReactElement | null {
           ? undefined
           : goalSeat === null
             ? null
-            : { phase: String(goalSeat.phase ?? ''), revision: Number(goalSeat.revision ?? 0), objective: String(goalSeat.objective ?? '') }
+            : (() => {
+                const inner = goalSeat.goal ?? goalSeat
+                const phase = String(inner.phase ?? '')
+                const revision = Number(inner.revision ?? -1)
+                if (phase === '' || !Number.isFinite(revision) || revision < 0) return undefined
+                return { phase, revision, objective: String(inner.objective ?? '') }
+              })()
         const goalKnown = seatGoal !== undefined ? seatGoal : state.sessionGoal
         const chip = chipFor(goalKnown ?? null)
         if (chip === null) return null
