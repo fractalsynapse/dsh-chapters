@@ -1426,6 +1426,16 @@ three models swapped live at runtime, autorun uncapped; durable-log watching nam
 mechanism. Open: #491/#462 await the still-undelivered scheduled cycle (cron ~10h late, past
 pattern — dispatch fallback decided for tomorrow if absent); #456 Tier B remains the campaign day.
 
+## 0.2.71 cut (2026-11-30): the chip reads the host goal seat — immediate on /goal, completed status carried
+
+**Shipped:** #665b (PR #670) — goal-seat primary source for the pill (immediacy + the completed
+status the steering fold correctly filters), folded sessionGoal fallback, undefined-vs-null
+honesty. The release-image witness that found this also corrected a test-design trap (a
+one-turn objective gets completed by the model — the chip needs a standing objective).
+
+**Open:** #658 floor deletion gated on #661 rig re-anchor; #615 closes with the maintainer's live
+pull count on 0.2.71; upstream #663/#664 await the host.
+
 ## 0.2.70 cut (2026-11-30): the goal chip — advancing/paused/blocked/completed, hover names the whole objective
 
 **Shipped:** #665 (PR #666) — one-word pill in host state tokens, fed by the SAME readActiveGoal
