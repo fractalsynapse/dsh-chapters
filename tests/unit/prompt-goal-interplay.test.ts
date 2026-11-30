@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+const ROOT = path.resolve(import.meta.dirname, '..', '..')
 /**
  * Goals and suggested prompts must behave like they were built for one another (#113).
  *
@@ -340,4 +343,54 @@ test('#626 hand-back: a fired (non-goal-edit) offer clears the take — later ho
   assert.equal(fired.length, 1)
   assert.equal(l.maybeFire('S', offer({ turnSeq: 10, goalRevision: 2, intent: 'goal-edit' }), { ...goal }), false)
   assert.deepEqual(restores, [], 'the take was spent by the fire; the hold has nothing to undo')
+})
+
+// ─────────────── #684 (F12): the fire path consults the goal ───────────────
+
+test('#684: a BLOCKED goal refuses the fire, disarms the slot, and says why — the predicate finally has its caller', () => {
+  const logs: string[] = []
+  const fired: string[] = []
+  const l = makePromptLoop({
+    followup: (_id, t) => { fired.push(t) }, maxRounds: () => 10,
+    log: (m) => { logs.push(m) }, warn: (m) => { logs.push(m) },
+  })
+  l.setArmed('S', true)
+  const took = l.maybeFire('S', offer({ turnSeq: 5, goalRevision: 26 }), { phase: 'blocked', activation: 'disarmed', revision: 26 })
+  assert.equal(took, false, 'a blocked goal authorizes nothing')
+  assert.deepEqual(fired, [], 'nothing reached the wire')
+  assert.ok(logs.some((m) => m.includes('the goal is blocked') && m.includes('autorun serves the goal, not the clock')), 'the refusal is LOUD and names the authority gap (#61)')
+  assert.equal(l.statusOf('S').autorun, 'disarmed', 'the slot disarms to match the bar — one predicate, both sides (F12: a mirror that disagrees is a bug)')
+  // and it STAYS disarmed: the next boundary cannot re-fire without a human re-arm
+  assert.equal(l.maybeFire('S', offer({ turnSeq: 6, goalRevision: 26 }), { phase: 'blocked', activation: 'disarmed', revision: 26 }), false)
+  assert.ok(logs.filter((m) => m.includes('NOT firing for S — the goal is blocked')).length === 1, 'the second boundary refuses silently-by-arms, not by re-gating — the slot is already disarmed')
+})
+
+test('#684: complete refuses like blocked; PAUSED fires (the reversible hold, matching #188); active fires; unknown phases refuse', () => {
+  const mk = () => {
+    const fired: string[] = []
+    const l = makePromptLoop({ followup: (_id, t) => { fired.push(t) }, maxRounds: () => 10, log: () => undefined, warn: () => undefined })
+    l.setArmed('S', true)
+    return { l, fired }
+  }
+  { const { l, fired } = mk()
+    assert.equal(l.maybeFire('S', offer({ turnSeq: 5 }), { phase: 'complete', activation: 'disarmed', revision: 1 }), false)
+    assert.equal(l.statusOf('S').autorun, 'disarmed', 'complete disarms too')
+    assert.deepEqual(fired, []) }
+  { const { l, fired } = mk()
+    assert.equal(l.maybeFire('S', offer({ turnSeq: 5 }), { phase: 'paused', activation: 'disarmed', revision: 1 }), true, 'paused is the human\'s reversible hold — the loop keeps serving')
+    assert.equal(fired.length, 1)
+    assert.equal(l.statusOf('S').autorun, 'armed', 'paused does NOT disarm') }
+  { const { l, fired } = mk()
+    assert.equal(l.maybeFire('S', offer({ turnSeq: 5 }), { phase: 'active', activation: 'disarmed', revision: 1 }), true, 'active fires (the #620 takeover path is covered elsewhere)')
+    assert.equal(fired.length, 1) }
+  { const { l } = mk()
+    assert.equal(l.maybeFire('S', offer({ turnSeq: 5 }), { phase: 'quantum', activation: 'armed', revision: 1 }), false, 'an unrecognized phase is NEVER a license to fire — unknown means stop, loudly')
+    assert.equal(l.statusOf('S').autorun, 'disarmed') }
+})
+
+test('#684 byte-pin: the predicate has its fire-path caller (a predicate with zero callers is documentation, not a gate — F12)', () => {
+  const loop = readFileSync(path.join(ROOT, 'src', 'prompt-loop.ts'), 'utf8')
+  assert.match(loop, /!goalAuthorizesAutorun\(goal\) && goal\.phase !== 'paused'/, 'maybeFire consults the predicate — pin fails if the call site is removed')
+  const state = readFileSync(path.join(ROOT, 'src', 'prompt-state.ts'), 'utf8')
+  assert.match(state, /goalAuthorizesAutorun\(goal: \{ phase: string \} \| null\)/, 'the predicate accepts both goal views — one rule, no second copy')
 })

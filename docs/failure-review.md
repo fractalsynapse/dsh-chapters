@@ -250,6 +250,31 @@ button — while the SAME leg owns a 200 s quiescence poll for the identical fac
 was the deterministic CI killer behind three "migrating" dock-branch failures. Converted, not
 re-rolled: the failure review's own cure, applied to the last clock-time expect in that file.
 
+### F12 — a predicate with zero callers: the fire path never consulted the goal, and autorun drove an hour with no authority (#684, live 2026-11-30)
+
+The SAIP model blocked its own goal at 12:30:48 with a durable, substantive reason (11/14 boxes
+closed; the remaining 3 need real R2 decisions) — the loop closing on a real judgment. The autorun
+loop kept firing `[auto]` turns anyway: 12:31, 12:42, 12:48, still landing at 13:52, driving the
+session with no authorized objective. The mechanism is the ledger rule's own blind spot: the
+predicate `goalAuthorizesAutorun` EXISTS in prompt-state.ts (written in the #188/#304 era), the
+client reducer's comment NAMES the rule ("a loop still firing offers at a blocked goal is the
+autorun that outlived its purpose"), unit rows exercise the predicate — and the SERVER fire path
+never called it. Zero callers. The rule was true in every place except the one that acts.
+
+This is failure-review pattern #1 (two components, one truth) wearing new clothes: the client knew
+the goal was blocked, the display disarmed, and the server kept firing — a mirror that can disagree
+is a bug, and here the mirror was right while the engine was deaf. It also refines pattern #2
+(writers/readers ledger): enumerating readers must include the readers a rule NEEDS, not just the
+ones that exist — a predicate without a wired consumer is documentation, not a gate.
+
+Cure shipped (#684, 0.2.73): `maybeFire` gates on the predicate itself — blocked/complete (or any
+unknown phase) ⇒ refuse, LOUDLY (`NOT firing — the goal is blocked; autorun serves the goal, not
+the clock`), and disarm the slot to match the client's rule: one predicate, both sides, first real
+caller. Paused keeps firing (deliberate, reversible hold, matching #188). Regression rows: behavior
+rows for blocked/complete/paused/active AND a byte-pin on the call site — so "the predicate exists"
+can never again be mistaken for "the rule is in effect." Standing gate extracted: any PR adding a
+policy predicate must name and pin its consumer in the same diff.
+
 ## 2. Cross-cutting root causes
 
 1. **RC1 — Split fact ownership.** Every defect here is two components holding one truth:

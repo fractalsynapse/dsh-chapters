@@ -70,7 +70,7 @@ export function readActiveGoal(events: readonly SessionEventLike[]): ActiveGoal 
 }
 
 /** Whether the autorun loop still has a purpose to serve: armed means run on, anything else means stand down. */
-export function goalAuthorizesAutorun(goal: ActiveGoal | null): boolean {
+export function goalAuthorizesAutorun(goal: { phase: string } | null): boolean {
   return goal !== null && goal.phase === 'active'
 }
 
