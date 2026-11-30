@@ -1426,6 +1426,19 @@ three models swapped live at runtime, autorun uncapped; durable-log watching nam
 mechanism. Open: #491/#462 await the still-undelivered scheduled cycle (cron ~10h late, past
 pattern — dispatch fallback decided for tomorrow if absent); #456 Tier B remains the campaign day.
 
+## 0.2.73 cut (2026-11-30): the fire path consults the goal (F12); the bar folds from the list store (#683)
+
+**Shipped:** #684 (PR #685) — maybeFire gates on goalAuthorizesAutorun (its first caller ever):
+blocked/complete/unknown ⇒ refuse loudly + disarm slot; paused fires; call-site byte-pin. #682/#683
+(PR #683) — dock folds the row from the sessions LIST store (byId projectionValues, the #372
+channel), so an SSE-dead tab hydrates with ZERO command pulls (executed: J1_BLOCK_SSE=1, pulls 0,
+pill immediate). F12 in the ledger with the standing gate (policy predicate ⇒ consumer named and
+pinned in the same diff).
+
+**Open:** #658 deletion after #661 re-anchor (campaign: 5/12 legs re-distilled; fork-class rig
+plumbing drift + rules-class spec adaptation + one provider retry, per-leg forensics underway);
+maintainer live acceptance: blocked goal ⇒ loop stops within one boundary; reload ⇒ cards gone.
+
 ## 0.2.72 cut (2026-11-30): the chip works (measured seat nesting); the dev rig gains its client plane (F11)
 
 **Shipped:** #674/#675 — witness promoted; container builds+verifies BOTH planes (the rig had
