@@ -113,6 +113,15 @@ app-boot re-initializes (#19); if it recurs, the image build is ancient.
 
 ## Rig gotchas measured the hard way
 
+- **Push transport failing in the container is an ANCHOR problem, not an install problem.** The
+  host's own nested closure (`@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-session`) has always
+  contained the module; the seam resolves from the REALPATH of the host binary (fixed in #643).
+  Do **not** add `dsh-base`/`dsh-web-app` as global siblings to "install the bundle layer" — the
+  loader then sees a second copy of every preset plugin and 0.2.2-rc.5 refuses session create
+  (`agent-preset/invalid: prompt section "tool:bash" is already registered`). Witness lines:
+  boot log `prompt push transport LIVE` = healthy; `transport=pull` in a boundary log = the seam
+  regressed.
+
 - **npm >= 11 blocks lifecycle scripts by default.** `dev/dsh-host-lock/.npmrc` allow-lists the five
   packages whose scripts the host tree NEEDS (subprocess spawn helper, native bindings). A clone that
   drops it boots, serves the UI, and dies every agent turn with an instant no-assistant response —

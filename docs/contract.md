@@ -915,7 +915,10 @@ the bar's state rides a plugin record and a projection, and the steady state cos
   (measured), and a bare import from a `link:` install resolves by realpath into the source tree —
   on a dev machine, into a DIFFERENT host checkout than the running server. No plugin dependency is
   declared for it; detection is `typeof appendPluginRecord === 'function'`, one try behind try/catch,
-  and any failure marks push unavailable for the process.
+  and any failure marks push unavailable for the process. Since **#643** the DEFAULT anchor is
+  REALPATHED first: a PATH shim (`/usr/local/bin/dsh`, every `npm i -g`) sits outside the package
+  tree and its raw walk misses the host's OWN nested `dsh-session` closure — the dev container ran
+  pull-mode-only for the entire life of the push feature because of exactly this.
 - Projection: key `chaptersPrompt`, registered ONLY when the writer resolved — registration is the
   feature signal. `apply` folds records last-wins; `wire.view` passes the payload through.
 - Client: the dock reads the standard prop `useProjection('chaptersPrompt')`. A live value renders

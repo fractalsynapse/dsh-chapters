@@ -64,8 +64,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # socat (#629): dsh web refuses to bind beyond loopback (host RC-safety) while
 # published ports arrive on eth0 — the web role bridges with a local forwarder.
 
-# Install DSH host globally
-ARG DSH_HOST_VERSION=latest
+# Install DSH host globally (#643, twice-learned).
+# ONE top-level @deepseek-ai package only: the host's OWN nested closure already
+# contains @deepseek-ai/dsh-session (1.6 GB of it), and the push transport finds it
+# via the REALPATHED anchor (src/prompt-push.ts) — the historical `Cannot find
+# module` was the PATH-shim anchor walk starting outside the tree, NOT a missing
+# install. Installing dsh-base/dsh-web-app as SIBLINGS to "fix" it made the loader
+# discover a SECOND copy of every preset plugin (persona, tool-bash, command-goal…)
+# and 0.2.2-rc.5 refuses session create outright: `agent-preset/invalid: prompt
+# section "tool:bash" is already registered` (measured, same hour, same author —
+# docs/failure-review.md F10).
+# Keep DSH_HOST_VERSION in lockstep with the maintainer's live host (0.2.2-rc.5 as
+# of 2026-11-29); `latest` also freezes the build cache at whatever it first
+# resolved — measured drift: container 0.2.1-rc.2 while live ran 0.2.2-rc.5.
+ARG DSH_HOST_VERSION=0.2.2-rc.5
 RUN npm install -g "@deepseek-ai/dsh@${DSH_HOST_VERSION}"
 
 # Create DSH home and web profile directory
