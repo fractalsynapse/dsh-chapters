@@ -28,7 +28,7 @@ import {
   BAR_STATE_COMMAND,
   pollSpacingFor, mountPullDecision, rowTooltip, stateFromCache, parseModelAbsent, edgeKickDelayMs,
   firstPullRetryDue, FIRST_PULL_RETRY_SPACING_MS, FIRST_PULL_RETRY_CEILING,
-  pushEventsOf, pushIsFresher, PROMPT_PROJECTION_KEY, PUSH_CONFIRM_GRACE_MS, turnEndPulse, ACTIVE_POLL_MS, snapshotProjectionFold, chipFor, type PromptBarStatus,
+  pushEventsOf, pushIsFresher, PROMPT_PROJECTION_KEY, PUSH_CONFIRM_GRACE_MS, turnEndPulse, ACTIVE_POLL_MS, snapshotProjectionFold, chipFor, type PromptSessionGoal as PromptSessionGoalShaped, type PromptBarStatus,
   barLabel,
   barVisible,
   initialBarState,
@@ -296,6 +296,12 @@ export function PromptDock(props: DockProps): ReactElement | null {
   // boundary instead of a 10-second drumbeat (measured on the maintainer's live log: 158 pulls at exact
   // 10.0s intervals). Absent hook or projection ⇒ no pulse ⇒ the quiet heartbeat stands.
   const turnBoundary = useProjectionHook('turnBoundary') as { lastTurn?: number } | null | undefined
+  // #665b: the host's OWN goal projection seat — the value GoalBar renders (view = state.current),
+  // updated the INSTANT a goal mutates. The chip's primary source: a freshly typed /goal shows the
+  // pill immediately, without waiting for any prompt-row change (the release-image witness caught
+  // the row-change-only sources lagging exactly that). undefined = seat not published (older hosts)
+  // -> fall back to the folded sessionGoal; null = authoritative "no goal".
+  const goalSeat = useProjectionHook('goal') as { phase?: unknown; revision?: unknown; objective?: unknown } | null | undefined
   const [state, dispatch] = useReducer(promptBarReducer, initialBarState(), (s) => {
     // #203: activation renders from the module cache — zero invocations — folded through the live
     // reducer path, so there is no second fold implementation to drift.
@@ -777,9 +783,15 @@ export function PromptDock(props: DockProps): ReactElement | null {
       // loop's leash is visible exactly while the loop drives. No goal, no chip: silence, not
       // a gray pill of nothing.
       (() => {
-        const chip = chipFor(state.sessionGoal)
+        const seatGoal: PromptSessionGoalShaped | null | undefined = goalSeat === undefined
+          ? undefined
+          : goalSeat === null
+            ? null
+            : { phase: String(goalSeat.phase ?? ''), revision: Number(goalSeat.revision ?? 0), objective: String(goalSeat.objective ?? '') }
+        const goalKnown = seatGoal !== undefined ? seatGoal : state.sessionGoal
+        const chip = chipFor(goalKnown ?? null)
         if (chip === null) return null
-        const g = state.sessionGoal
+        const g = goalKnown ?? null
         const title = g !== null && g.objective !== '' ? `Session goal (rev ${String(g.revision)}):\n${g.objective}` : `Session goal: ${g?.phase ?? ''} rev ${String(g?.revision ?? 0)}`
         return h('span', {
           className: `dsh-chapters_promptChip dsh-chapters_promptChip--${chip.tone}`,

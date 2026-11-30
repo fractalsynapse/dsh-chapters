@@ -8,6 +8,26 @@ Releases publish automatically from a bare-semver tag. Since **#261** the publis
 
 **And one dead VERSION, distinct from the dead tags: 0.2.20** reached the registry via a manual `npm publish` from a stale working tree — manifest `0.2.20`, bundled `lib/version.js` still `0.2.18`. Versions, like tags, are forever; it is deprecated, and the release workflow now verifies every published tarball agrees with its tag before the run may pass, while `prepublishOnly: npm run build` makes the stale-tree failure mode unreachable locally. **Three dead tags, for the record: 0.2.17** (cut mid-migration; the old trusted-publisher binding 404'd it), **0.2.18** (token fix landed, the PUT became authorized — the transparency log then rejected its own earlier entry, which no re-run of the same commit escapes), and **0.2.19** (nothing reached the registry at all: a plain-scalar colon in the release workflow's own text poisoned GitHub's parse — zero jobs. The class is now gated: every CI run parses every workflow file as its first step, because a landmine that only explodes on a tag trigger costs one discovery per number). Pushed tags are immutable; each names its commit forever and the ship steps around them. 0.1.0, the one manual ship, predates attestation.
 
+### 0.2.71 — 2026-11-30 · the chip goes immediate: it reads the host's own goal seat
+
+**#665b (PR #670).** The release-image DOM witness taught the chip two facts the design had
+missed. First, immediacy: both of 0.2.70's chip sources (push record, state machine line) update
+only when the PROMPT ROW changes — a freshly typed `/goal` changes nothing in the row, so the pill
+waited for the first boundary to appear. Second, meaning: the durable fold `readActiveGoal`
+correctly returns null for a COMPLETED goal (a finished objective must not steer suggestions — the
+witness model completed its one-turn task at seq 33 and the fold was right to hide), but the chip
+needs the goal's STATUS, and only the host's own `useProjection('goal')` seat carries both — it is
+the value GoalBar renders, updated the instant a goal mutates, complete included. The chip now
+reads that seat FIRST; the folded field stays the fallback for hosts publishing no goal seat;
+absent-vs-null keeps the honesty line (no seat = fall back, seat null = authoritatively no goal).
+The pill now appears the moment you type `/goal`, and a completed goal can show its green
+`completed` instead of silence.
+
+CI note, recorded honestly: #670's tape sweep failed twice (prompt leg, then prompt+enrich) and
+passed the third time; the branch ran 4/4 locally meanwhile, and the enrich leg — which contains
+no dock code at all — failing in the same sweep is the contention signature, not a regression.
+Three runs, two migrating legs, one green: weather.
+
 ### 0.2.70 — 2026-11-30 · the goal chip: the leash you can see
 
 **#665 (PR #666), built to the maintainer's display spec.** While a goal is active, the prompt bar
