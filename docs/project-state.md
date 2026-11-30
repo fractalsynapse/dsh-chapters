@@ -1426,6 +1426,17 @@ three models swapped live at runtime, autorun uncapped; durable-log watching nam
 mechanism. Open: #491/#462 await the still-undelivered scheduled cycle (cron ~10h late, past
 pattern — dispatch fallback decided for tomorrow if absent); #456 Tier B remains the campaign day.
 
+## 0.2.72 cut (2026-11-30): the chip works (measured seat nesting); the dev rig gains its client plane (F11)
+
+**Shipped:** #674/#675 — witness promoted; container builds+verifies BOTH planes (the rig had
+no lib/client.js ever — silent `|| npx tsc` fallback); seat unwrap to the measured nested shape
+with UNKNOWN-fallback gate; :80 wall-clock converted to the leg's own quiescence poll; ledger
+F11; gitignore hygiene for root-owned container-agent scratch (the rw-mount hazard re-appeared
+mid-prep and is now a standing rule: dev stack down for release work).
+
+**Live acceptance for the chip:** maintainer installs 0.2.72, reloads, types /goal — pill appears
+WITHOUT a boundary. Watcher-free: the witness is the machine check; the live tab is the human one.
+
 ## 0.2.71 cut (2026-11-30): the chip reads the host goal seat — immediate on /goal, completed status carried
 
 **Shipped:** #665b (PR #670) — goal-seat primary source for the pill (immediacy + the completed

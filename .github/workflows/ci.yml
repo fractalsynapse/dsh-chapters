@@ -185,7 +185,11 @@ jobs:
     # green in replay on staging, with `npm run corpus:check` matching the build). The deterministic
     # plane above stays blocking, so code that does not compile or does not pass tests still cannot land.
 
-    timeout-minutes: 90
+    # #679: 90 was eaten by the sequential twelve-leg chain under runner load — the compose
+    # leg (last, legitimately 15+ min alone) was truncated mid-test twice (#636, #679) with the
+    # identical tree sweeping green elsewhere. Budget raised to 120; the STRUCTURAL fix (matrix
+    # parallelism per leg, own runner each) is filed separately.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

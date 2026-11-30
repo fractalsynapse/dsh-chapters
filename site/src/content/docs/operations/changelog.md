@@ -8,6 +8,32 @@ Releases publish automatically from a bare-semver tag. Since **#261** the publis
 
 **And one dead VERSION, distinct from the dead tags: 0.2.20** reached the registry via a manual `npm publish` from a stale working tree — manifest `0.2.20`, bundled `lib/version.js` still `0.2.18`. Versions, like tags, are forever; it is deprecated, and the release workflow now verifies every published tarball agrees with its tag before the run may pass, while `prepublishOnly: npm run build` makes the stale-tree failure mode unreachable locally. **Three dead tags, for the record: 0.2.17** (cut mid-migration; the old trusted-publisher binding 404'd it), **0.2.18** (token fix landed, the PUT became authorized — the transparency log then rejected its own earlier entry, which no re-run of the same commit escapes), and **0.2.19** (nothing reached the registry at all: a plain-scalar colon in the release workflow's own text poisoned GitHub's parse — zero jobs. The class is now gated: every CI run parses every workflow file as its first step, because a landmine that only explodes on a tag trigger costs one discovery per number). Pushed tags are immutable; each names its commit forever and the ship steps around them. 0.1.0, the one manual ship, predates attestation.
 
+### 0.2.72 — 2026-11-30 · the chip actually works: measured seat shape, and the rig gains its client plane
+
+**Read this if you installed 0.2.71 for the chip:** the seat read shipped with a flat-shape
+assumption (`goalSeat.phase`), but the host nests the snapshot — `{ goal: { phase, revision,
+objective }, roundsStarted, … }` (measured in the host's own types; the flat shape is the
+service's GoalView, a different object). The read got an empty string, `chipFor` correctly
+rendered nothing for an unknown phase, and the pill stayed invisible on live hosts. 0.2.72
+unwraps the measured shape, with a parse gate: an unparseable seat is UNKNOWN and falls back to
+the folded field — never a blank pill, never an invented state.
+
+**And the dev rig was found to have no UI plane at all — ever.** The container build's
+`npm run build 2>/dev/null || npx tsc` silently produced a SERVER-only package (no
+`lib/client.js`): tsdown's native deps were skipped by `--ignore-scripts`, the client bundler's
+config was never copied in, and the verify step checked only the server entry. Every dev-instance
+journey ran real server-side evidence (doors, records, takeover, `[auto]`, hand-back) while the
+bar, the seat, and the chip could not exist on that box. The Dockerfile now builds both planes,
+verifies both, and fails loudly; the chip DOM witness (console lines + DOM counts + immediacy +
+layout, in `dev/install/`) is the standing gate that refutes "the UI plane exists" in one run.
+Ledger: **F11**. Release-image witness on the fixed rig: dock mounted, `IMMEDIATE ON /goal:
+true`, pill `advancing` (amber, 68×20 px in a 680×36 row, no overflow), hover carrying the whole
+objective and revision.
+
+**Leg honesty:** `prompt-bar.spec :80` waited 30 s on the wall-clock for the very offer the same
+leg polls quiescently for 200 s elsewhere — the three "migrating" CI deaths on dock branches were
+that clock, not weather. Converted; the next sweep proved it.
+
 ### 0.2.71 — 2026-11-30 · the chip goes immediate: it reads the host's own goal seat
 
 **#665b (PR #670).** The release-image DOM witness taught the chip two facts the design had

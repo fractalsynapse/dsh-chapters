@@ -2,8 +2,20 @@
 // Proves: the pill renders for an active goal, carries the right word/tone, its hover title
 // holds the whole objective, and it does NOT break the bar row layout (the maintainer's
 // space concern: measure the row, the pill, and the composer clearance — no overflow).
-const { chromium } = require('@playwright/test')
-const TOKENQ = process.argv[2]
+/*
+ * #671: the goal-chip DOM witness — a standing dev-instance gate for the chip contract.
+ * Run from the repo root with the dev stack up:
+ *   TOKENQ=$(docker logs dsh-chapters-dev 2>/dev/null | grep -oE 'token=[A-Za-z0-9_-]+' | tail -1)
+ *   PLAYWRIGHT_BROWSERS_PATH=var/ms-playwright UI_URL="http://127.0.0.1:3081/?$TOKENQ" \
+ *     node --experimental-strip-types dev/install/chip-witness.mts
+ * Asserts: the pill appears on /goal ALONE (seat immediacy, #665b), one word + tone class,
+ * hover carries the whole objective + revision, and the bar row does NOT overflow (the
+ * maintainer's space concern, measured). Exits 0 PASS / 1 FAIL. It earned its place by
+ * finding two real bugs on 0.2.70 (row-change-only sources; and its own first objective
+ * was a one-turn task the model completed — the fold was right to hide the pill then).
+ */
+import { chromium } from '@playwright/test'
+const TOKENQ = (process.env.UI_URL ?? '').includes('token=') ? (process.env.UI_URL as string).split('?')[1] : process.argv[2]
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 ;(async () => {
   const b = await chromium.launch({ headless: true })

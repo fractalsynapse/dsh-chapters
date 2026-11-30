@@ -48,3 +48,9 @@ var/recovery-lab/
 tests/fixtures/model-tape/model-activities-live/
 tests/fixtures/model-tape/prompt-goal-live/
 tests/fixtures/model-tape/preset-visibility-live/
+
+# container-agent scratch in the rw-mounted repo (#671 hazard: root-owned files the host
+# user cannot even index; the dev-platform record says bring the stack down for release work)
+chip-*.tmp.*
+*.tmp.mjs
+*.tmp.md

@@ -219,6 +219,37 @@ install-shape "fix" gets booted and journey-run before it is called a fix** — 
 findable in ten minutes of `docker compose up` plus one click, exactly as it was found. Claims about
 an environment get made from that environment's witnesses — never from a sibling's error message.
 
+### F11 — the dev rig had NO client plane at all, for its entire life (#671, found by the chip witness 2026-11-30)
+
+The chip DOM witness found the dock unmounted in the dev container; the installed package had no
+`lib/client.js`. Three compounding silences in the Dockerfile: `npm ci --ignore-scripts` broke
+tsdown's native deps; `npm run build 2>/dev/null || npx tsc` swallowed the failure and produced a
+SERVER-ONLY compile as a "successful" build; the verify step checked `lib/index.js` alone (and
+`tsdown.client.config.ts` was never even copied in). Consequence: every UI-plane claim ever made
+from the dev instance — bar rendering, seat delivery, chip, dock interactions — was UNVERIFIED by
+that box, while its server-plane evidence (doors armed, push records, takeover, `[auto]` turns,
+hand-back) was real. The maintainer's live install comes from the registry tarball, which DOES
+carry client.js (the verifier read it) — so the bar always worked there and never here. This is
+F10's disease at a new layer: the rig tested a strictly lesser artifact than production, and the
+build's silent fallback made the lesser artifact look green.
+
+Cures shipped: scripts allowed in the builder (the apt toolchain exists for exactly these native
+deps; the lockfile is the trust boundary), client configs copied, no `||` fallback, BOTH entries
+verified with a message naming the silent-absence class, and the chip witness (now capturing all
+`[client:*]` console lines + DOM counts) is the standing gate that refutes "the UI plane exists"
+in ten seconds instead of one release cycle.
+
+Same probe, second hazard: the container's rw repo mount (#629, by design) ran agent turns as
+ROOT — one rewrote `.git/index` (breaking git for the host user) and reverted a working-tree edit
+mid-release. The dev-platform record must say plainly: **bring the dev stack down before release
+work in the mounted checkout**, and the rw mount means the agent can touch the very tree the
+release is built from.
+
+And the third finding of the same sweep: `prompt-bar.spec :80`'s 30 s wall-clock for the Run
+button — while the SAME leg owns a 200 s quiescence poll for the identical fact (waitForOffer) —
+was the deterministic CI killer behind three "migrating" dock-branch failures. Converted, not
+re-rolled: the failure review's own cure, applied to the last clock-time expect in that file.
+
 ## 2. Cross-cutting root causes
 
 1. **RC1 — Split fact ownership.** Every defect here is two components holding one truth:
