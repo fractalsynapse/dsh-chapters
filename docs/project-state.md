@@ -1426,6 +1426,18 @@ three models swapped live at runtime, autorun uncapped; durable-log watching nam
 mechanism. Open: #491/#462 await the still-undelivered scheduled cycle (cron ~10h late, past
 pattern — dispatch fallback decided for tomorrow if absent); #456 Tier B remains the campaign day.
 
+## 0.2.68 cut (2026-11-30): the pull floor ends — bar row folds from the session object layer
+
+**Shipped:** #649 (PRs #650/#651) — `snapshotProjectionFold` feeds the dock from
+`projectionValues.chaptersPrompt` (the host's retained object-layer value, the #372 agentPreset
+idiom), so an interrupted `/plugins/events` SSE (maintainer's Firefox load; dsh-client-hmr has no
+reconnect) no longer drops the bar to the pull floor. Journey EXECUTED with the SSE blocked:
+2 chapters-prompt runs (both typed), ZERO state pulls, takeover + [auto] intact. State readout's
+`goal:` line now names the offer binding and the session goal as two facts. J1 gains
+`J1_BLOCK_SSE=1` (reproduces the failure on demand). Suite 1887/1886/0 zero-skip on the tree.
+
+**Open:** upstream EventSource-reconnect report (maintainer's call); #615; re-anchor cadence.
+
 ## 0.2.67 cut (2026-11-30): push anchor for PATH-shim installs; the dev rig finally runs production's transport class
 
 **Shipped:** #643/#644 — realpath of the default push anchor (every `npm i -g` host was silently
