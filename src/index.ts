@@ -839,6 +839,9 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
       // next mount reads from the projection. Pull-only surfaces never see it called (the caller
       // feature-checks), so it lives on the same object that owns the push queue.
       mirror: (sessionId: string, session: unknown): void => { pushBar(session, sessionId) },
+      // #649 rider: ONE predicate for "what goal does this session have right now" — the loop's
+      // live GoalView read, not a fold of the log and not a second copy of the truth.
+      goalOf: (sessionId: string) => promptLoop.goalSignal(sessionId),
       // #113: Run is a command, not a keystroke. The offer is read from the row the bar is displaying and
       // injected as a human-authored follow-up — the same path autorun uses, so what the human clicks and what
       // the loop arms cannot be two different behaviors. `no live agent` is the honest failure and reaches the
