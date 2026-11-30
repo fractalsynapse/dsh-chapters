@@ -418,6 +418,23 @@ export interface PromptPushView {
 }
 
 /**
+ * #649: the session OBJECT-LAYER fold. The host retains current projection values per session row
+ * (`session?.projectionValues?.agentPreset` is the measured shape this plugin already reads at
+ * doors.ts — same channel that keeps the transcript live). When the `/plugins/events` SSE dies at
+ * page load (maintainer's Firefox console: "connection to /plugins/events was interrupted while
+ * the page was loading", and dsh-client-hmr opens its EventSource with no onerror/reconnect), the
+ * projection SEAT stays undefined and the pull floor starts printing cards. The snapshot channel
+ * survives that — so the dock folds `projectionValues.chaptersPrompt` through the SAME reducer the
+ * seat feeds. undefined means NOT READABLE: the floor stands, honestly (never invented).
+ */
+export function snapshotProjectionFold(snapshot: unknown): { polled: PromptBarEvent; autorun: PromptBarEvent } | null {
+  if (snapshot === null || typeof snapshot !== 'object') return null
+  const pv = (snapshot as { projectionValues?: Record<string, unknown> }).projectionValues
+  if (pv === undefined || typeof pv !== 'object') return null
+  return pushEventsOf(pv[PROMPT_PROJECTION_KEY])
+}
+
+/**
  * A pushed payload becomes the SAME events the pull path dispatches — one fold, one reducer, no
  * second implementation to drift (#59). Null when the payload is not ours or not trustworthy: an
  * unrecognised push is ignored, never guessed at, and the pull schedule underneath keeps running
@@ -457,6 +474,7 @@ export function pushIsFresher(lastPushAt: number | null, edgeAt: number): boolea
 
 /** The projection key, from the ONE module both planes share (#194 — never retyped per plane). */
 export { PROMPT_PROJECTION_KEY } from '../prompt-keys.ts'
+import { PROMPT_PROJECTION_KEY } from '../prompt-keys.ts'
 
 /**
  * #218: a DEAD-PUSH HEARTBEAT, not a staleness confirm — 20s fired mid-turn before the turn's

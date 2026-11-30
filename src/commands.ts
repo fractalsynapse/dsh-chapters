@@ -625,7 +625,14 @@ export function registerHostCommands(
             // A `goal-edit` offer is held for a keystroke — the host reserves goal edits for a human turn —
             // and the bar must be able to say that without re-parsing the prompt.
             `  intent: ${st.intent}${st.intent === 'goal-edit' ? ' — re-cuts the goal, so Run it yourself; autorun will not' : ''}`,
-            `  goal: ${st.goalRevision === null ? 'none' : `revision ${String(st.goalRevision)}`}`,
+            `  goal: ${(() => {
+              // #649 rider: two facts, never conflated — what the PENDING offer was cut against,
+              // and what the SESSION goal is right now. The old single `goal: none` read as
+              // "no goal exists" while one was active rev 22 (maintainer, twice).
+              const g = config.prompt.bar.goalOf?.(sessId) ?? null
+              const sess = g === null ? 'no session goal' : `session goal: ${g.phase} rev ${String(g.revision)} ${g.activation}`
+              return st.goalRevision === null ? `no pending offer (${sess})` : `offer cut against rev ${String(st.goalRevision)} (${sess})`
+            })()}`,
             // #229: the heartbeat the server has configured rides EVERY state reply — the client's
             // schedule is the operator's setting, not a compile-time guess. Zero (the default) means
             // no ambient clock exists at all; the sanctioned moments still do.

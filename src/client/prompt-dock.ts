@@ -28,7 +28,7 @@ import {
   BAR_STATE_COMMAND,
   pollSpacingFor, mountPullDecision, rowTooltip, stateFromCache, parseModelAbsent, edgeKickDelayMs,
   firstPullRetryDue, FIRST_PULL_RETRY_SPACING_MS, FIRST_PULL_RETRY_CEILING,
-  pushEventsOf, pushIsFresher, PROMPT_PROJECTION_KEY, PUSH_CONFIRM_GRACE_MS, turnEndPulse, ACTIVE_POLL_MS, type PromptBarStatus,
+  pushEventsOf, pushIsFresher, PROMPT_PROJECTION_KEY, PUSH_CONFIRM_GRACE_MS, turnEndPulse, ACTIVE_POLL_MS, snapshotProjectionFold, type PromptBarStatus,
   barLabel,
   barVisible,
   initialBarState,
@@ -414,6 +414,22 @@ export function PromptDock(props: DockProps): ReactElement | null {
     dispatch(evs.autorun)
     if (edgeTimer.current !== undefined) { clearTimeout(edgeTimer.current); edgeTimer.current = undefined }
   }, [pushed])
+
+  // #649: the snapshot fold, declared beside (immediately after) the seat effect and BEFORE the
+  // mount poll — same retire-everything semantics: a value that arrives through the host's object
+  // layer answers the confirm's question just as a record does. When /plugins/events died at page
+  // load (the maintainer's Firefox; dsh-client-hmr has no EventSource reconnect), the seat stays
+  // undefined but this channel keeps the bar live — and the pull floor never starts, so the
+  // timeline keeps only the commands a human actually typed.
+  useEffect(() => {
+    const evs = snapshotProjectionFold(sessionSnapshot)
+    if (evs === null) return
+    pushLiveRef.current = true
+    lastPushAt.current = Date.now()
+    dispatch(evs.polled)
+    dispatch(evs.autorun)
+    if (edgeTimer.current !== undefined) { clearTimeout(edgeTimer.current); edgeTimer.current = undefined }
+  }, [sessionSnapshot])
 
   useEffect(() => {
     ensureCss()

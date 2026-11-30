@@ -121,7 +121,7 @@ test('the intent rides the wire and gates the client gate too, so the bar cannot
     '  autorun: armed (1 round(s) started this process)',
     '  turn: 21',
     '  intent: goal-edit — re-cuts the goal, so Run it yourself; autorun will not',
-    '  goal: revision 4',
+    '  goal: offer cut against rev 4 (session goal: active rev 4 armed)', // #649 wording; parseBarState ignores this line
     '  prompt:',
     '    Narrow the goal to the eight remaining defects.',
   ].join('\n')
