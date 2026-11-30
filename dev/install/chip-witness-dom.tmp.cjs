@@ -13,6 +13,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 ;(async () => {
   const b = await chromium.launch({ headless: true })
   const p = await b.newPage({ viewport: { width: 1280, height: 900 } })
+  // #682 mode: reproduce the maintainer's load-time SSE death on demand. In this mode the
+  // acceptance is STRICTER: pill immediate AND zero state pulls in the durable log.
+  const BLOCK_SSE = process.env.J1_BLOCK_SSE === '1'
+  if (BLOCK_SSE) await p.route('**/plugins/events**', (route) => void route.abort())
   p.on('console', (m) => { const tx = m.text(); if (tx.includes('[client:')) console.log('CONSOLE:', tx.slice(0, 160)) })
   await p.goto('http://127.0.0.1:3081/?' + TOKENQ, { waitUntil: 'load' })
   await sleep(8000)
@@ -51,6 +55,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
     dockText: (document.querySelector('[data-prompt-bar]')?.textContent ?? 'ABSENT').slice(0, 80),
   }))
   console.log('DOM:', JSON.stringify(dom))
+  const sidForCount = await p.evaluate(() => { try { return JSON.parse(localStorage.getItem('dsh.sessions.current') ?? 'null')?.sessionId ?? null } catch { return null } })
   // #670 acceptance: the pill appears on /goal ALONE — no turn, no boundary, no row change.
   // (0.2.70 sources both require a row change; the host goal seat does not.)
   await sleep(5000)
@@ -72,7 +77,23 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   })
   console.log('OVERFLOW CHECK:', overflow)
   await p.screenshot({ path: 'chip-witness.png', clip: { x: rowBox.x, y: rowBox.y - 4, width: rowBox.width, height: rowBox.height + 8 } })
-  const verdict = word === 'advancing' && title.includes(OBJECTIVE.slice(0, 60)) && overflow === 'no-overflow'
+  // drive one turn so a boundary (and, pre-#682, a floor pull) would occur
+  await type('Reply with exactly: SEVEN')
+  await sleep(45000)
+  let pulls = -1
+  if (sidForCount !== null) {
+    const { execFileSync } = require('node:child_process')
+    try {
+      const f = execFileSync('docker', ['exec', 'dsh-chapters-dev', 'sh', '-c', `ls /dsh-home/sessions/*/*${sidForCount.replace('session-','')}*/*.jsonl.zstd 2>/dev/null | head -1`], { encoding: 'utf8' }).trim()
+      if (f !== '') {
+        execFileSync('docker', ['cp', `dsh-chapters-dev:${f}`, '/tmp/witness-count.zstd'], { stdio: 'ignore' })
+        const raw = execFileSync('sh', ['-c', 'zstd -dc /tmp/witness-count.zstd 2>/dev/null'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+        pulls = (raw.match(/"command\/run"[^\n]*chapters-prompt[^\n]*state/g) ?? []).length
+      }
+    } catch { pulls = -2 }
+  }
+  console.log('STATE PULLS in durable log (BLOCK_SSE mode):', pulls)
+  const verdict = word === 'advancing' && (!BLOCK_SSE || pulls === 0) && title.includes(OBJECTIVE.slice(0, 60)) && overflow === 'no-overflow'
   console.log(verdict ? 'CHIP WITNESS: PASS' : 'CHIP WITNESS: FAIL')
   await b.close()
   process.exit(verdict ? 0 : 1)

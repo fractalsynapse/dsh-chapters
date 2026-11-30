@@ -459,6 +459,24 @@ export interface PromptPushView {
 }
 
 /**
+ * #682: the LIST-ROW projection cell — the object layer the transcript itself rides.
+ * The dock's `useSession` snapshot is the session STATUS snapshot (it carries `running`);
+ * the retained projection values live on the sessions LIST rows (`byId[sessionId]
+ * .projectionValues` — the measured #372 agentPreset shape, read in production by preset
+ * visibility). #649's fold read the status snapshot and therefore NOTHING, on every host;
+ * the rig's surviving SSE masked it because the seat carried pushLive. Unreadable =
+ * undefined = UNKNOWN (the floor stands), never invented.
+ */
+export function listRowCell(sessions: unknown, sessionId: string | undefined, key: string): unknown {
+  if (sessions === undefined || sessionId === undefined || sessionId === '') return undefined
+  try {
+    const snap = (sessions as { list?: { getSnapshot?: () => unknown } }).list?.getSnapshot?.() as
+      { byId?: Record<string, { projectionValues?: Record<string, unknown> }> } | undefined
+    return snap?.byId?.[sessionId]?.projectionValues?.[key]
+  } catch { return undefined }
+}
+
+/**
  * #649: the session OBJECT-LAYER fold. The host retains current projection values per session row
  * (`session?.projectionValues?.agentPreset` is the measured shape this plugin already reads at
  * doors.ts — same channel that keeps the transcript live). When the `/plugins/events` SSE dies at

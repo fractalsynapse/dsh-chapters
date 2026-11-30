@@ -219,6 +219,11 @@ export function apply(ctx: Ctx): void {
       // The bar is a mouth for the command plane, and the ONE wire body in `doors.ts` carries it: a plugin has
       // no declarable RPC namespace, so this pull transport is why the bar is push-shaped and pull-fed.
       exec: (line: string) => runCommandText(remote, sessionId, line),
+      // #682: the sessions LIST store rides too — its rows retain the projection cells (the object
+      // layer the transcript WS feeds). With the seat dead (the host's SSE load interruption, #664),
+      // this is the channel that keeps the bar honest WITHOUT command cards. Absent = the floor
+      // stands, unchanged.
+      sessions,
     }),
   }, PromptDock))
 }
