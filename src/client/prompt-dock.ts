@@ -28,7 +28,7 @@ import {
   BAR_STATE_COMMAND,
   pollSpacingFor, mountPullDecision, rowTooltip, stateFromCache, parseModelAbsent, edgeKickDelayMs,
   firstPullRetryDue, FIRST_PULL_RETRY_SPACING_MS, FIRST_PULL_RETRY_CEILING,
-  pushEventsOf, pushIsFresher, PROMPT_PROJECTION_KEY, PUSH_CONFIRM_GRACE_MS, turnEndPulse, ACTIVE_POLL_MS, snapshotProjectionFold, chipFor, type PromptSessionGoal as PromptSessionGoalShaped, type PromptBarStatus,
+  pushEventsOf, pushIsFresher, PROMPT_PROJECTION_KEY, PUSH_CONFIRM_GRACE_MS, turnEndPulse, ACTIVE_POLL_MS, snapshotProjectionFold, listRowCell, chipFor, type PromptSessionGoal as PromptSessionGoalShaped, type PromptBarStatus,
   barLabel,
   barVisible,
   initialBarState,
@@ -63,6 +63,10 @@ export interface DockProps {
    * (the `state` pull and the `off` write), because the bar is a mouth for the command plane — a second
    * private channel would be a second contract to keep in step, which is what `doors.ts` already avoids. */
   exec?: (line: string) => Promise<string>
+  /** #682: the host's sessions LIST store (injected by the entry). Its rows retain the projection
+   * cells fed by the transcript WS channel — the bar's card-free fallback when the projection SEAT
+   * (SSE) is dead, and the chip's card-free goal source. Absent = UNKNOWN = the floor stands. */
+  sessions?: unknown
 }
 
 const CSS = [
@@ -308,6 +312,12 @@ export function PromptDock(props: DockProps): ReactElement | null {
   // the week and the witness caught it again). Unwrap defensively; a seat publishing the flat
   // shape still works, a seat publishing neither falls back to the folded field.
   const goalSeat = useProjectionHook('goal') as { goal?: { phase?: unknown; revision?: unknown; objective?: unknown }; phase?: unknown; revision?: unknown; objective?: unknown } | null | undefined
+  // #682: the LIST-ROW cells. The seat (SSE) is the healthy channel; when the host's EventSource
+  // died at page load (its missing reconnect, #664 — the maintainer's tab, repeatedly), the row
+  // cell is fed by the transcript WS channel and keeps the bar LIVE WITH ZERO CARDS. undefined
+  // means the object layer has nothing readable — UNKNOWN, the floor stands, never invented.
+  const rowPromptCell = listRowCell(props.sessions, sessionId, PROMPT_PROJECTION_KEY)
+  const rowGoalCell = listRowCell(props.sessions, sessionId, 'goal')
   const [state, dispatch] = useReducer(promptBarReducer, initialBarState(), (s) => {
     // #203: activation renders from the module cache — zero invocations — folded through the live
     // reducer path, so there is no second fold implementation to drift.
@@ -449,7 +459,26 @@ export function PromptDock(props: DockProps): ReactElement | null {
   // retires confirms. Self-healing even under rare renders: the floor's own first pull reply
   // re-renders the dock, and the fold then takes over for good.
   const foldKeyRef = useRef<string>('')
+  // #682: the row-cell hydrator — same retire-everything semantics as the seat and the snapshot
+  // fold: a value arriving through the object layer answers the confirm's question, so the floor
+  // never starts and the bar stays live. Content-keyed: the host mutates cells in place (#656).
+  const rowKeyRef = useRef<string>('')
   const foldWitnessed = useRef<boolean>(false)
+  useEffect(() => {
+    const revs = pushEventsOf(rowPromptCell)
+    if (revs !== null) {
+      const rkey = `${(revs.polled as { status?: string }).status ?? ''}|${String((revs.polled as { turnSeq?: unknown }).turnSeq ?? '')}|${(revs.polled as { text?: string }).text ?? ''}|${(revs.autorun as { on?: boolean }).on ? 'a' : 'd'}`
+      if (rkey !== rowKeyRef.current) {
+        rowKeyRef.current = rkey
+        pushLiveRef.current = true
+        lastPushAt.current = Date.now()
+        dispatch(revs.polled)
+        dispatch(revs.autorun)
+        if (edgeTimer.current !== undefined) { clearTimeout(edgeTimer.current); edgeTimer.current = undefined }
+      }
+    }
+  })
+
   useEffect(() => {
     const evs = snapshotProjectionFold(sessionSnapshot)
     if (evs === null) return
@@ -792,18 +821,20 @@ export function PromptDock(props: DockProps): ReactElement | null {
       // loop's leash is visible exactly while the loop drives. No goal, no chip: silence, not
       // a gray pill of nothing.
       (() => {
-        const seatGoal: PromptSessionGoalShaped | null | undefined = goalSeat === undefined
-          ? undefined
-          : goalSeat === null
-            ? null
-            : (() => {
-                const inner = goalSeat.goal ?? goalSeat
-                const phase = String(inner.phase ?? '')
-                const revision = Number(inner.revision ?? -1)
-                if (phase === '' || !Number.isFinite(revision) || revision < 0) return undefined
-                return { phase, revision, objective: String(inner.objective ?? '') }
-              })()
-        const goalKnown = seatGoal !== undefined ? seatGoal : state.sessionGoal
+        const parseGoalCell = (cell: unknown): PromptSessionGoalShaped | null | undefined => {
+          if (cell === undefined) return undefined
+          if (cell === null) return null
+          const inner = (cell as { goal?: unknown }).goal ?? cell
+          const phase = String((inner as { phase?: unknown }).phase ?? '')
+          const revision = Number((inner as { revision?: unknown }).revision ?? -1)
+          if (phase === '' || !Number.isFinite(revision) || revision < 0) return undefined
+          return { phase, revision, objective: String((inner as { objective?: unknown }).objective ?? '') }
+        }
+        // #682 precedence: goal SEAT (SSE healthy) -> LIST ROW cell (SSE dead, transcript channel)
+        // -> folded field (pull replies). undefined at a step means THAT channel knows nothing.
+        const seatGoal = parseGoalCell(goalSeat)
+        const rowGoal = parseGoalCell(rowGoalCell)
+        const goalKnown = seatGoal !== undefined ? seatGoal : rowGoal !== undefined ? rowGoal : state.sessionGoal
         const chip = chipFor(goalKnown ?? null)
         if (chip === null) return null
         const g = goalKnown ?? null
