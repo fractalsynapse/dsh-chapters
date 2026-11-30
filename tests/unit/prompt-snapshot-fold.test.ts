@@ -38,10 +38,16 @@ test('#649: the dock wires the fold BEFORE the mount poll and retires the confir
   const mount = dock.indexOf('if (pulled.current) return')
   assert.ok(fold > 0, 'the fold effect exists in the dock')
   assert.ok(mount > fold, 'and it sits BEFORE the mount poll — pushLive must be set before the first tick decides anything (the seat effect\'s own rule)')
-  const seg = dock.slice(fold, fold + 700)
+  const seg = dock.slice(fold, fold + 1600) // #656: the effect grew (content key + witness); the scan window follows
   assert.match(seg, /pushLiveRef\.current = true/, 'a folded value means push mode: the floor never starts')
   assert.match(seg, /clearTimeout\(edgeTimer\.current\)/, 'and it retires a pending staleness confirm — the answer already arrived')
-  assert.match(seg, /\[sessionSnapshot\]/, 'the effect keys on the snapshot the host already streams')
+  // #656: the OLD wiring keyed the effect on [sessionSnapshot] — a mutated object, so the fold
+  // ran once at mount (cell possibly empty) and never again. The effect must re-read EVERY
+  // render and dedupe on CONTENT.
+  assert.match(seg, /if \(key === foldKeyRef\.current\) return/, 'content dedupe: re-reads are free, changes dispatch')
+  assert.match(dock.slice(fold - 900, fold), /const foldKeyRef = useRef<string>\(''\)/, 'the key lives in a ref declared before the effect (survives renders, no state churn)')
+  assert.doesNotMatch(seg, /\}, \[sessionSnapshot\]\)/, 'NO object-reference dep — the host mutates the snapshot in place (#656: the live tab kept pulling because the effect never re-ran)')
+  assert.match(seg, /folded row from the session object layer/, 'F7 witness: the hydrating channel is readable in the console, once per mount')
 })
 
 test('#649 rider: the state readout names the offer binding and the session goal as two facts', () => {
