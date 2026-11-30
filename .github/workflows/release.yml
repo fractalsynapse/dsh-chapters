@@ -179,12 +179,15 @@ jobs:
           # and the registry metadata agreed (dist.shasum matched), but the TARBALL endpoint of a
           # brand-new package answers 404 for minutes ("Your package is being processed and may take
           # a few minutes to become available"). The first cut polled 60s and false-failed a good
-          # ship. Six minutes now; the message distinguishes "still processing" from "never served".
-          for i in $(seq 1 24); do
+          # ship. Six minutes then LOST AGAIN on 0.2.67 (#648): metadata instant, tarball CDN ~15
+          # minutes — a successful publish got a failed job, the exact wrong-verdict-by-timing this
+          # repo has learned to distrust. Eight minutes became twenty-six; the message still
+          # distinguishes "still processing" from "never served".
+          for i in $(seq 1 80); do
             if curl -fsSL "https://registry.npmjs.org/@fractalsynapse/dsh-chapters/-/dsh-chapters-${V}.tgz" -o /tmp/published.tgz; then ok=1; break; fi
-            sleep 15
+            sleep 20
           done
-          [ -n "$ok" ] || { echo "::error::published tarball for ${V} not fetchable after 6 minutes of polling — check https://www.npmjs.com/package/@fractalsynapse/dsh-chapters/v/${V} before trusting this failure; metadata may already be correct (measured 0.2.21: publish fine, CDN slow)"; exit 1; }
+          [ -n "$ok" ] || { echo "::error::published tarball for ${V} not fetchable after ~26 minutes of polling (PUBLISH SUCCEEDED — this is the registry CDN lagging, not a bad artifact; re-run just this job later if the message says 404-persisting) — check https://www.npmjs.com/package/@fractalsynapse/dsh-chapters/v/${V} before trusting this failure; metadata may already be correct (measured 0.2.21: publish fine, CDN slow)"; exit 1; }
           tar -xzf /tmp/published.tgz package/lib/version.js -O | grep -F "'${V}'" >/dev/null || { echo "::error::published ${V} tarball carries a stale lib/version.js — deprecate this version and re-cut"; exit 1; }
           tar -xzf /tmp/published.tgz package/package.json -O | grep -F "\"version\": \"${V}\"" >/dev/null || { echo "::error::published tarball manifest does not carry ${V}"; exit 1; }
           echo "bundle self-check OK: manifest and lib/version.js both say ${V}"

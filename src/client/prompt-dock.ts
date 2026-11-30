@@ -421,15 +421,33 @@ export function PromptDock(props: DockProps): ReactElement | null {
   // load (the maintainer's Firefox; dsh-client-hmr has no EventSource reconnect), the seat stays
   // undefined but this channel keeps the bar live — and the pull floor never starts, so the
   // timeline keeps only the commands a human actually typed.
+  // #656: the effect had NO dependency list on purpose, and dedupes on the CONTENT. The host
+  // mutates the snapshot object in place — keyed on [sessionSnapshot] the fold ran exactly once
+  // (at mount, when the projection cell can still be EMPTY: server restarted, no row change yet
+  // in this process) and never re-ran when the cell filled at the first arm — the maintainer's
+  // live tab kept pulling while the dev rig, which mounts AFTER the cell fills, stayed silent.
+  // Every render re-reads the cell; the first render that sees a value hydrates the bar and
+  // retires confirms. Self-healing even under rare renders: the floor's own first pull reply
+  // re-renders the dock, and the fold then takes over for good.
+  const foldKeyRef = useRef<string>('')
+  const foldWitnessed = useRef<boolean>(false)
   useEffect(() => {
     const evs = snapshotProjectionFold(sessionSnapshot)
     if (evs === null) return
+    const key = `${(evs.polled as { status?: string }).status ?? ''}|${String((evs.polled as { turnSeq?: number | null }).turnSeq ?? '')}|${(evs.autorun as { on?: boolean }).on ? 'armed' : 'disarmed'}`
+    if (key === foldKeyRef.current) return
+    foldKeyRef.current = key
     pushLiveRef.current = true
     lastPushAt.current = Date.now()
+    if (!foldWitnessed.current) {
+      foldWitnessed.current = true
+      // F7 discipline: the channel that keeps the bar alive must be READABLE. One line per mount.
+      console.info('[client:prompt] folded row from the session object layer (push mode without SSE)')
+    }
     dispatch(evs.polled)
     dispatch(evs.autorun)
     if (edgeTimer.current !== undefined) { clearTimeout(edgeTimer.current); edgeTimer.current = undefined }
-  }, [sessionSnapshot])
+  })
 
   useEffect(() => {
     ensureCss()
