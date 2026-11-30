@@ -8,22 +8,22 @@
     {
       "leg": "unit",
       "ok": true,
-      "ms": 80928,
-      "detail": "pass 1621 / fail 0 / todo 1"
+      "ms": 86646,
+      "detail": "pass 1664 / fail 0 / todo 1"
     },
     {
       "leg": "integration",
       "ok": true,
-      "ms": 6226,
+      "ms": 8745,
       "detail": "pass 198 / fail 0 / todo 0"
     },
     {
       "leg": "compose",
       "ok": false,
-      "ms": 50644,
+      "ms": 60010,
       "detail": "known-host-broken (fail-broken-preset) — DECLARED BUT BROKEN — host-internal crash during preset mount (fires for ANY preset on this build, standard included — probed 2026-11-23): Cannot read properties of undefined (reading 'parent') — declared broken, https://github.com/fractalsynapse/dsh-chapters/issues/553"
     }
   ],
   "verdict": "fail",
-  "ts": "2026-11-28T13:10:35.530Z"
+  "ts": "2026-11-30T15:38:43.523Z"
 }
