@@ -33,14 +33,20 @@ export interface PromptBarState {
   expanded: boolean
   running: boolean
   goalPhase: GoalPhaseView
+  /** #665: null = no goal known; the chip renders only from this. */
+  sessionGoal: PromptSessionGoal | null
   /** The offer a human dismissed or interrupted. A NEW `turnSeq` clears it; this one stays hidden. */
   hiddenTurnSeq: number | null
   /** Live goal facts, when the caller can read them (the goal driver owns the next turn when active+armed). */
   goal: { phase: string; activation: string; revision: number } | null
 }
 
+/** #665: the session goal as the bar knows it — phase/revision always (state line), objective
+ * when the push payload carries it (pull-mode tooltips fall back to phase+rev). */
+export interface PromptSessionGoal { phase: string; revision: number; objective: string }
+
 export type PromptBarEvent =
-  | { t: 'polled', status: PromptBarStatus, text?: string | null, turnSeq?: number | null, error?: string | null, intent?: 'worker-step' | 'goal-edit' }
+  | { t: 'polled', status: PromptBarStatus, text?: string | null, turnSeq?: number | null, error?: string | null, intent?: 'worker-step' | 'goal-edit' , sessionGoal?: PromptSessionGoal | null }
   | { t: 'expand' } | { t: 'collapse' }
   /** Why an action did not happen, on the bar's own face (#113). Cleared when a new offer lands. */
   | { t: 'note'; note: string }
@@ -51,7 +57,7 @@ export type PromptBarEvent =
   | { t: 'running', running: boolean }
 
 export function initialBarState(autorun: PromptBarAutorun = 'disarmed'): PromptBarState {
-  return { status: 'off', text: null, turnSeq: null, error: null, note: '', intent: 'worker-step', goalPhase: 'none', goal: null, autorun, expanded: false, running: false, hiddenTurnSeq: null }
+  return { status: 'off', text: null, turnSeq: null, error: null, note: '', intent: 'worker-step', goalPhase: 'none', goal: null, autorun, expanded: false, running: false, hiddenTurnSeq: null , sessionGoal: null}
 }
 
 export function promptBarReducer(state: PromptBarState, ev: PromptBarEvent): PromptBarState {
@@ -66,6 +72,14 @@ export function promptBarReducer(state: PromptBarState, ev: PromptBarEvent): Pro
 function baseBarReducer(state: PromptBarState, ev: PromptBarEvent): PromptBarState {
   switch (ev.t) {
     case 'polled': {
+      // #665: the goal fact merges FIRST (both channels carry it: the seat payload and the state
+      // line), so every branch below renders against the current goal. The phase rule is the SAME
+      // one case 'goal' applies — autorun disarms at terminal phases; one predicate, one place.
+      if (ev.sessionGoal !== undefined) {
+        const g = ev.sessionGoal
+        state = { ...state, sessionGoal: g, ...(g === null ? {} : { goalPhase: g.phase as GoalPhaseView }) }
+        if (g !== null && (g.phase === 'complete' || g.phase === 'blocked')) state = { ...state, autorun: 'disarmed' }
+      }
       // #285: the wire is the supreme authority on `running`. A local run-click folds `running: true`
       // honestly (the click authored the turn), but on hosts with no running edge (#221) nothing else
       // would ever retire that line — so any polled answer, whatever it carries, ends the local claim.
@@ -339,7 +353,7 @@ export function parseBarState(text: string): PromptBarEvent | null {
   let inPrompt = false
   for (const line of lines.slice(1)) {
     if (inPrompt) { prompt.push(line.replace(/^ {4}/, '')); continue }
-    const m = /^ {2}([a-z]+): ?(.*)$/.exec(line)
+    const m = /^ {2}([a-z][a-z-]*): ?(.*)$/.exec(line) // #665: hyphenated keys (session-goal)
     if (m === null) continue
     const key = m[1]!, value = m[2]!.trim()
     if (key === 'prompt') { inPrompt = true; continue }
@@ -352,12 +366,22 @@ export function parseBarState(text: string): PromptBarEvent | null {
   const turnSeq = /^\d+$/.test(turnRaw) ? Number(turnRaw) : null
   const errorRaw = scalars['error'] ?? ''
   const intentWord = (scalars['intent'] ?? '').split(' ')[0] ?? ''
+  // #665: machine line `session-goal: <phase> rev <n>` (or 'none'). Objective is NOT in the
+  // state text (it can be multiline); pull-mode chips hover with phase+rev, push-mode with the
+  // whole objective from the payload.
+  const sgRaw = (scalars['session-goal'] ?? '').trim()
+  const sgMatch = /^(\w+) rev (\d+)$/.exec(sgRaw)
+  const sessionGoal: PromptSessionGoal | null | undefined = sgMatch === null
+    ? (sgRaw === 'none' ? null : undefined)
+    : { phase: sgMatch[1]!, revision: Number(sgMatch[2]), objective: '' }
+
   return {
     t: 'polled',
     intent: intentWord === 'goal-edit' ? 'goal-edit' : 'worker-step',
     status,
     ...(status === 'ready' ? { text: prompt.join('\n'), turnSeq } : {}),
     ...(status === 'failed' ? { error: errorRaw, turnSeq } : {}),
+    ...(sessionGoal !== undefined ? { sessionGoal } : {}),
   }
 }
 
@@ -377,6 +401,23 @@ export function parseBarAutorun(text: string): 'armed' | 'disarmed' | null {
  * here, in one pure function, with `undefined` (unknown) kept distinct from `false` (idle): the loop refuses
  * to start a turn on an unknown, and that distinction is the whole safety property.
  */
+/**
+ * #665: the goal chip's display rule — ONE word, one tone, no layout risk (maintainer spec:
+ * "advancing (yellow), paused (red), completed (green)"). The objective never enters the pill;
+ * it lives in the hover title. blocked rides the danger tone with its own word — honesty over
+ * vocabulary economy.
+ */
+export function chipFor(goal: PromptSessionGoal | null): { word: string; tone: 'warn' | 'danger' | 'success' } | null {
+  if (goal === null) return null
+  switch (goal.phase) {
+    case 'active': return { word: 'advancing', tone: 'warn' }
+    case 'paused': return { word: 'paused', tone: 'danger' }
+    case 'blocked': return { word: 'blocked', tone: 'danger' }
+    case 'complete': return { word: 'completed', tone: 'success' }
+    default: return null
+  }
+}
+
 export function deriveRunning(status: unknown): boolean | undefined {
   if (status === undefined || status === null) return undefined
   if (typeof status === 'boolean') return status
@@ -451,6 +492,8 @@ export function pushEventsOf(payload: unknown): { polled: PromptBarEvent; autoru
   return {
     polled: {
       t: 'polled', status,
+      // #665: undefined on legacy records = NO CHANGE (a fold of an old record must not blank the chip).
+      ...((p as { sessionGoal?: PromptSessionGoal | null }).sessionGoal === undefined ? {} : { sessionGoal: (p as { sessionGoal?: PromptSessionGoal | null }).sessionGoal }),
       ...(status === 'ready' ? { text: typeof p.text === 'string' ? p.text : '', turnSeq: p.turnSeq ?? null, intent: p.intent ?? 'worker-step' } : {}),
       ...(status === 'failed' ? { error: p.error ?? 'the suggestion call failed' } : {}),
     },

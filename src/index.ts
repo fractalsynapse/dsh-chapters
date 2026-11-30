@@ -803,6 +803,12 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
         const payload = promptRecordPayload({
           status: row.status, text: row.text, turnSeq: row.turnSeq, error: row.error,
           intent: row.intent, goalRevision: row.goalRevision, autorun: live.autorun, at: row.at,
+          // #665: the goal the bar must be SEEN advancing. Same durable fold the generation uses
+          // for the directive — one source for the objective, the MUST-advance rule, and the chip.
+          sessionGoal: (() => {
+            const g665 = readActiveGoal([...((session as { snapshotEvents?: () => readonly unknown[] }).snapshotEvents?.() ?? [])] as never[])
+            return g665 === null ? null : { phase: g665.phase, revision: g665.revision, objective: g665.objective }
+          })(),
         })
         // #482: an unchanged, unconsumed offer is a singleton on the human timeline. The
         // projection's CURRENT fold is the last record that ever rode — content-equal to it

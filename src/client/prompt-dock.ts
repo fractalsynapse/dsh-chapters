@@ -28,7 +28,7 @@ import {
   BAR_STATE_COMMAND,
   pollSpacingFor, mountPullDecision, rowTooltip, stateFromCache, parseModelAbsent, edgeKickDelayMs,
   firstPullRetryDue, FIRST_PULL_RETRY_SPACING_MS, FIRST_PULL_RETRY_CEILING,
-  pushEventsOf, pushIsFresher, PROMPT_PROJECTION_KEY, PUSH_CONFIRM_GRACE_MS, turnEndPulse, ACTIVE_POLL_MS, snapshotProjectionFold, type PromptBarStatus,
+  pushEventsOf, pushIsFresher, PROMPT_PROJECTION_KEY, PUSH_CONFIRM_GRACE_MS, turnEndPulse, ACTIVE_POLL_MS, snapshotProjectionFold, chipFor, type PromptBarStatus,
   barLabel,
   barVisible,
   initialBarState,
@@ -77,7 +77,11 @@ const CSS = [
   // paint layer (menu token) already backs the collapsed row; expansion now also lifts height:auto so
   // the whole text sits ON the card, in flow, not floating over anything.
   '.dsh-chapters_promptExpanded{height:auto;min-height:36px;padding-top:8px;padding-bottom:8px}',
-  '.dsh-chapters_promptGlyph{color:var(--dsw-alias-label-tertiary);flex:none;display:inline-flex}',
+  '.dsh-chapters_promptGlyph{color:var(--dsw-alias-label-tertiary);flex:none;display:inline-flex}',  '.dsh-chapters_promptChip{flex:none;display:inline-flex;align-items:center;border-radius:999px;padding:1px 8px;font-size:11px;line-height:16px;margin-left:6px;border:1px solid currentColor;white-space:nowrap}',
+  '.dsh-chapters_promptChip--warn{color:var(--dsw-alias-state-warn-primary)}',
+  '.dsh-chapters_promptChip--danger{color:var(--dsw-alias-state-error-primary)}',
+  '.dsh-chapters_promptChip--success{color:var(--dsw-alias-state-success-primary)}',
+
   '.dsh-chapters_promptLabel{color:var(--dsw-alias-label-primary);flex:none;font-size:13px;font-weight:500;line-height:24px}',
   // #236: `flex:1` alone means flex-basis AUTO — sized from content. Collapsed (nowrap) that reads
   // fine; EXPANDED, a tall multi-line block drives the item toward its minimum width while the
@@ -768,6 +772,20 @@ export function PromptDock(props: DockProps): ReactElement | null {
   return h('div', { className: 'dsh-chapters_promptDock', 'data-prompt-bar': 'true' },
     h('div', { className: `dsh-chapters_promptBar${state.expanded ? ' dsh-chapters_promptExpanded' : ''}` },
       h('span', { className: 'dsh-chapters_promptGlyph' }, h(Glyph)),
+      // #665: the goal chip — one word, one tone, the objective on hover. It renders from
+      // state.sessionGoal (seat payload or state line — both fold channels feed it), so the
+      // loop's leash is visible exactly while the loop drives. No goal, no chip: silence, not
+      // a gray pill of nothing.
+      (() => {
+        const chip = chipFor(state.sessionGoal)
+        if (chip === null) return null
+        const g = state.sessionGoal
+        const title = g !== null && g.objective !== '' ? `Session goal (rev ${String(g.revision)}):\n${g.objective}` : `Session goal: ${g?.phase ?? ''} rev ${String(g?.revision ?? 0)}`
+        return h('span', {
+          className: `dsh-chapters_promptChip dsh-chapters_promptChip--${chip.tone}`,
+          title, 'aria-label': `goal ${chip.word} — hover for the objective`,
+        }, chip.word)
+      })(),
       h('span', { className: 'dsh-chapters_promptLabel' }, barLabel(state as PromptBarState) ?? ''),
       // #300: a goal re-cut still never auto-runs (the host reserves goal edits for a human turn), but the
       // fact now rides barLabel's REPLACEMENT text — the old second-message span overflowed the one-line

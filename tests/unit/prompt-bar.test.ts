@@ -9,7 +9,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {ACTIVE_POLL_MS, QUIET_POLL_MS, barLabel, barVisible, initialBarState, mountPullDecision, parseBarAutorun, parseBarState, parseModelAbsent, pollSpacingFor, promptBarReducer, shouldAutoFire, stateFromCache, pushEventsOf, pushIsFresher, deriveRunning, edgeKickDelayMs, EDGE_DEBOUNCE_MS, EDGE_FLOOR_MS, turnEndPulse, configureQuietHeartbeat, rowTooltip, firstPullRetryDue, FIRST_PULL_RETRY_CEILING, FIRST_PULL_RETRY_SPACING_MS} from '../../src/client/prompt-bar.ts'
+import {ACTIVE_POLL_MS, QUIET_POLL_MS, barLabel, barVisible, initialBarState, mountPullDecision, parseBarAutorun, parseBarState, parseModelAbsent, pollSpacingFor, promptBarReducer, shouldAutoFire, stateFromCache, pushEventsOf, pushIsFresher, deriveRunning, edgeKickDelayMs, EDGE_DEBOUNCE_MS, EDGE_FLOOR_MS, turnEndPulse, configureQuietHeartbeat, rowTooltip, firstPullRetryDue, FIRST_PULL_RETRY_CEILING, FIRST_PULL_RETRY_SPACING_MS, chipFor, } from '../../src/client/prompt-bar.ts'
 
 test('labels and visibility: analyzing, ready, failed, and the silence cases', () => {
   let s = promptBarReducer(initialBarState(), { t: 'polled', status: 'analyzing' })
@@ -474,4 +474,48 @@ test('#620: the WIRE running state renders the #282 sentence from the row, not o
   assert.equal(s.text, null, 'no offer text on a running row')
   assert.equal(barVisible(s), true, 'visible — running is not off')
   assert.equal(barLabel(s), 'Agent is running — a fresh suggestion lands when the turn ends', 'same words as the overlay — one sentence, two sources')
+})
+
+// ─────────────── #665 goal chip ───────────────
+
+test('#665 chipFor: one word, one tone, maintainer palette (advancing=yellow, paused/blocked=red, completed=green)', () => {
+  assert.deepEqual(chipFor({ phase: 'active', revision: 24, objective: 'x' }), { word: 'advancing', tone: 'warn' })
+  assert.deepEqual(chipFor({ phase: 'paused', revision: 24, objective: 'x' }), { word: 'paused', tone: 'danger' })
+  assert.deepEqual(chipFor({ phase: 'blocked', revision: 24, objective: 'x' }), { word: 'blocked', tone: 'danger' })
+  assert.deepEqual(chipFor({ phase: 'complete', revision: 24, objective: 'x' }), { word: 'completed', tone: 'success' })
+  assert.equal(chipFor(null), null, 'no goal: no pill — silence, not a gray nothing')
+  assert.equal(chipFor({ phase: 'unknown-future', revision: 1, objective: '' }), null, 'an unrecognized phase renders NOTHING rather than a lie')
+})
+
+test('#665: the state line parses into the polled event — none clears, absent means NO CHANGE', () => {
+  const mk = (goalLine: string | null) => [
+    'suggested next step: ready', '  model: p/m (config) — one offer per completed turn',
+    '  autorun: armed (0 round(s) started this process)', '  turn: 21', '  intent: worker-step',
+    ...(goalLine === null ? [] : [`  session-goal: ${goalLine}`]),
+    '  heartbeat: 0s', '  prompt:', '    Do the thing.',
+  ].join('\n')
+  const withGoal = parseBarState(mk('active rev 24'))
+  assert.equal((withGoal as { sessionGoal?: { phase: string; revision: number } }).sessionGoal?.phase, 'active')
+  assert.equal((withGoal as { sessionGoal?: { revision: number } }).sessionGoal?.revision, 24)
+  const none = parseBarState(mk('none'))
+  assert.equal((none as { sessionGoal?: unknown }).sessionGoal, null, 'an explicit none clears the chip')
+  const absent = parseBarState(mk(null))
+  assert.equal('sessionGoal' in (absent as object), false, 'an old server without the line: the fold must not blank a known goal')
+})
+
+test('#665: the reducer stores the goal and the terminal phases disarm autorun — the SAME rule as the goal event', () => {
+  const armed = { ...initialBarState('armed'), status: 'idle' as const }
+  const s1 = promptBarReducer(armed, { t: 'polled', status: 'idle', sessionGoal: { phase: 'active', revision: 9, objective: 'o' } })
+  assert.deepEqual(s1.sessionGoal, { phase: 'active', revision: 9, objective: 'o' })
+  assert.equal(s1.autorun, 'armed', 'active goals run ALONGSIDE autorun (#203 stands)')
+  const s2 = promptBarReducer(s1, { t: 'polled', status: 'idle', sessionGoal: { phase: 'complete', revision: 9, objective: 'o' } })
+  assert.equal(s2.autorun, 'disarmed', 'a completed goal stops the loop that served it')
+  assert.equal(s2.goalPhase, 'complete', 'the legacy goalPhase field rides the same fold — no second truth')
+})
+
+test('#665: push payload sessionGoal rides the polled event; legacy records leave the chip untouched', () => {
+  const evs = pushEventsOf({ v: 1, status: 'ready', text: 't', turnSeq: 3, error: '', intent: 'worker-step', goalRevision: null, autorun: 'armed', at: 'x', sessionGoal: { phase: 'paused', revision: 3, objective: 'obj' } })
+  assert.deepEqual((evs?.polled as { sessionGoal?: unknown }).sessionGoal, { phase: 'paused', revision: 3, objective: 'obj' })
+  const legacy = pushEventsOf({ v: 1, status: 'ready', text: 't', turnSeq: 3, error: '', intent: 'worker-step', goalRevision: null, autorun: 'armed', at: 'x' })
+  assert.equal('sessionGoal' in (legacy?.polled as object), false, 'undefined on old records = NO CHANGE, never null')
 })

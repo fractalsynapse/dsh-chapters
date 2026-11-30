@@ -1426,6 +1426,17 @@ three models swapped live at runtime, autorun uncapped; durable-log watching nam
 mechanism. Open: #491/#462 await the still-undelivered scheduled cycle (cron ~10h late, past
 pattern — dispatch fallback decided for tomorrow if absent); #456 Tier B remains the campaign day.
 
+## 0.2.70 cut (2026-11-30): the goal chip — advancing/paused/blocked/completed, hover names the whole objective
+
+**Shipped:** #665 (PR #666) — one-word pill in host state tokens, fed by the SAME readActiveGoal
+fold that builds the MUST-advance directive (payload field + machine state line; missing line = NO
+CHANGE; terminal-phase disarm rule reused, one predicate). Live leg prompt-goal-live asserts the
+chip; docs concepts updated. Upstream companions filed: #663 (GoalBar label conflates
+activation with phase), #664 (EventSource reconnect — the root of the polling saga).
+
+**Open:** #658 floor deletion gated on #661 rig re-anchor; #615 closes with the maintainer's live
+pull count on 0.2.69+; re-anchor cadence decision.
+
 ## 0.2.69 cut (2026-11-30): the fold re-runs every render — live-tab state cards end; no-polling rule adopted with its rig price stated
 
 **Shipped:** #656 (PR #657) — no-deps fold effect, content-keyed dedupe, once-per-mount console

@@ -58,3 +58,13 @@ test('#649 rider: the state readout names the offer binding and the session goal
   const idx = read('src/index.ts')
   assert.match(idx, /goalOf: \(sessionId: string\) => promptLoop\.goalSignal\(sessionId\)/, 'wired to the ONE goal predicate the loop already uses — no second reader')
 })
+
+test('#665: the dock renders the pill beside the glyph with hover objective and the three host state tokens', () => {
+  const dock = read('src/client/prompt-dock.ts')
+  assert.match(dock, /chipFor\(state\.sessionGoal\)/, 'render reads the folded state — no second goal reader in the client')
+  assert.match(dock, /dsh-chapters_promptChip--\$\{chip\.tone\}/, 'tone class from the pure rule')
+  assert.match(dock, /Session goal \(rev .*\):\\n\$\{g\.objective\}/, 'hover carries the WHOLE objective (#188: the pill is layout, the title is the fact)')
+  for (const tok of ['--dsw-alias-state-warn-primary)', '--dsw-alias-state-error-primary)', '--dsw-alias-state-success-primary)']) {
+    assert.ok(dock.includes(tok), `CSS uses the host token ${tok} — measured in the installed theme, not invented`)
+  }
+})
