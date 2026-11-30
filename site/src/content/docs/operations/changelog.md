@@ -8,6 +8,25 @@ Releases publish automatically from a bare-semver tag. Since **#261** the publis
 
 **And one dead VERSION, distinct from the dead tags: 0.2.20** reached the registry via a manual `npm publish` from a stale working tree — manifest `0.2.20`, bundled `lib/version.js` still `0.2.18`. Versions, like tags, are forever; it is deprecated, and the release workflow now verifies every published tarball agrees with its tag before the run may pass, while `prepublishOnly: npm run build` makes the stale-tree failure mode unreachable locally. **Three dead tags, for the record: 0.2.17** (cut mid-migration; the old trusted-publisher binding 404'd it), **0.2.18** (token fix landed, the PUT became authorized — the transparency log then rejected its own earlier entry, which no re-run of the same commit escapes), and **0.2.19** (nothing reached the registry at all: a plain-scalar colon in the release workflow's own text poisoned GitHub's parse — zero jobs. The class is now gated: every CI run parses every workflow file as its first step, because a landmine that only explodes on a tag trigger costs one discovery per number). Pushed tags are immutable; each names its commit forever and the ship steps around them. 0.1.0, the one manual ship, predates attestation.
 
+### 0.2.70 — 2026-11-30 · the goal chip: the leash you can see
+
+**#665 (PR #666), built to the maintainer's display spec.** While a goal is active, the prompt bar
+carries a one-word pill in the host's own state tokens: **advancing** (amber) while the loop drives,
+**paused** / **blocked** (red), **completed** (green). No objective text in the pill — space-safe by
+design — and hovering it reveals the WHOLE objective with its revision: the pill is layout, the
+title is the fact. No goal, no pill; an unrecognized phase renders nothing rather than a lie.
+
+Why it exists: the takeover disarms the goal driver at every boundary (that is the mechanism), and
+the host GoalBar renders a disarmed driver as "inactive" — so the mission looked abandoned exactly
+while it was being pursued. The chip answers the drift worry in the only honest way: the same
+`readActiveGoal` fold that injects the MUST-advance directive into every generation now also feeds
+the pill — one source for the objective, the directive, and the display. The fact rides the two
+channels the bar already listens to (push record + a machine `session-goal:` line in the state
+reply), so the chip costs ZERO extra commands, and a missing line means NO CHANGE — old servers
+never blank it. Terminal phases reuse the existing autorun-disarm rule: one predicate, no second
+truth. The live goal leg asserts the pill end-to-end; upstream #663 asks the host to fix the label
+itself.
+
 ### 0.2.69 — 2026-11-30 · the fold actually re-runs: the live tab's state cards end here
 
 **The fold fix (#656, PR #657).** 0.2.68 shipped the object-layer fold, and your live tab kept
