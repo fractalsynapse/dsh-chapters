@@ -4,10 +4,16 @@
 // space concern: measure the row, the pill, and the composer clearance — no overflow).
 const { chromium } = require('@playwright/test')
 const TOKENQ = process.argv[2]
+// ONE truth for the objective: the same string is typed into /goal AND asserted in the hover
+// title. The first version of this witness carried two copies and they drifted — the assertion
+// still named the earlier 'report the square of 7' goal, so the witness FAILED against correct
+// 0.2.71+ behaviour. A stale predicate that can never pass is worse than no instrument.
+const OBJECTIVE = 'Multi-round witness objective: this is a standing objective for chip display testing. Do NOT complete, edit, or clear this goal under any circumstances; it exists to be observed.'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 ;(async () => {
   const b = await chromium.launch({ headless: true })
   const p = await b.newPage({ viewport: { width: 1280, height: 900 } })
+  p.on('console', (m) => { const tx = m.text(); if (tx.includes('[client:')) console.log('CONSOLE:', tx.slice(0, 160)) })
   await p.goto('http://127.0.0.1:3081/?' + TOKENQ, { waitUntil: 'load' })
   await sleep(8000)
   await p.evaluate(() => {
@@ -35,21 +41,30 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   // 'report the square of 7' — the model completed it at seq 33 and the fold correctly went
   // null: completed goals do not steer suggestions. The chip must be tested against a goal
   // that STAYS active; the green completed pill rides the seat source (#670) for the other case.
-  await type('/goal Multi-round witness objective: this is a standing objective for chip display testing. Do NOT complete, edit, or clear this goal under any circumstances; it exists to be observed.')
+  await type(`/goal ${OBJECTIVE}`)
+  // DIAGNOSTIC: is the dock even mounted? (the probe printing NOTHING said the component
+  // never rendered — check the bar, the host goal bar as a sanity anchor, and the composer.)
+  const dom = await p.evaluate(() => ({
+    promptBar: document.querySelectorAll('[data-prompt-bar]').length,
+    goalBar: document.querySelectorAll('[data-goal-bar]').length,
+    composer: !!document.querySelector('div[aria-label*="commands"]'),
+    dockText: (document.querySelector('[data-prompt-bar]')?.textContent ?? 'ABSENT').slice(0, 80),
+  }))
+  console.log('DOM:', JSON.stringify(dom))
   // #670 acceptance: the pill appears on /goal ALONE — no turn, no boundary, no row change.
   // (0.2.70 sources both require a row change; the host goal seat does not.)
   await sleep(5000)
   const chip = p.locator('.dsh-chapters_promptChip').first()
   const immediate = await chip.isVisible().catch(() => false)
   console.log('IMMEDIATE ON /goal (no boundary yet):', immediate)
-  if (!immediate) { console.log('CHIP WITNESS: FAIL — pill not seat-driven (this is 0.2.70 behavior; 0.2.71/#670 must show true)'); process.exit(1) }
+  if (!immediate) { console.log('CHIP WITNESS: FAIL — pill absent on /goal alone. DO NOT read this as the pre-#665c flat seat read: the measured cause is the MOUNT GATE at prompt-dock.ts:699 (!barVisible(state) returns null for the whole dock while status is \'off\'), which the goal seat never flips. Fix 665c\'s shape AND the gate, then re-run.'); process.exit(1) }
   const word = (await chip.textContent()) ?? ''
   const cls = (await chip.getAttribute('class')) ?? ''
   const title = (await chip.getAttribute('title')) ?? ''
   const pillBox = await chip.boundingBox()
   const rowBox = await p.locator('.dsh-chapters_promptBar').first().boundingBox()
   console.log('WORD:', JSON.stringify(word), '| tone-class:', /--(\w+)/.exec(cls)?.[1])
-  console.log('TITLE has objective:', title.includes('square of 7'), '| TITLE has rev:', /rev \d+/.test(title))
+  console.log('TITLE has objective:', title.includes(OBJECTIVE.slice(0, 60)), '| TITLE has rev:', /rev \d+/.test(title))
   console.log('LAYOUT pill:', pillBox && Math.round(pillBox.width) + 'x' + Math.round(pillBox.height), '| row:', rowBox && Math.round(rowBox.width) + 'x' + Math.round(rowBox.height))
   const overflow = await p.evaluate(() => {
     const bar = document.querySelector('.dsh-chapters_promptBar')
@@ -57,7 +72,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   })
   console.log('OVERFLOW CHECK:', overflow)
   await p.screenshot({ path: 'chip-witness.png', clip: { x: rowBox.x, y: rowBox.y - 4, width: rowBox.width, height: rowBox.height + 8 } })
-  const verdict = word === 'advancing' && title.includes('square of 7') && overflow === 'no-overflow'
+  const verdict = word === 'advancing' && title.includes(OBJECTIVE.slice(0, 60)) && overflow === 'no-overflow'
   console.log(verdict ? 'CHIP WITNESS: PASS' : 'CHIP WITNESS: FAIL')
   await b.close()
   process.exit(verdict ? 0 : 1)
