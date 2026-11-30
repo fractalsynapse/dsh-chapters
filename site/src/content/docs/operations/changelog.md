@@ -8,6 +8,33 @@ Releases publish automatically from a bare-semver tag. Since **#261** the publis
 
 **And one dead VERSION, distinct from the dead tags: 0.2.20** reached the registry via a manual `npm publish` from a stale working tree — manifest `0.2.20`, bundled `lib/version.js` still `0.2.18`. Versions, like tags, are forever; it is deprecated, and the release workflow now verifies every published tarball agrees with its tag before the run may pass, while `prepublishOnly: npm run build` makes the stale-tree failure mode unreachable locally. **Three dead tags, for the record: 0.2.17** (cut mid-migration; the old trusted-publisher binding 404'd it), **0.2.18** (token fix landed, the PUT became authorized — the transparency log then rejected its own earlier entry, which no re-run of the same commit escapes), and **0.2.19** (nothing reached the registry at all: a plain-scalar colon in the release workflow's own text poisoned GitHub's parse — zero jobs. The class is now gated: every CI run parses every workflow file as its first step, because a landmine that only explodes on a tag trigger costs one discovery per number). Pushed tags are immutable; each names its commit forever and the ship steps around them. 0.1.0, the one manual ship, predates attestation.
 
+### 0.2.73 — 2026-11-30 · the loop stops when the goal stops: the fire path finally consults it
+
+**The fire gate (#684, failure review F12).** Your SAIP model blocked its own goal at 12:30:48 with
+a durable reason — 11 of 14 acceptance boxes closed, the rest needing real R2 decisions — the loop
+closing on a real judgment. The autorun loop kept firing `[auto]` turns anyway for the next hour.
+The mechanism is the ledger's own blind spot, third time: the predicate `goalAuthorizesAutorun`
+existed since #188, was tested, was named in the client's comments — and had ZERO callers in the
+server's fire path. A predicate without a wired consumer is documentation, not a gate. Now
+`maybeFire` consults it: a blocked or complete goal (or any unrecognized phase) ⇒ refuse, loudly,
+and disarm the slot to match the bar — one predicate, both sides. Paused keeps firing: the human's
+reversible hold. A byte-pin on the call site makes "the predicate exists but nothing asks it"
+structurally impossible to ship again, and the standing rule is recorded: any PR adding a policy
+predicate must name and pin its consumer in the same diff.
+
+**The card-free fallback (#682/#683, list-store fold).** Your tab's projection seat dies whenever
+the host's EventSource is interrupted at page load (upstream #664 — no reconnect). The plugin's
+earlier rescue read the wrong object (the dock's snapshot is the STATUS snapshot; projection cells
+live on the sessions LIST rows). The entry now hands the dock the list store, and the bar folds its
+row from the row cell — the same transcript WS channel your timeline rides — so when the SSE dies,
+the bar goes live-with-zero-cards instead of falling back to command polls. Executed on the release
+candidate with `/plugins/events` blocked for the whole page: pill immediate, **zero state pulls**.
+
+**What this release does NOT yet contain, stated plainly:** the pull-mode DELETION (#658) — the
+floor code removed outright, degraded hosts showing an error instead of a quiet poll. It is next,
+gated on the rig re-anchor (#661), whose corpus campaign is underway with honest per-leg findings
+(rig plumbing drift, spec adaptation, one provider retry). The deletion is sequenced, not shelved.
+
 ### 0.2.72 — 2026-11-30 · the chip actually works: measured seat shape, and the rig gains its client plane
 
 **Read this if you installed 0.2.71 for the chip:** the seat read shipped with a flat-shape
