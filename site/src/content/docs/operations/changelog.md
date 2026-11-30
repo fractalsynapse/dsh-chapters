@@ -8,6 +8,35 @@ Releases publish automatically from a bare-semver tag. Since **#261** the publis
 
 **And one dead VERSION, distinct from the dead tags: 0.2.20** reached the registry via a manual `npm publish` from a stale working tree — manifest `0.2.20`, bundled `lib/version.js` still `0.2.18`. Versions, like tags, are forever; it is deprecated, and the release workflow now verifies every published tarball agrees with its tag before the run may pass, while `prepublishOnly: npm run build` makes the stale-tree failure mode unreachable locally. **Three dead tags, for the record: 0.2.17** (cut mid-migration; the old trusted-publisher binding 404'd it), **0.2.18** (token fix landed, the PUT became authorized — the transparency log then rejected its own earlier entry, which no re-run of the same commit escapes), and **0.2.19** (nothing reached the registry at all: a plain-scalar colon in the release workflow's own text poisoned GitHub's parse — zero jobs. The class is now gated: every CI run parses every workflow file as its first step, because a landmine that only explodes on a tag trigger costs one discovery per number). Pushed tags are immutable; each names its commit forever and the ship steps around them. 0.1.0, the one manual ship, predates attestation.
 
+### 0.2.69 — 2026-11-30 · the fold actually re-runs: the live tab's state cards end here
+
+**The fold fix (#656, PR #657).** 0.2.68 shipped the object-layer fold, and your live tab kept
+pulling anyway — the effect keyed on `[sessionSnapshot]`, but the host MUTATES that object in place
+instead of handing a new reference. Your sequence exposed it: server restart → page load (the
+projection cell is empty until the first row change in the new process) → the effect ran once, found
+nothing, and its dependency never changed again → the 00:49 arm filled the cell and the fold simply
+never noticed. The dev rig mounts sessions whose cell is already filled, so its single effect run
+saw a value — the rig tested the mount ordering, not yours. The effect now has no deps: every render
+re-reads the cell and dispatches only when the CONTENT (status|turnSeq|autorun) changes, deduped
+through refs, with a once-per-mount console witness naming the channel. Self-healing by
+construction: even the floor's own first pull reply re-renders the dock, and from that moment the
+fold owns the bar and every scheduled confirm retires. The old `[sessionSnapshot]` dep is now a
+NEGATIVE test assertion — its return would re-open this exact bug.
+
+**CI honesty (#648, PR #655):** the post-publish verify window widened from 6 to ~26 minutes
+(the registry tarball CDN lagged ~15 minutes during 0.2.67 and false-failed a good release), and
+exhaustion now reports "PUBLISH SUCCEEDED, CDN lagging, re-run the job" instead of a fake
+release-failure verdict.
+
+**The no-polling rule (#658), stated straight:** the periodic/confirm machinery is now unreachable
+on push-capable hosts — which is yours — and this is where the cards stop for you. Deleting the
+floor CODE outright (so it can never regress on any host) has one honest prerequisite: the
+acceptance rig pins host 0.2.0-rc.2, which has NO push transport at all, and its twelve legs
+hydrate the bar exclusively through that floor. The sequence is: rig re-anchor to your host version
+(0.2.2-rc.5, re-distilling the tape corpus), then the deletion with a source-scan guard that fails
+any re-introduction. The rig testing a transport class production does not use is the same F10
+disease this week has kept cutting open — the re-anchor cures both.
+
 ### 0.2.68 — 2026-11-30 · the timeline keeps only the commands you typed: the bar reads its row from the object layer
 
 **The pull floor ends (#649, PRs #650/#651).** Your live console named it: `The connection to

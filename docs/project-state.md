@@ -1426,6 +1426,19 @@ three models swapped live at runtime, autorun uncapped; durable-log watching nam
 mechanism. Open: #491/#462 await the still-undelivered scheduled cycle (cron ~10h late, past
 pattern — dispatch fallback decided for tomorrow if absent); #456 Tier B remains the campaign day.
 
+## 0.2.69 cut (2026-11-30): the fold re-runs every render — live-tab state cards end; no-polling rule adopted with its rig price stated
+
+**Shipped:** #656 (PR #657) — no-deps fold effect, content-keyed dedupe, once-per-mount console
+witness, the old [sessionSnapshot] dep pinned as a NEGATIVE assertion. Root cause measured on the
+maintainer's live ordering (restart → mount with empty cell → arm fills it; the mutated-object dep
+never re-ran; the dev rig's mount ordering hid it). #648 (PR #655) — release verify patience
+6→~26 min + honest failure text.
+
+**Open:** #658 floor CODE deletion — gated on the rig re-anchor (host-lock 0.2.0-rc.2 → 0.2.2-rc.5
++ twelve-leg corpus re-distill; the rig is the floor's last legitimate consumer); the maintainer's
+live reload observation closes 0.2.69's acceptance; #615 closes with the live pull count; #615-adjacent
+re-anchor cadence decision.
+
 ## 0.2.68 cut (2026-11-30): the pull floor ends — bar row folds from the session object layer
 
 **Shipped:** #649 (PRs #650/#651) — `snapshotProjectionFold` feeds the dock from
