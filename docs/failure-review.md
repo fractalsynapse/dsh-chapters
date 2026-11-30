@@ -188,6 +188,32 @@ compare. Pattern: **a state-goal assertion must normalize its identifiers with t
 on both sides** — rig ids have two shapes by design (log paths want the bare form, app state keeps
 the prefix).
 
+### F10 — the dev rig silently tested the FALLBACK transport for the whole life of the push feature (#643, discovered 2026-11-29 19:3xZ)
+
+The product promise (maintainer, absolute): with push transport live, `chapters-prompt` command runs
+happen only when a user runs one. The dev instance's container installed ONLY `@deepseek-ai/dsh`
+globally; the host manifest keeps `dsh-session` in devDependencies (npm -g skips those) and the
+registry's bundle `latest` tags are placeholders. Worse, the resolution seam anchored
+`createRequire(process.argv[1])` at the RAW PATH shim — the walk from `/usr/local/bin` never reaches
+`/usr/local/lib/node_modules`, so `transport=pull` became permanent container state while the module
+sat unused in the host's own 1.6 GB nested closure. The maintainer's flat `~/node_modules/.bin/dsh`
+shape coincidentally resolves, so LIVE worked and the rig never did: every push-mode journey was
+actually a pull-floor journey, and when the live session still showed mid-round `state` pulls, I
+"explained" them by asserting the maintainer's host was missing the module — probed at the WRONG
+DIRECTORY (profile node_modules instead of the harness install), pattern-matched the container's
+error onto the live box, and defended the theory while the durable log I had printed myself
+(65 `plugin:dsh-chapters/prompt` records) sat in the transcript disproving it. The maintainer
+found my error by reading their own Settings screen.
+
+Cures shipped together: bundle-layer install in the Dockerfile (dsh + dsh-base + dsh-web-app at a
+version pinned to the maintainer's live host, killing a silent 0.2.1/0.2.2 drift the `latest` ARG
+cache had frozen); realpath of the default anchor with seam anchors verbatim; `transport LIVE`
+confirmed in the container log; and the J1 journey re-executed in genuine push mode with a pull
+COUNT as the assertion (zero non-user `state` runs). The gate that was missing: **the dev
+environment must run the same transport class as production, and the log line that names the
+transport is a gate output, not trivia.** Claims about an environment get made from that
+environment's witnesses — never from a sibling's error message.
+
 ## 2. Cross-cutting root causes
 
 1. **RC1 — Split fact ownership.** Every defect here is two components holding one truth:
