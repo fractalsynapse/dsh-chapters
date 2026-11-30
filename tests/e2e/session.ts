@@ -995,7 +995,11 @@ export async function newSessionWithTurn(page: Page, question: string, turnMs = 
       const cur = await currentSessionId(page).catch(() => null)
       console.error(`e2e: view not on our session after row insurance — sid=${String(sid)} current=${String(cur)} rows(${String(rows.length)}): ${rows.slice(0, 6).map((r) => JSON.stringify(r.slice(0, 40))).join(', ')}`)
       try {
-        await expect.poll(viewIsOurs, { timeout: 20_000, intervals: [1000] }).toBe(true)
+        // #687: 20 s was MY OWN clock-time expect — the exact flake generator the failure review
+// names, shipped inside the cure. The claim is "the view eventually lands on OUR session";
+// under chain load the SPA settles slower than any stopwatch deserves. Quiescence bound,
+// generous by intent; a genuinely stuck view still fails, loudly, with the rows dumped.
+await expect.poll(viewIsOurs, { timeout: 120_000, intervals: [2000] }).toBe(true)
       } catch (error) {
         console.error(`e2e: view never landed on our session sid=${String(sid)} (current=${String(cur)} after rows dumped above)`)
         throw error
