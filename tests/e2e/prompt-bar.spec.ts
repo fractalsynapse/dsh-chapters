@@ -81,7 +81,12 @@ test.describe('the suggested-next-step bar docked above the composer', () => {
     await openApp(page)
     await newSessionWithTurn(page, 'Reply with exactly: OK')
     const bar = page.locator(DOCK_BAR)
-    await expect(bar.locator('button[aria-label="Run the suggested next step"]'), 'Run').toBeVisible({ timeout: 30_000 })
+    // #675: the offer itself is a QUIESCENCE claim (waitForOffer, 200 s poll) — the Run button
+    // only exists once it lands, so a 30 s wall-clock here re-rolled the chain-load dice the
+    // failure review names as flake generators. Three CI deaths on dock branches, local 4/4
+    // every time: the clock was the bug, not the weather.
+    await waitForOffer(bar, page)
+    await expect(bar.locator('button[aria-label="Run the suggested next step"]'), 'Run').toBeVisible()
     await expect(bar.locator('button[aria-label="Autorun"], button:has-text("Autorun")').first(), 'Autorun').toBeVisible()
     await expect(bar.locator('button[aria-label="Turn prompt suggestions off for this session"], button:has-text("Off")').first(), 'Off').toBeVisible()
 
