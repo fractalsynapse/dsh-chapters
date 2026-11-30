@@ -633,6 +633,9 @@ export function registerHostCommands(
               const sess = g === null ? 'no session goal' : `session goal: ${g.phase} rev ${String(g.revision)} ${g.activation}`
               return st.goalRevision === null ? `no pending offer (${sess})` : `offer cut against rev ${String(st.goalRevision)} (${sess})`
             })()}`,
+            // #665: machine-readable sibling of the human goal line — the client parses this into
+            // the bar's chip. Phase + revision only; the objective rides the push payload.
+            `  session-goal: ${(() => { const g = config.prompt.bar.goalOf?.(sessId) ?? null; return g === null ? 'none' : `${g.phase} rev ${String(g.revision)}` })()}`,
             // #229: the heartbeat the server has configured rides EVERY state reply — the client's
             // schedule is the operator's setting, not a compile-time guess. Zero (the default) means
             // no ambient clock exists at all; the sanctioned moments still do.
