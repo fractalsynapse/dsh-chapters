@@ -10,7 +10,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { test, expect } from '@playwright/test'
-import {openApp, newSessionWithTurn, typeComposer, forkDoor, ROOT, E2E_STORE_ROOT, reportPendingInDurableLog, deliveredFor} from './session.ts'
+import {openApp, newSessionWithTurn, typeComposer, forkDoor, ROOT, E2E_STORE_ROOT, reportPendingInDurableLog, deliveredFor, sessionLogTextById} from './session.ts'
 
 // #70 moved the rig's store into the port's own home; reading the workspace tree here made a
 // successful archive look like a missing one (#56).
@@ -38,7 +38,13 @@ test('an archived chapter enriches through the ladder with the body provably unt
   // #54: was `.first().click({ force: true })` — force-masked exactly the stale-node trap
   // that cost the suite leg 25 minutes. The visible newest row is the affordance a user has.
   await forkDoor(page).click()
-  await expect.poll(async () => chapterFile(sid), { timeout: 360_000, intervals: [2000] }).not.toBe('')
+  // #678: the archive is anchored by its OWN durable receipt — the fork's command/done
+  // ("Forked: N new chapter(s) archived") lands AFTER the door has written the file, so the
+  // log event is the quiescence signal; the file check keeps a short deadline as the visible
+  // claim. The old 360 s file-only wall-clock starved under chain load (release PR #678 red,
+  // the identical tree green on #677 — the last un-converted clock cap on the #617 cure list).
+  await expect.poll(() => sessionLogTextById(sid).includes('Forked:'), { timeout: 360_000, intervals: [2000] }).toBe(true)
+  await expect.poll(async () => chapterFile(sid), { timeout: 30_000, intervals: [1000] }).not.toBe('')
   const f = chapterFile(sid)
   const before = fs.readFileSync(f, 'utf8')
   const bodyBefore = before.slice(before.indexOf('\n---\n') + 5)
