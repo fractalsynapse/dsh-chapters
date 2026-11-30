@@ -64,23 +64,21 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # socat (#629): dsh web refuses to bind beyond loopback (host RC-safety) while
 # published ports arrive on eth0 — the web role bridges with a local forwarder.
 
-# Install DSH host globally — WITH THE BUNDLE LAYER (#643).
-# The bare @deepseek-ai/dsh manifest keeps @deepseek-ai/dsh-session in DEV
-# dependencies (npm -g skips those), and the registry's `latest` dist-tag for
-# the bundle packages is a placeholder (0.0.1-rc.1) — so a `dsh`-only global
-# install boots a working UI but has NO session plugin: the push transport
-# cannot resolve (`Cannot find module '@deepseek-ai/dsh-session'`), the bar
-# silently drops to the pull floor, and every journey on this rig tested the
-# fallback instead of the promise. The maintainer's live install is the bundle
-# shape (338 @deepseek-ai packages; dsh-base depends on dsh-session).
-# dsh-base + dsh-web-app at the host version reproduce that shape exactly.
-# Keep DSH_HOST_VERSION in lockstep with the maintainer's live host (0.2.2-rc.5
-# as of 2026-11-29); `latest` also pins the build cache to whatever it resolved
-# first — measured drift: container 0.2.1-rc.2 while live ran 0.2.2-rc.5.
+# Install DSH host globally (#643, twice-learned).
+# ONE top-level @deepseek-ai package only: the host's OWN nested closure already
+# contains @deepseek-ai/dsh-session (1.6 GB of it), and the push transport finds it
+# via the REALPATHED anchor (src/prompt-push.ts) — the historical `Cannot find
+# module` was the PATH-shim anchor walk starting outside the tree, NOT a missing
+# install. Installing dsh-base/dsh-web-app as SIBLINGS to "fix" it made the loader
+# discover a SECOND copy of every preset plugin (persona, tool-bash, command-goal…)
+# and 0.2.2-rc.5 refuses session create outright: `agent-preset/invalid: prompt
+# section "tool:bash" is already registered` (measured, same hour, same author —
+# docs/failure-review.md F10).
+# Keep DSH_HOST_VERSION in lockstep with the maintainer's live host (0.2.2-rc.5 as
+# of 2026-11-29); `latest` also freezes the build cache at whatever it first
+# resolved — measured drift: container 0.2.1-rc.2 while live ran 0.2.2-rc.5.
 ARG DSH_HOST_VERSION=0.2.2-rc.5
-RUN npm install -g "@deepseek-ai/dsh@${DSH_HOST_VERSION}" \
-    "@deepseek-ai/dsh-base@${DSH_HOST_VERSION}" \
-    "@deepseek-ai/dsh-web-app@${DSH_HOST_VERSION}"
+RUN npm install -g "@deepseek-ai/dsh@${DSH_HOST_VERSION}"
 
 # Create DSH home and web profile directory
 ENV DSH_HOME=/dsh-home
