@@ -13,6 +13,7 @@
  *    signal the client reads through the standard `useProjection` seat (undefined ⇒ pull schedule).
  */
 import { createRequire } from 'node:module'
+import { realpathSync } from 'node:fs'
 import { z } from 'zod'
 
 /** The record grammar: lowercase segments, each starting with a letter or digit (host grammar). */
@@ -128,7 +129,20 @@ export async function resolvePushWriter(seams?: {
   importFn?: (resolved: string) => Promise<Record<string, unknown>>
   log?: (message: string) => void
 }): Promise<PushWriter | null> {
-  const anchor = seams?.anchor ?? process.argv[1] ?? process.execPath
+  // #643: the anchor is REALPATHED before resolving. A PATH shim
+  // (`/usr/local/bin/dsh` -> `../lib/node_modules/@deepseek-ai/dsh/lib/bin.js`, the shape of EVERY
+  // `npm install -g`) sits OUTSIDE the package tree, and node's upward walk from the shim's own
+  // directory never reaches `/usr/local/lib/node_modules` — so the push transport "could not
+  // resolve" `@deepseek-ai/dsh-session` while the module sat in the host's OWN nested closure
+  // (measured in the dev container; the maintainer's flat `~/node_modules/.bin/dsh` walk happens
+  // to reach the siblings, which is why live worked and the rig never did). Realpath lands the
+  // anchor inside the tree; flat installs resolve the same siblings either way. An injected
+  // `seams.anchor` (tests) is used verbatim — the seam is the test's own witness.
+  const rawAnchor = seams?.anchor ?? process.argv[1] ?? process.execPath
+  let anchor = rawAnchor
+  if (seams?.anchor === undefined) {
+    try { anchor = realpathSync(rawAnchor) } catch { /* keep the raw path — the walk below fails loudly, as before */ }
+  }
   try {
     const req = seams?.requireFn ?? ((a: string) => createRequire(a) as unknown as { resolve(spec: string): string })
     const resolved = req(anchor).resolve('@deepseek-ai/dsh-session')

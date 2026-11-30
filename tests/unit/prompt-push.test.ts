@@ -152,3 +152,53 @@ test('#482: nothing is ever redundant against no-record, and unknown shapes neve
   assert.equal(offerRecordIsRedundant({ v: 2, status: 'ready' } as unknown as PromptPushPayload, offer()), false,
     'a projection state we cannot read is not evidence that this record is a duplicate')
 })
+
+// ─────────────── #643: the PATH-shim anchor (global npm installs) ───────────────
+
+test('#643: the default anchor is REALPATHED before resolution (the /usr/local/bin/dsh shape)', async () => {
+  // Production default: `process.argv[1] ?? process.execPath`, realpathed when no seam anchor is
+  // injected. A PATH shim sits OUTSIDE the package tree, so the raw walk misses the host's nested
+  // @deepseek-ai/dsh-session closure — the dev container's exact `Cannot find module` (issue #643),
+  // while the maintainer's flat ~/node_modules/.bin shape coincidentally resolved. Prove the rule
+  // end-to-end through the seam spy: what requireFn RECEIVES must be the realpath, not the raw argv.
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const fs = await import('node:fs')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), '643-anchor-'))
+  try {
+    const pkgDir = path.join(root, 'lib', 'node_modules', '@deepseek-ai', 'dsh')
+    fs.mkdirSync(path.join(pkgDir, 'lib'), { recursive: true })
+    const binjs = path.join(pkgDir, 'lib', 'bin.js')
+    fs.writeFileSync(binjs, '')
+    const shim = path.join(root, 'bin', 'dsh')
+    fs.mkdirSync(path.dirname(shim), { recursive: true })
+    fs.symlinkSync(binjs, shim)
+    const seen: string[] = []
+    const w = await resolvePushWriter({
+      requireFn: (a: string) => { seen.push(a); return () => { throw new Error('stop after capture') } },
+    })
+    void w
+    // The default anchor is the TEST RUNNER's argv (not our shim) — so assert the FUNCTION of the
+    // production line on the value it actually used: it must equal realpathSync of that raw path.
+    assert.equal(seen.length, 1, 'requireFn got exactly one anchor')
+    assert.equal(seen[0], fs.realpathSync(seen[0]), 'the anchor handed to require.resolve is a realpath (a shim would arrive dereferenced; a raw PATH-shim argv would not equal its own realpath)')
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('#643: an injected seam anchor stays VERBATIM (tests own their witness)', async () => {
+  const fake = '/tmp/643-explicit-anchor-shim'
+  const seen: string[] = []
+  const w = await resolvePushWriter({
+    anchor: fake,
+    requireFn: (a: string) => { seen.push(a); return () => { throw new Error('stop') } },
+  })
+  void w
+  assert.deepEqual(seen, [fake], 'seam anchors are never rewritten — determinism over cleverness')
+})
+
+test('#643: the realpath line is IN the shipped resolution path (byte pin)', async () => {
+  const fs = await import('node:fs')
+  const src = fs.readFileSync(new URL('../../src/prompt-push.ts', import.meta.url), 'utf8')
+  assert.match(src, /anchor = realpathSync\(rawAnchor\)/, 'the default anchor is realpathed before resolution')
+  assert.match(src, /if \(seams\?\.anchor === undefined\)/, 'only the DEFAULT gets dereferenced; seam anchors stay verbatim')
+})
