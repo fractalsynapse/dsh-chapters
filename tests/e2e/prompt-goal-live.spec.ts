@@ -47,6 +47,15 @@ test('arming the bar\'s Autorun takes the continuation away from an active goal'
 
   // Arm the worker loop. Whatever round the driver happens to be on, the OUTCOME is fixed by the product: the goal
   // loses automatic activation, so the host stops offering `Pause` and starts offering `Resume`.
+  // #665: the goal chip — the leash made visible. The pill renders from the folded session-goal
+  // fact (state line or push payload), so an ACTIVE goal shows `advancing` in the host's warn
+  // tone BEFORE anything else; hover carries the whole objective. This is the leg where the
+  // maintainer's "goal went inactive" scare becomes impossible to misread.
+  const chip = bar.locator('.dsh-chapters_promptChip--warn').first()
+  await expect(chip, '#665: an active goal shows the advancing chip on the bar').toBeVisible({ timeout: 120_000 })
+  await expect(chip, 'the chip is one word').toHaveText('advancing')
+  const title = await chip.getAttribute('title')
+  nodeAssert.ok(title === null || title.includes('Ship the widget'), `hover names the objective, got: ${String(title).slice(0, 80)}`)
   const autorun = bar.locator('button[aria-label="Autorun"], button:has-text("Autorun")').first()
   await expect(autorun, 'Autorun is arm-able').toBeEnabled({ timeout: 120_000 })
   await autorun.click()

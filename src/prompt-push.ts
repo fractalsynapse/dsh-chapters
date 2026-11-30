@@ -34,6 +34,11 @@ export interface PromptPushPayload {
   goalRevision: number | null
   autorun: 'armed' | 'disarmed'
   at: string
+  /** #665: the session goal at push time, folded from the durable events. The bar's chip renders
+   * from this so the loop's leash is VISIBLE while it drives (the host GoalBar reads the driver's
+   * activation as 'inactive' at exactly that moment — upstream #663). Absent on old records:
+   * the fold treats undefined as NO CHANGE, never as 'no goal'. */
+  sessionGoal?: { phase: string; revision: number; objective: string } | null
 }
 
 export function promptRecordPayload(facts: Omit<PromptPushPayload, 'v'>): PromptPushPayload {

@@ -144,6 +144,16 @@ surface; the text inside the input was never ours.
 
 ## How it composes with a goal
 
+**The goal chip (#665).** While a goal is active, the bar carries a small pill: **advancing**
+(amber), **paused** (red), **blocked** (red), or **completed** (green) — one word, colored by the
+host's own state tokens, never the objective text (space-safe by design). Hover it and the FULL
+objective appears with its revision: the chip is the visible leash, the proof that every
+suggestion is being written against your goal, not beside it. The fact arrives on both channels
+the bar already listens to — the push record and the state reply — so the chip costs zero extra
+commands, and it renders only while a goal exists: no goal, no pill.
+
+
+
 A goal is autorun with a fixed directive: the same objective, re-injected every turn, until
 the model decides it is done. This bar is autorun with a **fresh directive every turn** — it
 re-reads the session and specifies the next step rather than repeating one. Same shape,

@@ -509,3 +509,24 @@ test('#289: a state read never re-serves a delivered offer — resting renders, 
   const same = await h.run('state', AGENT)
   assert.match(same.text ?? '', /^suggested next step: ready/, 'no delivery in the log — the offer stands untouched')
 })
+
+test('#665: the state reply carries the machine-readable session-goal line (the chip pull-mode feed)', async () => {
+  const h = harness({
+    effective: () => ({ spec: 'p/m', source: 'config' }),
+    setModel: async () => undefined,
+    statusLine: () => 'x',
+    bar: {
+      read: async () => ({ status: 'idle', text: '', turnSeq: null, error: '', at: '', intent: 'worker-step', goalRevision: null, autorun: 'armed', fired: 0 }),
+      peekRow: async () => null,
+      setAutorun: () => ({ autorun: 'armed', fired: 0, displaced: false }),
+      disarmHuman: () => undefined,
+      setOff: async () => undefined,
+      setOn: async () => undefined,
+      goalOf: () => ({ phase: 'active', revision: 24, activation: 'armed' }),
+    },
+  })
+  const res = await h.run('state', AGENT)
+  assert.equal(res.kind, 'success')
+  assert.match(res.text ?? '', /session-goal: active rev 24/, 'the line the client parser reads')
+  assert.match(res.text ?? '', /goal: no pending offer \(session goal: active rev 24 armed\)/, 'the human line rides beside it')
+})
