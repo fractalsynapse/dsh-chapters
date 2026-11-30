@@ -126,6 +126,8 @@ export interface PushWriter {
 export async function resolvePushWriter(seams?: {
   anchor?: string
   requireFn?: (anchor: string) => { resolve(spec: string): string }
+  /** #643: seam for the realpath step (default `realpathSync`); a throwing impl must leave the raw anchor. */
+  realpathFn?: (p: string) => string
   importFn?: (resolved: string) => Promise<Record<string, unknown>>
   log?: (message: string) => void
 }): Promise<PushWriter | null> {
@@ -141,7 +143,8 @@ export async function resolvePushWriter(seams?: {
   const rawAnchor = seams?.anchor ?? process.argv[1] ?? process.execPath
   let anchor = rawAnchor
   if (seams?.anchor === undefined) {
-    try { anchor = realpathSync(rawAnchor) } catch { /* keep the raw path — the walk below fails loudly, as before */ }
+    try { anchor = seams?.realpathFn === undefined ? realpathSync(rawAnchor) : seams.realpathFn(rawAnchor) }
+    catch { /* keep the raw path — the walk below fails loudly, as before */ }
   }
   try {
     const req = seams?.requireFn ?? ((a: string) => createRequire(a) as unknown as { resolve(spec: string): string })

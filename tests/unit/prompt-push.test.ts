@@ -199,6 +199,17 @@ test('#643: an injected seam anchor stays VERBATIM (tests own their witness)', a
 test('#643: the realpath line is IN the shipped resolution path (byte pin)', async () => {
   const fs = await import('node:fs')
   const src = fs.readFileSync(new URL('../../src/prompt-push.ts', import.meta.url), 'utf8')
-  assert.match(src, /anchor = realpathSync\(rawAnchor\)/, 'the default anchor is realpathed before resolution')
+  assert.match(src, /anchor = seams\?\.realpathFn === undefined \? realpathSync\(rawAnchor\) : seams\.realpathFn\(rawAnchor\)/, 'the default anchor is realpathed before resolution (seam-overridable for tests)')
   assert.match(src, /if \(seams\?\.anchor === undefined\)/, 'only the DEFAULT gets dereferenced; seam anchors stay verbatim')
+})
+
+test('#643: a failing realpath keeps the RAW anchor (loud walk, never a silent skip)', async () => {
+  const seen: string[] = []
+  const w = await resolvePushWriter({
+    realpathFn: () => { throw new Error('ENOENT shim vanished') },
+    requireFn: (a: string) => { seen.push(a); return () => { throw new Error('stop') } },
+  })
+  void w
+  assert.equal(seen.length, 1)
+  assert.equal(seen[0], process.argv[1], 'the raw argv anchor survives — the resolution walk then fails LOUDLY into the pull floor, as before #643')
 })
