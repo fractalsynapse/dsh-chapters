@@ -51,6 +51,15 @@ const typeComposer = async (page, line) => {
 const main = async () => {
   const browser = await chromium.launch({ headless: true })
   const page = await browser.newPage()
+  // #649 acceptance journey: J1_BLOCK_SSE=1 kills the host's /plugins/events channel for the
+  // whole page — the exact failure the maintainer's Firefox hit at page load (interrupted SSE,
+  // no reconnect in dsh-client-hmr). With the seat dead, ONLY the session-object-layer fold can
+  // keep the bar live; the pull floor starting would show up as `state` runs in the durable log.
+  // PASS here with zero state pulls = the floor is gone where it matters.
+  if (process.env.J1_BLOCK_SSE === '1') {
+    await page.route('**/plugins/events**', (route) => void route.abort())
+    console.log('j1: SSE BLOCKED — /plugins/events aborted for this page (the #649 journey)')
+  }
   try {
     await page.goto(UI_URL, { waitUntil: 'domcontentloaded' })
     await sleep(6000)
@@ -119,7 +128,9 @@ const main = async () => {
       if (ends >= 1 && autoSeen) {
         const sv = serverLog()
         const took = /TAKING the boundary from the goal driver/.test(sv) || /TAKING the next turn from the goal driver/.test(sv)
+        const statePulls = ((log.match(/"command\/run"[^}]*chapters-prompt/g) ?? []).length)
         console.log(`j1: [auto] turn observed after boundary #${String(ends)}; takeover log line present: ${String(took)}`)
+        console.log(`j1: chapters-prompt command runs in durable log: ${String(statePulls)} (J1 types exactly 2 chapters-prompt commands (model, autorun; the goal rides /goal) — anything more is the floor)`)
         console.log('j1: PASS — the boundary arrived as a suggestion-driven [auto] turn on the real model')
         process.exit(0)
       }
