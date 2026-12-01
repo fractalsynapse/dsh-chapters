@@ -46,7 +46,7 @@ test('#658 the server-side heartbeat knob is deleted with its client vocabulary'
 })
 
 test('#658 no channel at all renders the ERROR face — never a poll, never silence', () => {
-  assert.match(DOCK, /sessions === undefined[\\s\\S]{0,120}useProjection === undefined|useProjection === undefined[\\s\\S]{0,120}sessions === undefined/, 'capability detection: both channels absent is the error trigger')
+  assert.match(DOCK, /sessions === undefined[\s\S]{0,120}useProjection === undefined|useProjection === undefined[\s\S]{0,120}sessions === undefined/, 'capability detection: both channels absent is the error trigger')
 })
 
 test('#658 the hydration channels SURVIVE: seat, snapshot fold, list row cell — deletion must not blind the bar', () => {

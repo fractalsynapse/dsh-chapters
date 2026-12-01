@@ -25,18 +25,20 @@ import { withTooltip, nativeTitle } from './tooltip.ts'
 import {
   BAR_RUN_COMMAND,
   deriveRunning,
-  BAR_STATE_COMMAND,
-  pollSpacingFor, mountPullDecision, rowTooltip, stateFromCache, parseModelAbsent, edgeKickDelayMs,
-  firstPullRetryDue, FIRST_PULL_RETRY_SPACING_MS, FIRST_PULL_RETRY_CEILING,
-  pushEventsOf, pushIsFresher, PROMPT_PROJECTION_KEY, PUSH_CONFIRM_GRACE_MS, turnEndPulse, ACTIVE_POLL_MS, snapshotProjectionFold, listRowCell, chipFor, type PromptSessionGoal as PromptSessionGoalShaped, type PromptBarStatus,
+  rowTooltip,
+  stateFromCache,
+  pushEventsOf,
+  PROMPT_PROJECTION_KEY,
+  snapshotProjectionFold,
+  listRowCell,
+  chipFor,
   barLabel,
   barVisible,
   initialBarState,
-  parseBarAutorun,
-  parseBarState,
   promptBarReducer,
-  type PromptBarEvent,
   type PromptBarState,
+  type PromptBarEvent,
+  type PromptSessionGoal as PromptSessionGoalShaped,
 } from './prompt-bar.ts'
 
 /** The dock's owner + standard-kit props we read. Everything is optional-typed on purpose: this is a host
@@ -169,14 +171,13 @@ const canRunHere = (state: PromptBarState): boolean => state.text !== null && st
 
 /** How long a state pull may take before we call it failed. Generous on purpose: this is a local RPC that
  * answers in milliseconds when the session is attachable, and the failure it guards against is a hang. */
-const PULL_TIMEOUT_MS = 15_000
 
 /**
  * #203: the last known truth per session, outliving the component. SPA navigation remounts the
  * dock, and every pull is a rendered `command/run`+`command/done` history pair — so a remount
  * that re-pulled wrote a node per activation, the waste the maintainer named ("every time I
  * navigate away and come back"). The cache makes activation free: mount folds it through the SAME
- * reducer (stateFromCache), and only an untrustworthy cache pulls (mountPullDecision). A page
+ * reducer (stateFromCache). #658: the cache NEVER pulls — an untrustworthy cache renders the
  * reload clears it and pays exactly one honest pull.
  */
 interface CacheEntry { ev: import('./prompt-bar.ts').PromptBarEvent; autorun: 'armed' | 'disarmed' | null; at: number; /** #272: set while this entry came from localStorage and THIS page has not polled since — it predates whatever the server decided, including an enablement. */ fromDisk?: boolean | undefined }
@@ -237,26 +238,7 @@ function cachedState(sessionId: string | undefined): CacheEntry | undefined {
   return undefined
 }
 
-/**
- * #208: set by the first reply reporting the plane-wide `model: unset` — the feature does not
- * exist here, so NO dock on this page pulls again for anything: not mounts, not idle edges, not
- * timers, not visibility. One discovery per page load is the pull transport's floor; a page reload
- * is the only revival, and the enabling commands say so.
- */
-let featureAbsent = false
 
-/** Retry ceiling for the FIRST pull only, in attempts and spacing. A mount-time race must not be able to
- * starve the bar forever, and a real `off` answer stops the loop on the first reply either way. */
-
-function execWithTimeout(exec: (line: string) => Promise<string>, line: string, ms: number): Promise<string> {
-  return new Promise<string>((resolve, reject) => {
-    const timer = setTimeout(() => { reject(new Error(`no answer within ${String(ms)}ms`)) }, ms)
-    exec(line).then(
-      (text) => { clearTimeout(timer); resolve(text) },
-      (error: unknown) => { clearTimeout(timer); reject(error instanceof Error ? error : new Error(String(error))) },
-    )
-  })
-}
 
 /**
  * The composer, by the name the HOST gives it (placeholder "Message or run a task, / commands, …",
@@ -293,14 +275,7 @@ export function PromptDock(props: DockProps): ReactElement | null {
   const running = props.running ?? deriveRunning(sessionSnapshot)
   const useProjectionHook = props.useProjection ?? (() => undefined)
   const pushed = useProjectionHook(PROMPT_PROJECTION_KEY)
-  // #221: the host's OWN turn-boundary projection. Reading it costs nothing (the agent loop already
-  // maintains it), works on EVERY host with projections including 0.2.0-rc.2 — where appendPluginRecord
-  // is absent and the record transport cannot exist. A new turn end is the only moment our row can
-  // change without a user action, so this pulse replaces the clock: one sanctioned follow-up pull per
-  // boundary instead of a 10-second drumbeat (measured on the maintainer's live log: 158 pulls at exact
-  // 10.0s intervals). Absent hook or projection ⇒ no pulse ⇒ the quiet heartbeat stands.
-  const turnBoundary = useProjectionHook('turnBoundary') as { lastTurn?: number } | null | undefined
-  // #665b: the host's OWN goal projection seat — the value GoalBar renders (view = state.current),
+    // #665b: the host's OWN goal projection seat — the value GoalBar renders (view = state.current),
   // updated the INSTANT a goal mutates. The chip's primary source: a freshly typed /goal shows the
   // pill immediately, without waiting for any prompt-row change (the release-image witness caught
   // the row-change-only sources lagging exactly that). undefined = seat not published (older hosts)
@@ -318,6 +293,7 @@ export function PromptDock(props: DockProps): ReactElement | null {
   // means the object layer has nothing readable — UNKNOWN, the floor stands, never invented.
   const rowPromptCell = listRowCell(props.sessions, sessionId, PROMPT_PROJECTION_KEY)
   const rowGoalCell = listRowCell(props.sessions, sessionId, 'goal')
+  const [degraded, setDegraded] = useState<boolean>(false) // #658: no channel at all — a VISIBLE error
   const [state, dispatch] = useReducer(promptBarReducer, initialBarState(), (s) => {
     // #203: activation renders from the module cache — zero invocations — folded through the live
     // reducer path, so there is no second fold implementation to drift.
@@ -331,45 +307,20 @@ export function PromptDock(props: DockProps): ReactElement | null {
   })
   // #79's discipline, kept because the failure it prevents was real: one pull per mount, then per edge.
   // A fetch in an effect with no such guard re-fires on every render.
-  const pulling = useRef(false)
   // #304: consecutive analyzing OBSERVATIONS drive the belt back-off (10/20/40/60). It counts
   // what the wire SAID, not what we hope is happening — any non-analyzing answer resets it.
-  const analyzingStreak = useRef(0)
-  // TWO different facts, two different refs — conflating them is the bug I just shipped: `pulled` is the
-  // once-per-mount pull guard, `alive` is "may this component still call dispatch/setState". Initializing the
-  // pull guard to true made every mount skip its first pull, so the bar sat at its `off` default and rendered
-  // nothing at all — a regression that looked, from outside, like the feature having stopped working.
   const probed = useRef(false)
-  const pulled = useRef(false)
   const alive = useRef(true)
   useEffect(() => () => { alive.current = false }, [])
   const [busy, setBusy] = useState(false)
   void 0
   // #193: the mount effect's reschedule handle, so the idle edge and the visibility edge can pull NOW
   // instead of waiting out a possibly-quiet cadence. Undefined while the poll is not mounted.
-  const kick = useRef<(() => void) | undefined>(undefined)
-  // #211: when the last pull STARTED (a failed pull is still a rendered node — the floor counts it),
-  // and the pending debounced edge pull, which a rising edge cancels.
-  const lastPullAt = useRef<number | null>(null)
-  const edgeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  // #194: push-mode bookkeeping. A projection that existed and went silent is the confirm-pull's
-  // job to police, not a reason to resurrect the clock — once live, live for the page lifetime.
-  // #497: live is decided by the CELL, not by an arrival. The server registers this projection
-  // only after the push transport resolved, and the seat read is a synchronous cut over the host's
-  // watermark cache — so a cell that EXISTS on first render (payload or null: registered means the
-  // records ride) can gain nothing from a mount pull except two durable command nodes. The old
-  // latch-on-arrival always lost the race with the mount tick, so EVERY session load of EVERY
-  // page paid the pull the maintainer's rule forbids. Absent cell (pre-projection host, or the
-  // writer refused at boot) ⇒ undefined ⇒ the honest pull-first fallback stands, unchanged.
   const pushLiveRef = useRef<boolean>(pushed !== undefined)
   // #497: did the MOUNT tick sanction a pull? The retry loop may only chase a starved pull (exec
   // not hydrated yet, #429's whole point) — never invent one the silent-by-design mount skipped.
-  const pullOwed = useRef<boolean>(false)
   // #221: the last turn-end seq observed; the pulse fires when the host advances past it.
-  const seenTurnRef = useRef<number>(0)
   const lastPushAt = useRef<number | null>(null)
-  const answered = useRef(false)
-  const replyStatus = useRef<string>('unknown')
   const stateRef = useRef<PromptBarState>(initialBarState())
   stateRef.current = state
   // #203: does THIS host publish the running signal? Where it does, the idle edge is the schedule
@@ -387,46 +338,12 @@ export function PromptDock(props: DockProps): ReactElement | null {
     console.info(`[client:prompt] inputActions keys: ${Object.keys(inputActions ?? {}).join(',') || 'NONE'}`)
   }
 
-  const refresh = useCallback(async (): Promise<void> => {
-    if (exec === undefined || pulling.current) return
-    pulling.current = true
-    lastPullAt.current = Date.now()
-    try {
-      // Bounded, and loudly so. Tonight's whole diagnosis cost was paid because this await had no ceiling:
-      // a wire that never answers produced no dispatch, no catch and no `finally`, which looked identical to
-      // "the feature is switched off". A hung command is now a named failure with a number on it (#61).
-      const text = await execWithTimeout(exec, BAR_STATE_COMMAND, PULL_TIMEOUT_MS)
-      // Handed to the leg through the page, because the state block is the contract and I need to see the
-      // bytes the browser parsed, not the bytes the server meant. Overwritten each pull; read on failure.
-      try { (window as unknown as { __dshPromptReply?: string }).__dshPromptReply = text } catch { /* test seam only */ }
-      const ev = parseBarState(text) as PromptBarEvent | null
-      if (ev !== null) {
-        answered.current = true
-        const st = (ev as { status?: string }).status ?? replyStatus.current
-        replyStatus.current = st
-        analyzingStreak.current = st === 'analyzing' ? analyzingStreak.current + 1 : 0 // #304
-        dispatch(ev)
-      }
-      const autorun = parseBarAutorun(text)
-      if (autorun !== null) dispatch({ t: 'autorun', on: autorun === 'armed' })
-      // #208: a reply naming the model unset silences the whole page — relevance is plane-wide.
-      if (parseModelAbsent(text)) featureAbsent = true
-      // #203: every honest reply feeds the cache the next activation renders from.
-      if (ev !== null && sessionId !== undefined) {
-        stateCache.set(sessionId, { ev, autorun: autorun === 'armed' || autorun === 'disarmed' ? autorun : null, at: Date.now() })
-        // #251: write-through — this reply now outlives the page.
-        writePersisted(sessionId, { ev, autorun: autorun === 'armed' || autorun === 'disarmed' ? autorun : null, at: Date.now() })
-      }
-    } catch (error) {
-      // #61: a detected failure is a DELIVERED failure. Keeping the last known state is right; saying
-      // nothing was not — with a bare `catch {}` a wire that never answers is indistinguishable from a
-      // feature that is switched off, and that is exactly how this bar looked "unverifiable" in a browser
-      // while the real fault was one line of swallowed output.
-      // A failed pull is not a state: the bar keeps what it last knew rather than rendering `off`,
-      // which would read as "suggestions are disabled" when the wire merely hiccoughed.
-      console.warn(`[client:prompt] pull failed: ${String((error as Error)?.message ?? error).slice(0, 180)}`)
-    } finally { pulling.current = false }
-  }, [exec])
+  // #658: refresh()/tick()/the cadence and mount-discovery machinery are DELETED. The bar's
+  // state arrives through three push channels only — the projection seat, the snapshot fold,
+  // the list-row cell — and when none exists, the bar renders a visible error (#658 degraded
+  // face below). There is no code path from a timer to the wire anymore, guarded by
+  // tests/unit/pull-mode-dead.test.ts.
+
 
   // #194: the pushed value dispatches through the same reducer the pulls feed. The effect sits
   // ABOVE the mount poll so pushLive is set before the first tick decides anything. Any push also
@@ -441,7 +358,6 @@ export function PromptDock(props: DockProps): ReactElement | null {
     lastPushAt.current = Date.now()
     dispatch(evs.polled)
     dispatch(evs.autorun)
-    if (edgeTimer.current !== undefined) { clearTimeout(edgeTimer.current); edgeTimer.current = undefined }
   }, [pushed])
 
   // #649: the snapshot fold, declared beside (immediately after) the seat effect and BEFORE the
@@ -474,7 +390,6 @@ export function PromptDock(props: DockProps): ReactElement | null {
         lastPushAt.current = Date.now()
         dispatch(revs.polled)
         dispatch(revs.autorun)
-        if (edgeTimer.current !== undefined) { clearTimeout(edgeTimer.current); edgeTimer.current = undefined }
       }
     }
   })
@@ -494,134 +409,18 @@ export function PromptDock(props: DockProps): ReactElement | null {
     }
     dispatch(evs.polled)
     dispatch(evs.autorun)
-    if (edgeTimer.current !== undefined) { clearTimeout(edgeTimer.current); edgeTimer.current = undefined }
   })
 
+  // #658: the mount-discovery pull, the cadence timer, the visibility kick and the first-pull
+  // retry loop are DELETED with refresh(). What remains on mount is a capability check: when the
+  // host offers NEITHER the projection seat NOR the sessions list store, the bar says so as a
+  // visible error — the maintainer's ruling, an error over a cover, in code.
   useEffect(() => {
     ensureCss()
-    if (pulled.current) return
-    pulled.current = true
-    // Retry until SOMETHING answers. `answered` flips on any parseable reply, including an honest `off`, so
-    // this loop cannot make a disabled session look enabled — it only closes the window where a pull fired
-    // before the session could take a command and the bar then stayed blank for the rest of the session.
-    // Keep reading while the feature is live, at a cadence that is a DECISION (#193): every pull is two
-    // recorded host lifecycle events (`command/run` + `command/done`) the UI renders as history nodes, so
-    // the old unconditional 10s poll wrote ~360 visible nodes an hour into every bar-enabled session —
-    // the maintainer's "littered with chapters-prompt runs, one right after another". `pollSpacingFor`
-    // paces it: fast while state can change (analyzing / armed / running), slow while stable, and NOTHING
-    // in a hidden tab unless the loop is armed. On hosts that publish no running prop, `running` stays
-    // conservatively true and the cadence stays active — the old behavior, unchanged. `off` still ends it.
-    let timer: ReturnType<typeof setTimeout> | undefined
-    // #203: one vocabulary for "what the bar knows right now" — a reply beats the cache-folded row
-    // state, and every schedule decision reads THIS instead of keeping a fourth copy of the truth.
-    const effectiveStatus = (): PromptBarStatus =>
-      (replyStatus.current === 'unknown' ? stateRef.current.status : replyStatus.current) as PromptBarStatus
-    const spacingNow = (): number | null => {
-      // #229: an ARMED autorun loop is the one state that genuinely needs follow-up polling — after
-      // a fired round the offer changes without a human action, and the turn-end pulse may already
-      // have been consumed before generation finished. While armed, keep the old quiet floor (60s)
-      // even when the ambient heartbeat is off; disarmed bars poll nothing.
-      if (stateRef.current.autorun === 'armed') return ACTIVE_POLL_MS
-      // #221: consume the pulse exactly once per boundary.
-      const pe = turnEndPulse(turnBoundary?.lastTurn, seenTurnRef.current)
-      if (pe.pulse) seenTurnRef.current = pe.seen
-      return pollSpacingFor({
-        status: effectiveStatus(),
-        autorun: stateRef.current.autorun,
-        running: stateRef.current.running,
-        hidden: typeof document !== 'undefined' && document.hidden === true,
-        edges: edgesRef.current,
-        turnEndPulse: pe.pulse,
-        analyzingStreak: analyzingStreak.current, // #304: arm the back-off with what we've OBSERVED
-      })
-    }
-    const duePull = (): boolean => {
-      const c = cachedState(sessionId)
-      return mountPullDecision({
-        hasCache: c !== undefined,
-        ageMs: c !== undefined ? Date.now() - c.at : Number.MAX_SAFE_INTEGER,
-        status: effectiveStatus(),
-        autorun: stateRef.current.autorun,
-        // #272: an off carried across the reload from localStorage must still pay this page's one
-        // honest pull — the revival promise. Once this page polls, the replacing entry is untagged.
-        cacheFromDisk: c?.fromDisk === true,
-      })
-    }
-    const tick = async (opts?: { mount?: boolean; force?: boolean }): Promise<void> => {
-      // #194: in push mode there is no clock and no mount pull — state arrives through the
-      // projection. A FORCED tick still runs: that is the staleness confirm firing because the
-      // push did NOT arrive, and the pull is then the honest fallback, not waste.
-      if (pushLiveRef.current && opts?.force !== true) return
-      // #208: not relevant, not visible — an unset-model plane spends nothing, ever.
-      if (featureAbsent) return
-      if (effectiveStatus() === 'off') {
-        // A known `off` spends no clock and no edge — but a STALE cached off is untrustworthy:
-        // `/chapters-prompt on` could have happened anywhere. The staleness guard on a mount is the
-        // only revival path short of a page reload, and that matches the old within-mount rule.
-        if (!(opts?.mount === true && duePull())) return
-      }
-      const spacing = spacingNow()
-      // force = an edge the schedule sanctions (a turn ended): pull even where the steady cadence
-      // says no timer is needed. mount = the guarded first look; a fresh cache renders for free.
-      // #231: the MOUNT discovery is a sanctioned moment in its own right — it must NOT be gated on
-      // `spacing`, or removing the ambient clock (the whole point of #231) removes the one pull that
-      // tells the bar whether the feature exists at all. Measured cost of getting this wrong: the
-      // rig's prompt leg failed four-for-four because no pull ever fired and the dock stayed hidden.
-      const mountDiscovery = opts?.mount === true && duePull()
-      if (opts?.force === true || mountDiscovery || (spacing !== null && opts?.mount !== true)) {
-        if (opts?.mount === true) pullOwed.current = true // #497: the sanction IS the debt
-        await refresh()
-      }
-      if (replyStatus.current === 'off') return
-      // The reply, not the React state: the row is hidden while `off`, and a hidden row renders
-      // nothing, so stateRef can lag. The schedule reads the wire truth whenever it exists.
-      const next = spacingNow()
-      if (next !== null) timer = setTimeout(() => { void tick() }, next)
-    }
-    // The idle edge IS the schedule (#203): a turn ending is the moment an offer is born, so it
-    // pulls with force. The tab-foreground edge pulls ONLY when the cache can no longer be
-    // trusted — flicking back to a tab you left a moment ago must not write a history node.
-    kick.current = () => {
-      if (timer !== undefined) clearTimeout(timer)
-      void tick({ force: true })
-    }
-    const onVisible = (): void => {
-      if (typeof document !== 'undefined' && !document.hidden && duePull()) kick.current?.()
-    }
-    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible)
-    // #429: THE FIRST-PULL BOUNDED RETRY, finally as code — both comments above promise it (:240's
-    // ceiling, :410's 'retry until SOMETHING answers'), and its absence was the measured revival-leg
-    // flake: the mount effect fires while a loaded boot is still hydrating the composer's exec verb,
-    // refresh() returns at `exec === undefined` BEFORE pulling (no wire node, no answer), and under
-    // the quiet cadence (#229) nothing ever asks the mount again. Samples: FAILED in two loaded
-    // chains (local + CI), PASSED 10/10 solo on the same head + CI re-run + #427's CI. The loop is
-    // due ONLY while owed and unanswered (firstPullRetryDue — any honest reply, `off` included, is an
-    // answer, #304), and at the ceiling it gives up LOUDLY: a silent give-up is the mystery this
-    // whole class of bug ships behind (#54, again).
-    let firstPullRetries = 0
-    let firstPullTimer: ReturnType<typeof setTimeout> | undefined = undefined
-    const retryFirstPull = (): void => {
-      if (!firstPullRetryDue({ answered: answered.current, featureAbsent, attempts: firstPullRetries, owed: pullOwed.current, pushLive: pushLiveRef.current })) {
-        if (!answered.current && !featureAbsent && pullOwed.current && !pushLiveRef.current && firstPullRetries >= FIRST_PULL_RETRY_CEILING) {
-          console.warn(`[client:prompt] first-pull retry ceiling (${String(FIRST_PULL_RETRY_CEILING)} x ${String(FIRST_PULL_RETRY_SPACING_MS)}ms) reached with NO wire answer — the mount pull remains owed; edges are the recovery path (#429)`)
-        }
-        return
-      }
-      firstPullRetries += 1
-      firstPullTimer = setTimeout(() => {
-        firstPullTimer = undefined
-        void refresh().then(() => { retryFirstPull() })
-      }, FIRST_PULL_RETRY_SPACING_MS)
-    }
-    void tick({ mount: true }).then(() => { retryFirstPull() })
-    return () => {
-      if (firstPullTimer !== undefined) clearTimeout(firstPullTimer)
-      if (timer !== undefined) clearTimeout(timer)
-      if (edgeTimer.current !== undefined) { clearTimeout(edgeTimer.current); edgeTimer.current = undefined }
-      kick.current = undefined
-      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible)
-    }
-  }, [refresh])
+    if (typeof document === 'undefined') return
+    const degraded = props.useProjection === undefined && props.sessions === undefined
+    setDegraded(degraded)
+  })
 
   // Autorun fires off the IDLE edge, never off a render. `running` comes from the host when it publishes it;
   // absent means unknown, and unknown means do not start a turn the human cannot see coming.
@@ -630,34 +429,14 @@ export function PromptDock(props: DockProps): ReactElement | null {
   // the offer (#282): the bar would show "Agent is running" forever. Strict boolean at every fold.
   const prevRunning = useRef<boolean>(running === true)
   useEffect(() => {
+    // #658: the falling/rising edge still folds into the bar's running display (truth-telling),
+    // but it schedules NOTHING anymore — no edge kick, no staleness confirm. If a push channel
+    // is silent, that is not a question a pull may answer; it is the degraded face's subject.
     const next = running === true
-    const prev = prevRunning.current
     prevRunning.current = next
     dispatch({ t: 'running', running: next })
-    // #211 + #194, ONE schedule: a falling edge delays exactly one pull and a rising edge cancels
-    // it (step-granular flicker coalesces to zero pulls). Pull mode: the debounced kick
-    // (edgeKickDelayMs — 2s debounce, 15s floor). Push mode: the staleness CONFIRM at
-    // max(grace, floor − since) — a record landing after the edge retires it via the push effect,
-    // so a healthy push costs nothing and a dead one degrades to one pull per turn, never a
-    // frozen bar. Hosts that publish no running signal never produce transitions and keep the
-    // cadence fallback unchanged.
-    if (prev && !next) {
-      if (edgeTimer.current !== undefined) clearTimeout(edgeTimer.current)
-      const since = lastPullAt.current === null ? Number.MAX_SAFE_INTEGER : Date.now() - lastPullAt.current
-      const delay = pushLiveRef.current
-        ? Math.max(PUSH_CONFIRM_GRACE_MS, edgeKickDelayMs(since))
-        : edgeKickDelayMs(since)
-      const edgeAt = Date.now()
-      edgeTimer.current = setTimeout(() => {
-        edgeTimer.current = undefined
-        // A push that landed after the edge already answered the confirm's question.
-        if (pushLiveRef.current && pushIsFresher(lastPushAt.current, edgeAt)) return
-        kick.current?.()
-      }, delay)
-    } else if (!prev && next) {
-      if (edgeTimer.current !== undefined) { clearTimeout(edgeTimer.current); edgeTimer.current = undefined }
-    }
   }, [running])
+
 
   // Run is a COMMAND, not a keystroke. The composer-write path (`inputActions.setDraft` + `submit`) looked
   // like the obvious implementation and does not work on this host build: `setDraft` is accepted, and the
@@ -813,6 +592,13 @@ export function PromptDock(props: DockProps): ReactElement | null {
   }
 
   // Called unconditionally through a stable fallback, so the hook order cannot change between renders.
+  if (degraded) {
+    // #658, the maintainer's ruling in JSX: an error, not a cover.
+    return h('div', { className: 'dsh-chapters_promptDock', 'data-prompt-bar': 'true', 'data-prompt-degraded': 'true' },
+      h('span', { className: 'dsh-chapters_promptError', role: 'alert' },
+        'push transport unavailable — this tab receives no projection seat or session store, so suggestions cannot reach it. Reload; if it persists, the host lacks the push transport.'))
+  }
+
   return h('div', { className: 'dsh-chapters_promptDock', 'data-prompt-bar': 'true' },
     h('div', { className: `dsh-chapters_promptBar${state.expanded ? ' dsh-chapters_promptExpanded' : ''}` },
       h('span', { className: 'dsh-chapters_promptGlyph' }, h(Glyph)),
@@ -901,7 +687,8 @@ export function PromptDock(props: DockProps): ReactElement | null {
               dispatch({ t: 'autorun', on: arm })
               // #194: in push mode the setAutorun append carries the truth back — a refresh here
               // would be a command run for a fact already in flight.
-              if (!pushLiveRef.current) await refresh()
+              // #658: no re-pull. The server's consumed-row record arrives through the push
+              // channels; a host without them renders the degraded face, it does not poll.
             })()
           },
         }),

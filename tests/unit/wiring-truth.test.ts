@@ -230,17 +230,12 @@ test('#411: the distill loop classifies through the tested guard — twice, and 
 // The two comments that promised this mechanism with no code behind it shipped a load-dependent
 // flake for weeks (chain-context failures, solo passes); this pin is what makes prose and product
 // the same claim, measured at every bump.
-test('#429: the dock wires the first-pull retry — one predicate, one call site, loud ceiling', () => {
-  const bar = readFileSync(new URL('../../src/client/prompt-bar.ts', import.meta.url), 'utf8')
-  const dock = readFileSync(new URL('../../src/client/prompt-dock.ts', import.meta.url), 'utf8')
-  assert.ok(bar.includes('export function firstPullRetryDue'), 'the ONE predicate lives in prompt-bar')
-  const dockCode = dock.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n')  // CODE-shaped: comment mentions are not call sites (the #81 guard's own discipline)
-  assert.equal(dockCode.split('firstPullRetryDue(').length - 1, 1, 'called at exactly ONE site in the dock code')
-  assert.ok(/import \{[^}]*firstPullRetryDue[^}]*\} from '\.\/prompt-bar\.ts'/s.test(dock), 'imported from prompt-bar — the single decision source')
-  assert.ok(dock.includes('retryFirstPull'), 'the retry loop exists as code')
-  assert.ok(dock.includes('.then(() => { retryFirstPull() })'), 'the retry begins only after the mount tick has had its chance — the loop never races the discovery it is retrying')
-  assert.ok(dock.includes('retry ceiling'), 'giving up is LOUD (#54: a detected failure that is not delivered is the same bug)')
-  assert.ok(dock.includes('clearTimeout(firstPullTimer)'), 'the retry timer is reclaimed on unmount — a dock that navigates away must not keep pulling')
+test('#429 -> #658: the first-pull retry loop is DELETED — the ceiling it enforced no longer exists', () => {
+  const dock = read('src/client/prompt-dock.ts')
+  const bar = read('src/client/prompt-bar.ts')
+  assert.ok(!dock.includes('retryFirstPull') && !dock.includes('firstPullRetryDue'), 'no retry loop, no predicate')
+  assert.ok(!bar.includes('FIRST_PULL_RETRY'), 'the ceiling constants died with the verb they bounded')
+  assert.ok(!dock.includes('BAR_STATE_COMMAND'), 'and there is no pull to retry — #658')
 })
 
 // #497: the maintainer's per-load pile-up was the MOUNT PULL — a pull is a command/run +
@@ -249,35 +244,21 @@ test('#429: the dock wires the first-pull retry — one predicate, one call site
 // payload ARRIVED — strictly after the mount tick had already pulled. The fix is a wiring fact:
 // the latch reads the CELL (synchronous seat on first render), so push hosts pull NOTHING on
 // load; and the two escape doors must stay exactly as they were.
-test('#497: push-live latches from the projection CELL, before the mount tick can pull', () => {
-  const dock = readFileSync(new URL('../../src/client/prompt-dock.ts', import.meta.url), 'utf8')
-  const dockCode = dock.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n')
-  assert.ok(dockCode.includes('const pushLiveRef = useRef<boolean>(pushed !== undefined)'),
-    '#497: the ref initializes from the seat — a registered cell means records ride, a mount pull would restate and pay two durable nodes')
-  const seatLine = dockCode.indexOf('const pushed = useProjectionHook(PROMPT_PROJECTION_KEY)')
-  const latchLine = dockCode.indexOf('const pushLiveRef = useRef<boolean>(pushed !== undefined)')
-  assert.ok(seatLine >= 0 && latchLine > seatLine, 'the seat read happens BEFORE the latch — first render carries the synchronous cell')
-  // Door 1 (fallback honesty): no cell (pre-projection host, refused writer) ⇒ pulled !== latched ⇒
-  // useRef(false)-equivalent behavior — the old pull-first mount stands. Verified by the predicate:
-  assert.ok(dockCode.includes('if (pushLiveRef.current && opts?.force !== true) return'),
-    'the tick gate is unchanged — non-forced ticks stop in push mode; FORCED confirms (push did NOT arrive) still pull in BOTH modes')
-  // Door 2: arrival still latches (a cell that registers after first render must not need a reload).
-  assert.ok(dockCode.includes('pushLiveRef.current = true'), 'the arrival latch stays — late registration also disables the clock')
+test('#497 -> #658: pushLive latches from delivery, and delivery is push-only', () => {
+  const dock = read('src/client/prompt-dock.ts')
+  assert.ok(dock.includes('pushLiveRef.current = true'), 'the latch exists — fed by seat, fold, and row cell')
+  const code = dock.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n')
+  assert.equal(code.split('pushLiveRef.current = true').length - 1, 4, 'four latch statements, three hydrators: the seat (cell-exists + dispatched), the snapshot fold, the list-row cell — never a pull reply')
 })
 
 // #497: the retry-owed gate is a WIRING fact, same doctrine as #429's own row — the predicate
 // change only stops the maintainer's 11:27:06Z pair if the dock actually feeds it the two truths.
-test('#497: the dock feeds the retry its debts and the projection — one sanction site, both inputs live', () => {
+test('#497 -> #658: the retry debts are DELETED with the retry — no pullOwed survives', () => {
   const dock = readFileSync(new URL('../../src/client/prompt-dock.ts', import.meta.url), 'utf8')
-  const dockCode = dock.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n')
-  assert.equal(dockCode.split('pullOwed.current = true').length - 1, 1,
-    'the sanction IS the debt, and it is set at exactly ONE site: the mount branch that calls refresh')
-  assert.ok(dockCode.includes('if (pushed !== undefined) pushLiveRef.current = true'),
-    'a registering cell latches push mode immediately — the retry stops the moment a channel exists, not only at first payload')
-  assert.ok(dockCode.includes('owed: pullOwed.current, pushLive: pushLiveRef.current'),
-    'the due-check consumes both truths')
-  assert.ok(/import \{[^}]*firstPullRetryDue[^}]*\} from '\.\/prompt-bar\.ts'/s.test(dock), 'still ONE predicate, still in prompt-bar (#429 doctrine holds)')
+  assert.ok(!dock.includes('pullOwed'), 'the debt flag, its sanction site and its consumer are all gone')
+  assert.ok(!dock.includes('firstPullRetryDue'), 'the dock never imports or calls the retry predicate — #658')
 })
+
 
 // #505/#506: runtime controls that no hint or status names are config walls with extra steps.
 // These rows pin the ADVERTISEMENT of both verbs to the code that implements them.

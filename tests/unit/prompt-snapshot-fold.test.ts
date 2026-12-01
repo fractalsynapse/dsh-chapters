@@ -32,22 +32,19 @@ test('#649: unreadable is UNKNOWN, never invented — absent fields fold to null
   assert.equal(snapshotProjectionFold({ projectionValues: { chaptersPrompt: { v: 2, status: 'ready' } } }), null, 'a foreign envelope version is not ours to fold')
 })
 
-test('#649: the dock wires the fold BEFORE the mount poll and retires the confirm like the seat does', () => {
+test('#649 -> #658: the fold hydrates; the mount poll it once preceded is DELETED', () => {
   const dock = read('src/client/prompt-dock.ts')
   const fold = dock.indexOf('snapshotProjectionFold(sessionSnapshot)')
-  const mount = dock.indexOf('if (pulled.current) return')
   assert.ok(fold > 0, 'the fold effect exists in the dock')
-  assert.ok(mount > fold, 'and it sits BEFORE the mount poll — pushLive must be set before the first tick decides anything (the seat effect\'s own rule)')
-  const seg = dock.slice(fold, fold + 1600) // #656: the effect grew (content key + witness); the scan window follows
-  assert.match(seg, /pushLiveRef\.current = true/, 'a folded value means push mode: the floor never starts')
-  assert.match(seg, /clearTimeout\(edgeTimer\.current\)/, 'and it retires a pending staleness confirm — the answer already arrived')
-  // #656: the OLD wiring keyed the effect on [sessionSnapshot] — a mutated object, so the fold
-  // ran once at mount (cell possibly empty) and never again. The effect must re-read EVERY
-  // render and dedupe on CONTENT.
-  assert.match(seg, /if \(key === foldKeyRef\.current\) return/, 'content dedupe: re-reads are free, changes dispatch')
-  assert.match(dock.slice(fold - 2200, fold), /const foldKeyRef = useRef<string>\(''\)/, 'the key lives in a ref declared before the effect (survives renders, no state churn)')
-  assert.doesNotMatch(seg, /\}, \[sessionSnapshot\]\)/, 'NO object-reference dep — the host mutates the snapshot in place (#656: the live tab kept pulling because the effect never re-ran)')
-  assert.match(seg, /folded row from the session object layer/, 'F7 witness: the hydrating channel is readable in the console, once per mount')
+  assert.equal(dock.indexOf('pulled.current'), -1, '#658: no mount-poll once-flag survives — the ordering claim became an absence claim')
+  assert.equal(dock.indexOf('if (pulled.current) return'), -1, 'and the poll branch itself is gone, not merely unreached')
+  const seg = dock.slice(fold, fold + 1600)
+  assert.match(seg, /pushLiveRef\.current = true/, 'a folded value means push mode: it only ever meant hydrate')
+  assert.doesNotMatch(seg, /clearTimeout\(edgeTimer\.current\)/, '#658: the staleness-confirm edge timer it once retired no longer exists')
+  assert.match(seg, /if \(key === foldKeyRef\.current\) return/, 'content dedupe survives: re-reads are cheap, dispatches deduped')
+  assert.match(dock.slice(fold - 2200, fold), /const foldKeyRef = useRef<string>\(''\)/, 'the content key lives beside it')
+  assert.doesNotMatch(seg, /\}, \[sessionSnapshot\]\)/, 'NO object-reference dep — the host mutates the snapshot in place')
+  assert.match(seg, /folded row from the session object layer/, 'F7 witness: the hydrating channel names itself')
 })
 
 test('#649 rider: the state readout names the offer binding and the session goal as two facts', () => {

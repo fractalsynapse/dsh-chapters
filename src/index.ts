@@ -203,7 +203,6 @@ export interface Config {
    * durable command pair per tick (measured: exact 60.0s gaps on the maintainer's live log). Default
    * ZERO: no ambient clock exists; sanctioned moments (mount discovery, turn-end pulse, visibility)
    * remain. A nonzero value re-arms the heartbeat for hosts that want freshness over silence. */
-  promptQuietHeartbeatSec: number
   /** #113: how many turns an armed autorun may start before it stops and says so. Re-arming does NOT
    * refresh it, so arming cannot become an infinite loop; the budget is per process, like the flag. */
   promptMaxRounds: number
@@ -335,7 +334,6 @@ export const Config = Schema.object({
   promptContextRatio: Schema.number().default(0.5),
   // #229: the ambient heartbeat is OFF by default — "never repeated chapters-prompt executions" is
   // the user's absolute rule, and every pull is two visible history nodes on every host so far.
-  promptQuietHeartbeatSec: Schema.number().default(0),
   // #505: the cap is UNLIMITED by default (0) — the maintainer's rule: no round wall nobody can
   // raise at runtime. /chapters-prompt rounds <n|unlimited> overrides live; a positive config
   // value still means an operator asked for one.
@@ -821,13 +819,7 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
       pushChains.set(sessionId, next.then(() => undefined, () => undefined))
     }
     const promptBar: PromptBarAccess = {
-      // #229: the ambient heartbeat is config-gated and defaults to ZERO — the maintainer's rule is
-      // absolute ("never want to see repeated chapters-prompt executions in a session again"), and
-      // the measurement that proved it: exact 60.0s pull gaps on their live log even with 0.2.11
-      // installed correctly. The value rides EVERY state reply (quietHeartbeatSec) so the client's
-      // schedule is the server's setting, not a compile-time guess; the same number lands in the
-      // /chapters-prompt state text for humans.
-      quietHeartbeatSec: config.promptQuietHeartbeatSec,
+      // #658: the quietHeartbeatSec knob is DELETED with the pull floor it once paced.
       read: async (sessionId: string) => {
         const status = (await promptRow.get(sessionId)).promptSuggestion ?? noSuggestion
         const live = promptLoop.statusOf(sessionId)
