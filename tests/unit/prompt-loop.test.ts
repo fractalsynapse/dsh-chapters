@@ -95,13 +95,16 @@ test('an ACTIVE goal suspends the round budget: the pursuit is bounded by the go
   })
   loop.setArmed('s1', true)
   const offer = (n: number): PromptSuggestionState => ({ status: 'ready', text: `step ${n}`, turnSeq: n, error: '', at: '', intent: 'worker-step', goalRevision: 1 })
-  const activeGoal = { phase: 'active' as const, activation: 'disarmed' as const, revision: 1 }
+  // #691: this test's subject is BUDGET suspension, not the actor; the signal is the
+  // ordinary service shape (armed). The disarmed variant that stood here is now refused
+  // by design unless the loop displaced it — a different test, in prompt-goal-interplay.
+  const activeGoal = { phase: 'active' as const, activation: 'armed' as const, revision: 1 }
   assert.equal(loop.maybeFire('s1', offer(1), activeGoal), true)
   assert.equal(loop.maybeFire('s1', offer(2), activeGoal), true)
   // budget spent (2 of 2) — but the goal is still being pursued, so round 3 FIRES:
   assert.equal(loop.maybeFire('s1', offer(3), activeGoal), true, 'the budget must never cut off the pursuit of an active goal')
   // a paused goal may resume: still goal-bounded
-  assert.equal(loop.maybeFire('s1', offer(4), { phase: 'paused', activation: 'disarmed', revision: 1 }), true)
+  assert.equal(loop.maybeFire('s1', offer(4), { phase: 'paused', activation: 'armed', revision: 1 }), true)
   // terminal phases hand control back to the budget — it was spent, so the loop stops now
   assert.equal(loop.maybeFire('s1', offer(5), { phase: 'complete', activation: 'disarmed', revision: 1 }), false, 'a completed goal restores the budget, which is already spent')
   assert.equal(fired.length, 4)
