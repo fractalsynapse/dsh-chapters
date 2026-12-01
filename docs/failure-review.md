@@ -319,6 +319,40 @@ prompt — the arrival leg's prunes=0 was a stale marker in its OWN verdict sibl
 (chip-witness still grepped 'square of 7' after #670 changed the objective) one cheap write
 away from being called a product failure.
 
+### F15 — the gate that consulted the right object but the wrong dimension: phase said 'active', the human said 'stop' (#691, 2026-12-01)
+
+Three days after #684 closed the blocked-goal hole, the maintainer came back to a session that had
+been advancing for half an hour while the GoalBar read **'inactive'** — and the fix they had
+ordered for exactly this class (#684: *autorun serves the goal, not the clock*) was in the shipped
+bytes. The mechanism looked like F12's recurrence — a gate consulting a partial truth — but it was
+one layer subtler: the host encodes a goal's life in TWO fields, and `GoalService.disarm` — the
+switch the GoalBar's stop button throws — changes *neither durable phase nor revision*. #684's
+gate asked the only question the durable log answers (`phase === 'active'`), and the field that
+held the human's intent (`activation`, process-local, WeakMap-held, invisible to the journal) sat
+unread — although the module ALREADY contained the two-field rule (`goalDriverOwnsTheTurn`, used
+to YIELD to the driver) and the GoalSignal ALREADY carried the field. One boolean, two actors: the
+same disarmed state also means *the loop's own takeover displaced the driver* — the #620 ruling —
+so a naive `phase && armed` gate would halt the flow it exists to serve.
+
+What this adds to the ledger:
+
+1. **Writers/readers rule, third dimension.** Enumerating writers of a mutable fact is not enough;
+   a field written by more than one ACTOR must be read with the actor tracked. The shipped fix is
+   an actor model per slot (the loop owns a disarm it caused; an armed sighting stales the claim;
+   the next disarmed is a human stop → refuse, name it, self-disarm).
+2. **Tests that pin the bug pass green.** Two rows asserted fire-on-disarmed as SPEC ('the driver
+   not armed is the same ordinary fire') — a green suite that ENCODED the defect. Flipping them
+   was part of the fix; the flipped rows carry the live timestamps that forced them. When a
+   maintainer symptom contradicts a green assertion, audit what the assertion was written to
+   defend, not just what the source does.
+3. **The first cut of the fix was wrong and a test caught it before it shipped.** The
+   armed→disarmed transition row (human re-plays, then stops) failed against my own initial gate —
+   the stale-claim clearing was missing. Test-first paid for itself inside one sitting.
+
+Durable evidence of the incident: session 30472e9d, last `<goal_round>` 18:32:55Z, turn/end
+18:57:02Z, `[auto]` 18:57:08Z on the disarmed goal, manual `autorun off` 19:26:51Z. Release:
+0.2.75, no model-facing bytes moved (the corpus replayed the same tapes green).
+
 ## 2. Cross-cutting root causes
 
 1. **RC1 — Split fact ownership.** Every defect here is two components holding one truth:
