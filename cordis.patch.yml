@@ -406,6 +406,15 @@
               searchTimeoutMs: 60000
           - id: present
             name: '@deepseek-ai/dsh-tool-present'
+          # #661 re-anchor (rc.5): the host standard list grew tool-office (ENABLED there) and
+          # tool-plugin-market (DISABLED there). Mirrored as the host ships them — a chapters
+          # session loses nothing relative to a standard session, and the preset-declaration
+          # diff row stays an exact-deltas guard instead of a silent omission.
+          - id: tool-office
+            name: '@deepseek-ai/dsh-tool-office'
+          - id: tool-plugin-market
+            name: '@deepseek-ai/dsh-plugin-market/tools'
+            disabled: true
           - id: tool-plugin-manager
             name: '@deepseek-ai/dsh-plugin-manager/tools'
             disabled: true

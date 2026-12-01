@@ -97,12 +97,14 @@ test('the review takeover still renders the plan as first-line + first-paragraph
   skip: process.env.DSH_MATRIX_VERSION !== undefined ? `matrix cell for ${process.env.DSH_MATRIX_VERSION}: this file reads the PINNED host tree's plan-card types — a CI matrix cell has no host-lock install` : false,
 }, () => {
   const s = read('dsh-client-ui-user-questions')
+  // #661 re-anchor (rc.5): the shipped literals are BACKTICKED now (`first-line`, `View full
+  // plan`) in the minified bundle — the ["'`] classes carry that; the shapes are unchanged.
   // the bundle form is `(0, pkg.extractMarkdownPlainText)(review.plan, { mode: "…" })` — the
   // call is separated from the name by `)(`, so a `\([^)]*` pattern matches nothing and the
   // row would "fail" against a host that is behaving exactly as pinned. Match the shipped text.
-  assert.match(s, /extractMarkdownPlainText\)\([^,]+,\s*\{\s*mode:\s*["']first-line["']/,
+  assert.match(s, /extractMarkdownPlainText\)\([^,]+,\s*\{\s*mode:\s*["'`]first-line["'`]/,
     'the card title is the plan’s first line')
-  assert.match(s, /extractMarkdownPlainText\)\([^,]+,\s*\{\s*mode:\s*["']first-paragraph["']/,
+  assert.match(s, /extractMarkdownPlainText\)\([^,]+,\s*\{\s*mode:\s*["'`]first-paragraph["'`]/,
     'and its description is the FIRST PARAGRAPH — which is why asserting the last body line here was wrong')
 })
 
@@ -111,7 +113,7 @@ test('the whole document is reachable through a named preview affordance', {
 }, () => {
   const s = read('dsh-client-ui-plan')
   assert.match(s, /preview\.full/, 'the host exposes a full-plan preview entry')
-  assert.match(s, /["']View full plan["']/, 'with the label the browser test clicks — if this string moves, the journey must move in the same change')
+  assert.match(s, /["'`]View full plan["'`]/, 'with the label the browser test clicks — if this string moves, the journey must move in the same change')
 })
 
 test('the browser journey asserts the card AND the full document, never one for the other', {
