@@ -96,8 +96,10 @@ const main = async () => {
     // (5) RELOAD: the bar must re-hydrate from the durable record with still-zero pulls
     await page.reload({ waitUntil: 'domcontentloaded' })
     await sleep(12000)
-    const txt2 = (await page.locator('[data-prompt-bar]').first().innerText().catch(() => '')).replace(/\s+/g, ' ')
-    if (!/No suggestion yet|Recommended|next step|prime|idle|ready/i.test(txt2)) fail('bar blank after reload', { txt2: txt2.slice(0, 80) })
+    const bar2 = page.locator('[data-prompt-bar]').first()
+    const txt2 = (await bar2.innerText().catch(() => '')).replace(/\s+/g, ' ')
+    if (await bar2.getAttribute('data-prompt-degraded') !== null) fail('degraded face after reload — channels did not hydrate', {})
+    if (!/No suggestion yet|Recommended|next step|prime|idle|ready|▶|⟲|advancing|Goal edit/i.test(txt2)) fail('bar blank after reload', { txt2: txt2.slice(0, 80) })
 
     // (1)(2) the durable verdict
     const log = sessionLog(sid!)
