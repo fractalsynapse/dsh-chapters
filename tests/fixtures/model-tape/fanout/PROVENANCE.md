@@ -1,7 +1,7 @@
 # Tape provenance — `fanout` project
 
 **Distilled 2026-12-01** against host `0.2.2-rc.5` (`dev/dsh-host-lock`).
-Last recorded verdict: exit 1, 14 tape entries.
+Last recorded verdict: see `var/distill/` logs.
 
 - **Regime as recorded (from `tests/e2e/rig-pins.ts`, the single authority):** port 41736, threshold 0.45, arrival floor (realm default).
   The boot and every worker read those pins; replay boots the SAME regime, or the tape means

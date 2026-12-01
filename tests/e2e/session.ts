@@ -201,11 +201,19 @@ export async function focusComposer(page: Page, waitMs = 15_000): Promise<void> 
   // task…' in a live conversation, 'Describe what you want to build…' in a
   // pristine-home draft — both measured); the '/ commands, @ files or
   // sessions' tail is the stable join.
-  const composer = page.locator('div[aria-label*="/ commands, @ files or sessions"]')
+  const composer = page.locator('div[aria-label*="/ commands, @ files or sessions"]').locator('visible=true').first()
   await composer.waitFor({ state: 'attached', timeout: waitMs })
+  // #661 (replay evidence, plans): a coordinate click on boundingBox() silently hit a
+  // `.hHd-Xa_scrollArea` — the transcript container overlapped the composer region, and the
+  // box of the FIRST locator match (possibly a hidden duplicate of the label) was not the
+  // visible input. Scroll the real composer into view and click it as an ELEMENT: Playwright's
+  // actionability check makes "the thing at the click point IS this element" a precondition,
+  // so the click can no longer land on an overlay without failing LOUDLY at the click, not
+  // three lines later as a mystery 'active: BODY'.
+  await composer.scrollIntoViewIfNeeded().catch(() => undefined)
   const box = await composer.boundingBox()
   if (box === null) throw new Error('composer has no box')
-  await page.mouse.click(box.x + Math.min(60, box.width / 2), box.y + box.height / 2)
+  await composer.click({ position: { x: Math.min(60, box.width / 2), y: box.height / 2 }, timeout: 15_000 })
   await page.waitForTimeout(400)
   const focused = await page.evaluate(() => {
     const ae = document.activeElement
@@ -229,15 +237,29 @@ export async function focusComposer(page: Page, waitMs = 15_000): Promise<void> 
     await page.waitForTimeout(dismissed ? 600 : 0)
     if (!dismissed) await page.keyboard.press('Escape')
     await page.waitForTimeout(300)
-    await page.mouse.click(box.x + Math.min(60, box.width / 2), box.y + box.height / 2)
+    await composer.click({ position: { x: Math.min(60, box.width / 2), y: box.height / 2 }, timeout: 15_000 })
     await page.waitForTimeout(400)
     const refocused = await page.evaluate(() => {
       const ae = document.activeElement
       return ae !== null && (ae.matches('div[aria-label*="/ commands, @ files or sessions"]') || ae.closest('div[aria-label*="/ commands, @ files or sessions"]') !== null)
     })
     if (!refocused) {
+      // A refusal names what it saw. Three separate causes were once distinguished only by
+      // re-running with a head — a plugin bar painted OVER the composer, a host overlay that
+      // ate the click, and a page that was never this session at all. The silent one is a
+      // focus failure that hides WHICH, so the element UNDER the click point joins the message.
       const ae = await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName ?? 'none')
-      throw new Error(`composer did not take focus (active: ${ae})`)
+      const geom = await page.evaluate(([bx, by, bh, vw, vh]) => {
+        const els = document.querySelectorAll('div[aria-label*="/ commands, @ files or sessions"]')
+        const desc = Array.from(els).map((el) => {
+          const r = el.getBoundingClientRect()
+          return `${el.tagName}${el.getAttribute('aria-hidden') ? '(hidden)' : ''}@${String(Math.round(r.x))},${String(Math.round(r.y))} ${String(Math.round(r.width))}x${String(Math.round(r.height))}`
+        }).join(' | ')
+        const el2 = document.elementFromPoint(Number(bx), Number(by) + Number(bh) / 2)
+        const under = el2 === null ? 'nothing' : `${el2.tagName}.${String(el2.className).slice(0, 30)}${el2.closest('[role="dialog"],[aria-modal]') ? ' IN-DIALOG' : ''}`
+        return `matches=[${desc}] viewport=${String(vw)}x${String(vh)} boxY=${String(Math.round(Number(by)))} clicked=${under}`
+      }, [String(box.x + Math.min(60, box.width / 2)), String(box.y), String(box.height), String(page.viewportSize()?.width ?? 0), String(page.viewportSize()?.height ?? 0)]).catch((e2: unknown) => `probe failed: ${String(e2)}`)
+      throw new Error(`composer did not take focus (active: ${ae}; ${geom})`)
     }
   }
 }

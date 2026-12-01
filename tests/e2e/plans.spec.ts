@@ -288,13 +288,21 @@ test('an approved plan is archived whole, a continuation carries it as a directi
   // turn-event idleness, #617's durable-receipt rule, no clock involved.
   await expect.poll(() => {
     const raw = sessionLogTextById(sid)
-    let openTurn = -1; let ended = -1
+    // TWO durable facts, not the composer's mood: the LAST plan/mode event must read
+    // {active:false} (the mode actually left — this leg itself asserts that event downstream,
+    // measured shape {"type":"plan/mode","data":{"active":false}}), and the parent must be
+    // IDLE (last turn event an end, none open). The idle-poll alone raced: approval's execution
+    // turn can START after a passing idleness read, and typing into that busy composer throws
+    // 'composer did not take focus (active: BODY)' — measured in fresh RECORD too, so this is
+    // the leg's timing, not the tape's era.
+    let openTurn = -1; let ended = -1; let mode = ''
     for (const l of raw.split('\n')) {
       let e; try { e = JSON.parse(l) } catch { continue }
       if (e.type === 'turn/start') openTurn = e.seq ?? -1
       else if (e.type === 'turn/end') ended = e.seq ?? -1
+      else if (e.type === 'plan/mode') mode = JSON.stringify((e.data as Record<string, unknown> | undefined)?.active ?? '')
     }
-    return ended >= 0 && ended >= openTurn
+    return mode === 'false' && ended >= 0 && ended >= openTurn
   }, { timeout: 240_000, intervals: [4000] }).toBe(true)
   await typeComposer(page, `/chapters-continue ${contTitle}`, deliveredFor(sid, `/chapters-continue ${contTitle}`))
   // The child appears in the store; the UI does not switch, so this waits on the durable
