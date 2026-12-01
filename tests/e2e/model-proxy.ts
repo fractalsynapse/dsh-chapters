@@ -107,7 +107,15 @@ const VOLATILE: Array<[RegExp, string]> = [
   // size — which shifts with any workspace-doc edit (and real target projects
   // edit their docs constantly). The marker's presence + label are the fact;
   // the byte count is volatile.
-  [/⟦omitted:host-injected [^,]+, \d+ chars/g, '⟦omitted:host-injected <label>, <N> chars'],
+  [/⟦omitted:host-injected [^,]+, \d+ chars/g, '⟦omitted:host-injected <label>, <N> chars⟧'],
+  // PLOT-EXCERPT fold (#661, measured on the CI compose miss): the plugin's plot-note helper is a
+  // ONE-message request whose content embeds `EXCERPT: <the conversation so far>` — conversation
+  // LENGTH at elicitation time is pure relief-timing race (#462: 'the replayed call-SET can differ
+  // across machine timing'), and prose cannot be folded per-word. The instruction above the marker
+  // is byte-stable product text; everything after `EXCERPT: ` is run state. Both sides, at load:
+  // a plot helper keys to its contract, never to the moment it fired. Its ANSWERS are sidecar
+  // bytes (no compose assertion gates on plot prose — the checkpoint-count note says so outright).
+  [/(You maintain a plot note[\s\S]*? EXCERPT: )[\s\S]*?(?="})/g, '$1<PLOT-EXCERPT>'],
   // MARKER-RUN collapse (2026-09-25, hosted enrich): the enrich ladder's
   // annotation request carries the RENDERED chapter, whose injected spans
   // became N adjacent ⟦omitted⟧ markers — N depends on how many injections

@@ -97,6 +97,22 @@ test('WORKSPACE-BLIND (rc.5 campaign): /tmp roots fold like runner paths (#661)'
   assert.ok(!d.includes('reanchor'), 'the e2e-home family keeps its own handling')
 })
 
+test('PLOT-EXCERPT fold: the plot helper keys on its contract, not its timing race (#661)', async () => {
+  // Measured CI compose miss: the first unmatched request was the plot-note helper — a ONE-message
+  // call whose content carries `EXCERPT: <conversation so far>`. When relief fires one step apart
+  // across machines (#462 race), the excerpts differ and the key diverges with them. The helper
+  // must key on the instruction alone; whatever was compacted is run state.
+  const { substituteAll } = await import('./model-proxy.ts')
+  const head = 'You maintain a plot note for a conversation about to be compacted. State on one line beginning exactly with PLOT: what the agent is mid-way through. No tools, no prose around the line. EXCERPT: '
+  const short = JSON.stringify({ role: 'user', content: head + 'system: intro\nuser: first turn' })
+  const long = JSON.stringify({ role: 'user', content: head + 'system: intro\nuser: first turn\nassistant: did work\n"quoted prose"\ntool: results galore' })
+  assert.equal(substituteAll(short), substituteAll(long), 'two elicitation moments must key identically')
+  assert.ok(substituteAll(short).includes('<PLOT-EXCERPT>'), 'the fold is named in the key')
+  assert.ok(!substituteAll(short).includes('results galore'), 'no excerpt content survives')
+  const other = JSON.stringify({ role: 'user', content: 'EXCERPT: unrelated prose stays put' })
+  assert.ok(substituteAll(other).includes('unrelated prose'), 'the fold is plot-helper-scoped, not a global EXCERPT scrub')
+})
+
 test('presence-volatile: pure-injection messages drop from matching; real text never drops', async () => {
   const { normalizeSingle } = await import('./model-proxy.ts')
   const catalogMsg = { role: 'user', content: '<system-reminder>\nThe available skill catalog changed. This complete catalog replaces every earlier available-skills list in this session:\n\n<available_skills>\n- `hf-cli`: whatever\n</available_skills>\nUse only names in this replacement catalog.\n</system-reminder>' }
