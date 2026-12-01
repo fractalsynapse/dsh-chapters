@@ -50,12 +50,17 @@ test('an archived chapter enriches through the ladder with the body provably unt
   const bodyBefore = before.slice(before.indexOf('\n---\n') + 5)
 
   await typeComposer(page, '/chapters-enrich run ', deliveredFor(sid, '/chapters-enrich run '), 120_000) // #319: the child may be mid birth-ack — the composer returns when it is idle
+  // #661 re-anchor (rc.5 campaign): the ladder now enriches EVERY un-enriched chapter, and the
+  // rc.5 session grows a second chapter mid-leg (the continuation archive — the after-read saw
+  // "# Continuation: Explanation of the Read Tool — branch (1)" while bodyBefore came from the
+  // fork chapter). Re-resolving chapterFile per tick made the leg compare two DIFFERENT files:
+  // the claim "the enriched chapter's body is byte-identical" requires PINNING one file identity
+  // for before/poll/after. f is that chapter from here on, nowhere else.
   await expect.poll(() => {
-    const now = chapterFile(sid)
-    const text = now === '' ? '' : fs.readFileSync(now, 'utf8')
+    const text = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : ''
     return text.includes('generated:') ? 'yes' : ''
   }, { timeout: 420_000, intervals: [3000] }).toBe('yes')
-  const after = fs.readFileSync(chapterFile(sid), 'utf8')
+  const after = fs.readFileSync(f, 'utf8')
   expect(after).toContain('generated:')
   const bodyAfter = after.slice(after.indexOf('\n---\n') + 5)
   if (bodyAfter !== bodyBefore) {

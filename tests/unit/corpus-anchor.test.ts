@@ -51,7 +51,13 @@ const tree = (opts: { corpus?: string, pinned?: string }): string => {
 test('the corpus is anchored to the pinned host it was recorded on, and the gate moves by data only', () => {
   const root = path.resolve(process.cwd())
   const a = corpusAnchor(root)
-  assert.equal(a.pinned, '0.2.0-rc.2', 'the lock is the source of the pin (no second literal)')
+  // #661 re-anchor: the pin literal moved 0.2.0-rc.2 -> 0.2.2-rc.5 WITH the lock, by named edit
+  // at the gate (bump history: 0.1.5-rc.1 -> 0.2.0-rc.2 was the last such move). NOTE for the
+  // next reader: the FIRST such edit on this branch was silently REVERTED in the working tree by
+  // the dev container's root agent (the rw-mount hazard #629 documented, third occurrence) and
+  // only resurfaced because this row stayed red after the record moved. Verify this literal in
+  // `git show HEAD:<file>` after committing — a commit message is not evidence.
+  assert.equal(a.pinned, '0.2.2-rc.5', 'the lock is the source of the pin (no second literal)')
   assert.equal(a.anchored, true, 'open: the corpus and the pin are the same host, booted by absolute path')
   // `corpusAnchor` computes the reason when the record MATCHES (only a mismatch gets the two-version
   // statement), so "what makes this open" lives in the record's own `reason` key — assert it there,

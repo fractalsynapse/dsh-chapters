@@ -10,12 +10,15 @@
 # self-lifting instead of a red job on every future PR (the same pattern `hostSupportsPresetRows`
 # uses for a host that cannot register preset rows). A re-distill updates `host`, and the
 # acceptance chain starts running again with no code edit.
-host = 0.2.0-rc.2
+host = 0.2.2-rc.5
 # host this branch pins (dev/dsh-host-lock) — mismatch above is tracked by:
-pinned = 0.2.0-rc.2
-tracking = https://github.com/fractalsynapse/dsh-chapters/issues/56
-distilledAt = 2026-11-14
-reason = re-anchored 2026-11-14 for #330 under the PINNED hermetic host: tools mounted in-realm (chapters-tools row),
-model-visible prose purged of context gauges, the arrival/admission/stub byte families changed, and the annotate-prompt
-title line masked (#331 — a run-scheduling fact, HOSTPORT family). All eleven replay legs green on the final build,
-each under its own boot; BUILD_STAMP written on that point.
+pinned = 0.2.2-rc.5
+tracking = https://github.com/fractalsynapse/dsh-chapters/issues/661
+distilledAt = 2026-12-01
+reason = re-anchored 2026-12-01 for #661/#658 under the PINNED hermetic host (0.2.2-rc.5): the rig re-seeds the
+workspace registry (rc.5 re-resolves the default workspace, moving sessions and every relative journey byte),
+session dirs are located by id across the boot home (bare-uuid child dirs included), subagent delivery reads the
+inbox-splice shape, and the client ships PUSH-ONLY — the pull floor, its schedules and its parser are deleted, so
+the tape channel no longer hides a fallback (#658). All thirteen replay legs distilled green on the final build,
+each under its own PINNED hermetic host boot (hostPinned recorded per boot); BUILD_STAMP written on that point.
+Previous record: 0.2.0-rc.2 (2026-11-14, #330 re-anchor, tracked by #56).
