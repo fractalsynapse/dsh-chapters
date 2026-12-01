@@ -252,7 +252,13 @@ const VOLATILE: Array<[RegExp, string]> = [
   // and the same for the defused product token (enricher inputs): runs across
   // NEWLINES too — the dump shows spaces only because normalization ate them
   [/(?:⟦injected-context⟧[ \t\n]*){2,}/g, '⟦injected-context⟧ '],
-  [/(?:\/home\/runner\/work\/[\w.-]+\/[\w.-]+|\/(?:home|Users)\/[\w.-]+\/(?:Projects\/)?[\w.-]+)/g, '<WORKSPACE>'],
+  // WORKSPACE-BLIND (#89, measured on hosted CI 2026-10-23): the recorded prefixes carry the
+  // runner's checkout path; a local re-record carries the developer's. #661 extends the family:
+  // a checkout may live ANYWHERE three shapes cover — including /tmp/<name> (measured 2026-12-01
+  // CI: got=<WORKSPACE>/var/e2e-book.md vs the stored /tmp/reanchor/… — the fold rewrote the
+  // runner path but not the recording machine's /tmp root, so the same journey keyed apart).
+  // /tmp/dsh-e2e (the homes' ancestor, E2E_HOME_ROOT) keeps its own family — exclude it here.
+  [/(?:\/home\/runner\/work\/[\w.-]+\/[\w.-]+|\/(?:home|Users)\/[\w.-]+\/(?:Projects\/)?[\w.-]+|\/tmp(?!\/dsh-e2e)\/[\w.-]+)/g, '<WORKSPACE>'],
 ]
 /** substitution pass over ALREADY-textual content.
  *

@@ -82,6 +82,20 @@ test('RUNTIME-BLIND (rc.5 wording): the re-skinned session snapshot folds too (#
   assert.ok(!a.includes('reanchor') && !a.includes('runner'), 'no absolute path may remain in the key')
 })
 
+test('WORKSPACE-BLIND (rc.5 campaign): /tmp roots fold like runner paths (#661)', async () => {
+  // The measured CI miss: the runner path folded to <WORKSPACE> while the recording machine's
+  // /tmp/reanchor stayed raw — one journey, two keys. All three checkout shapes must converge.
+  const { normalize } = await import('./model-proxy.ts')
+  const a = normalize({ role: 'user', content: 'read /tmp/reanchor/var/e2e-book.md once' })
+  const b = normalize({ role: 'user', content: 'read /home/runner/work/dsh-chapters/dsh-chapters/var/e2e-book.md once' })
+  const c = normalize({ role: 'user', content: 'read /home/adrian/Projects/dsh-chapters/var/e2e-book.md once' })
+  assert.equal(a, b, 'the /tmp checkout and the runner checkout must key identically')
+  assert.equal(b, c, 'and both with the developer-home shape')
+  assert.ok(!a.includes('reanchor') && !a.includes('runner') && !a.includes('adrian'), 'no machine path survives')
+  const d = normalize({ role: 'user', content: 'store under /tmp/dsh-e2e/e2e-home-41731/chapters' })
+  assert.ok(!d.includes('reanchor'), 'the e2e-home family keeps its own handling')
+})
+
 test('presence-volatile: pure-injection messages drop from matching; real text never drops', async () => {
   const { normalizeSingle } = await import('./model-proxy.ts')
   const catalogMsg = { role: 'user', content: '<system-reminder>\nThe available skill catalog changed. This complete catalog replaces every earlier available-skills list in this session:\n\n<available_skills>\n- `hf-cli`: whatever\n</available_skills>\nUse only names in this replacement catalog.\n</system-reminder>' }
