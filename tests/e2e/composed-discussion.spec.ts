@@ -59,9 +59,14 @@ function pageMarkerSubstrings(): string[] {
   const out: string[] = []
   try {
     const lines = fs.readFileSync(CHANGELOG, 'utf8').split('\n')
-    for (const idx of [299, 899, Math.max(1200, lines.length - 12)]) {
-      const raw = (lines[idx] ?? '').trim()
-      if (raw.length >= 40) out.push(raw.slice(0, 60))
+    // #661: the frozen indices can land on blank lines when the changelog grows (measured: two of
+    // three came up empty on the 0.2.73-era file). Walk FORWARD to the nearest substantial line —
+    // the probe stays a slice of real prose, it just stops assuming byte offsets.
+    for (const start of [299, 899, Math.max(1200, lines.length - 12)]) {
+      for (let k = start; k < Math.min(start + 40, lines.length); k++) {
+        const raw = (lines[k] ?? '').trim()
+        if (raw.length >= 40) { out.push(raw.slice(0, 60)); break }
+      }
     }
   } catch { /* the probe degrades: the compaction poll remains the real gate */ }
   return out
@@ -143,9 +148,14 @@ test.describe('composed checkpoints from live discussion (#420/C3)', () => {
     // proving the file actually landed on the surface before we wait for relief.
     if ((process.env.E2E_MODEL ?? 'live') !== 'replay') {
       const probes = pageMarkerSubstrings()
+      // #661 re-anchor (rc.5 campaign): the changelog grew (0.2.72/73 entries) and the frozen
+      // line indices now land on lines containing DOUBLE QUOTES — which the durable JSONL stores
+      // escaped (\"). A raw includes() can never hit those bytes. Match in BOTH the plain and the
+      // JSON-serialized form; the claim (the read content is in the durable log) is unchanged,
+      // only its encoding.
       await expect.poll(() => {
         const raw = sessionLogTextById(sid)
-        return probes.length === 0 || probes.some((m) => raw.includes(m))
+        return probes.length === 0 || probes.some((m) => raw.includes(m) || raw.includes(JSON.stringify(m).slice(1, -1)))
       }, { timeout: 1_200_000, intervals: [10_000] }).toBe(true)
     }
 

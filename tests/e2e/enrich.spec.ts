@@ -57,7 +57,19 @@ test('an archived chapter enriches through the ladder with the body provably unt
   }, { timeout: 420_000, intervals: [3000] }).toBe('yes')
   const after = fs.readFileSync(chapterFile(sid), 'utf8')
   expect(after).toContain('generated:')
-  expect(after.slice(after.indexOf('\n---\n') + 5)).toBe(bodyBefore, 'the verbatim body must survive the sanctioned write')
+  const bodyAfter = after.slice(after.indexOf('\n---\n') + 5)
+  if (bodyAfter !== bodyBefore) {
+    // #661 diagnostic: the exact difference, not the wall of two blobs. Length delta, first
+    // divergence index, and the bytes around it — a trailing newline, a re-rendered stub, or a
+    // real body mutation are three different findings and the raw toBe diff cannot tell them.
+    let d = 0
+    while (d < bodyBefore.length && d < bodyAfter.length && bodyBefore[d] === bodyAfter[d]) d++
+    fs.writeFileSync(path.join(ROOT, 'var', 'e2e-enrich-body-diff.json'), JSON.stringify({
+      lenBefore: bodyBefore.length, lenAfter: bodyAfter.length, firstDiff: d,
+      beforeCtx: bodyBefore.slice(Math.max(0, d - 60), d + 60), afterCtx: bodyAfter.slice(Math.max(0, d - 60), d + 60),
+    }))
+  }
+  expect(bodyAfter).toBe(bodyBefore, 'the verbatim body must stay byte-identical (var/e2e-enrich-body-diff.json names the divergence)')
   // exact provenance-chain shape (model name, newest-first) is proven at the
   // integration layer (enrich-wire.test.ts); the browser scenario proves the
   // ladder reached the durable plane through the real command + proxy path.
