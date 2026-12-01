@@ -146,17 +146,33 @@ test.describe('a continued child survives a host restart (#319)', () => {
         return roots.slice(0, 4).map((d) => ({ cls: String(d.className).slice(0, 24), text: (d.textContent ?? '').slice(0, 90), btns: Array.from(d.querySelectorAll('button')).map((b) => JSON.stringify((b.textContent ?? '').trim().slice(0, 30)) + (b.disabled ? '(disabled)' : '')).join(', ') }))
       })
       console.log(`[reload-leg] ${new Date().toISOString().slice(11, 19)}Z stage: boot-B modal dump ${JSON.stringify(modalDump)}`)
-      // boot B inherits no ambient API key, so the first-run onboarding modal ('Add an API
-      // key', buttons Configure-later / Save-and-continue[disabled]) masks the sidebar. The
-      // human path IS the dismissal: click 'Configure later' and prove the mask is gone.
+      // boot B inherits no ambient API key, so the first-run onboarding dialog masks the sidebar.
+      // #661 re-anchor (rc.5): the dialog was RESKINned — the old 'Configure later' button is gone;
+      // the shipped affordances are (icon-close, 'Add API Key', 'Sign in'), and the class hashes
+      // (_root_1ytzq_6, _dialog_1ytzq_33) move per build, so BOTH the dismissal and the gone-check
+      // go role/label-based. The human path: the dialog's own close control, else Escape (the same
+      // sanctioned route openApp uses when focus is stolen) — then prove no modal remains.
       await pageB.evaluate(() => {
-        const b = Array.from(document.querySelectorAll('button')).find((x) => /^configure later$/i.test((x.textContent ?? '').trim()))
-        if (b !== undefined) b.click()
+        const dialog = document.querySelector('[role="dialog"], [aria-modal="true"]')
+        if (dialog === null) return
+        const close = Array.from(dialog.querySelectorAll('button'))
+          .find((b) => /^(configure later|close|cancel|skip|dismiss|not now|[✕✖×])$/i.test((b.textContent ?? '').trim())
+            || /^(close|dismiss)/i.test(b.getAttribute('aria-label') ?? ''))
+        if (close !== undefined) (close as HTMLButtonElement).click()
       })
-      await pageB.waitForTimeout(2_500)
-      const maskGone = await pageB.evaluate(() => document.querySelectorAll('[class*="_mask_"]').length === 0)
-      expect(maskGone, 'boot B onboarding mask survived Configure-later').toBe(true)
-      const opened = await openSessionByRow(pageB, [childNeedle, childId])
+      await pageB.waitForTimeout(1_200)
+      await pageB.keyboard.press('Escape')
+      await pageB.waitForTimeout(1_300)
+      const maskGone = await pageB.evaluate(() => document.querySelectorAll('[role="dialog"], [aria-modal="true"]').length === 0)
+      expect(maskGone, 'boot B onboarding dialog survived the dismissal (rc.5 reskin: close affordance changed?)').toBe(true)
+      // #661 re-anchor (rc.5): the sidebar labels rows with the host's LLM-REPHRASED title
+      // (measured cold rows: 'HTTP Redirect Status Code Request — bran…') — the rc.2 door-set
+      // needle 'name one http redirect status — branch' can never match a re-worded stem. The
+      // durable child log carries the truth: the LAST `session/title` event is what the sidebar
+      // renders (measured shape: {title, messageSeqs, source:{kind:'provider'|'fallback'}}).
+      const coldLog = sessionLogTextById(childId)
+      const coldTitle = [...coldLog.matchAll(/"type":"session\/title".{0,80}?"title":"((?:[^"\\]|\\.)*)"/g)].pop()?.[1] ?? ''
+      const opened = await openSessionByRow(pageB, [coldTitle.replace(/\\(.)/g, '$1'), '— branch', childNeedle, childId])
       expect(opened, `the restarted host lists the child row for needle ${childNeedle}`).toBe(true)
       const coldId = await currentSessionId(pageB)
       expect(coldId, `the cold open must land on the CHILD session, got ${String(coldId) ?? 'null'}`).toBe(childId)

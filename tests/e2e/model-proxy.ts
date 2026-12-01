@@ -107,7 +107,15 @@ const VOLATILE: Array<[RegExp, string]> = [
   // size — which shifts with any workspace-doc edit (and real target projects
   // edit their docs constantly). The marker's presence + label are the fact;
   // the byte count is volatile.
-  [/⟦omitted:host-injected [^,]+, \d+ chars/g, '⟦omitted:host-injected <label>, <N> chars'],
+  [/⟦omitted:host-injected [^,]+, \d+ chars/g, '⟦omitted:host-injected <label>, <N> chars⟧'],
+  // PLOT-EXCERPT fold (#661, measured on the CI compose miss): the plugin's plot-note helper is a
+  // ONE-message request whose content embeds `EXCERPT: <the conversation so far>` — conversation
+  // LENGTH at elicitation time is pure relief-timing race (#462: 'the replayed call-SET can differ
+  // across machine timing'), and prose cannot be folded per-word. The instruction above the marker
+  // is byte-stable product text; everything after `EXCERPT: ` is run state. Both sides, at load:
+  // a plot helper keys to its contract, never to the moment it fired. Its ANSWERS are sidecar
+  // bytes (no compose assertion gates on plot prose — the checkpoint-count note says so outright).
+  [/(You maintain a plot note[\s\S]*? EXCERPT: )[\s\S]*?(?="})/g, '$1<PLOT-EXCERPT>'],
   // MARKER-RUN collapse (2026-09-25, hosted enrich): the enrich ladder's
   // annotation request carries the RENDERED chapter, whose injected spans
   // became N adjacent ⟦omitted⟧ markers — N depends on how many injections
@@ -158,6 +166,12 @@ const VOLATILE: Array<[RegExp, string]> = [
   // artifact, masked like the AGENTS block; the surrounding product turns
   // still match exactly.
   [/Current runtime context\.[\s\S]*?(?=<\/system-reminder>|$)/gi, '<RUNTIME-BLIND>'],
+  // #661 (rc.5 reminder reskin, measured on the 2026-12-01 CI miss at suite msg2): the host
+  // reworded the environment snapshot — 'The following information describes your current
+  // session: Current working directory: "/tmp/reanchor". Current DSH file policy: …' — and the
+  // machine-bound absolute path now sits behind NEW wording, so the old family left it in the
+  // key. Same class, same fold: the whole snapshot drops.
+  [/The following information describes your current session[\s\S]*?(?=<\/system-reminder>|$)/gi, '<RUNTIME-BLIND>'],
   // EMBEDDED-RUNTIME-BLIND (#178, measured on the 2026-10-30 CI miss): when an injection is serialized
   // INSIDE another message — the plot-note aux call embeds the whole conversation as text — the mask above
   // fires but leaves its residue (`user: <RUNTIME-BLIND>`, optionally with the closing tag) inside the
@@ -246,7 +260,13 @@ const VOLATILE: Array<[RegExp, string]> = [
   // and the same for the defused product token (enricher inputs): runs across
   // NEWLINES too — the dump shows spaces only because normalization ate them
   [/(?:⟦injected-context⟧[ \t\n]*){2,}/g, '⟦injected-context⟧ '],
-  [/(?:\/home\/runner\/work\/[\w.-]+\/[\w.-]+|\/(?:home|Users)\/[\w.-]+\/(?:Projects\/)?[\w.-]+)/g, '<WORKSPACE>'],
+  // WORKSPACE-BLIND (#89, measured on hosted CI 2026-10-23): the recorded prefixes carry the
+  // runner's checkout path; a local re-record carries the developer's. #661 extends the family:
+  // a checkout may live ANYWHERE three shapes cover — including /tmp/<name> (measured 2026-12-01
+  // CI: got=<WORKSPACE>/var/e2e-book.md vs the stored /tmp/reanchor/… — the fold rewrote the
+  // runner path but not the recording machine's /tmp root, so the same journey keyed apart).
+  // /tmp/dsh-e2e (the homes' ancestor, E2E_HOME_ROOT) keeps its own family — exclude it here.
+  [/(?:\/home\/runner\/work\/[\w.-]+\/[\w.-]+|\/(?:home|Users)\/[\w.-]+\/(?:Projects\/)?[\w.-]+|\/tmp(?!\/dsh-e2e)\/[\w-]+(?![\w.-]))/g, '<WORKSPACE>'],
 ]
 /** substitution pass over ALREADY-textual content.
  *

@@ -69,6 +69,50 @@ test('RUNTIME-BLIND: harness environment snapshots mask identically across runs'
   assert.ok(a.includes('Actual user question'), 'the conversation itself survives')
 })
 
+test('RUNTIME-BLIND (rc.5 wording): the re-skinned session snapshot folds too (#661)', async () => {
+  // Measured on the 2026-12-01 CI tape-replay miss at suite msg2: rc.5 replaced 'Current
+  // runtime context.' with 'The following information describes your current session:
+  // Current working directory: "<absolute checkout path>"…' — machine-bound bytes behind
+  // NEW wording, invisible to the old family, so two machines' identical journeys keyed apart.
+  const { normalize } = await import('./model-proxy.ts')
+  const a = normalize({ role: 'user', content: '<system-reminder>The following information describes your current session: Current working directory: "/tmp/reanchor". Current DSH file policy: workspace-write. Anything else is a file.</system-reminder>\nActual user question: which file?' })
+  const b = normalize({ role: 'user', content: '<system-reminder>The following information describes your current session: Current working directory: "/home/runner/work/dsh-chapters/dsh-chapters". Current DSH file policy: workspace-write. Anything else is a file.</system-reminder>\nActual user question: which file?' })
+  assert.equal(a, b, 'the two machines\' re-skinned snapshots must converge')
+  assert.ok(a.includes('Actual user question'), 'and the conversation still survives')
+  assert.ok(!a.includes('reanchor') && !a.includes('runner'), 'no absolute path may remain in the key')
+})
+
+test('WORKSPACE-BLIND (rc.5 campaign): /tmp roots fold like runner paths (#661)', async () => {
+  // The measured CI miss: the runner path folded to <WORKSPACE> while the recording machine's
+  // /tmp/reanchor stayed raw — one journey, two keys. All three checkout shapes must converge.
+  const { normalize } = await import('./model-proxy.ts')
+  const a = normalize({ role: 'user', content: 'read /tmp/reanchor/var/e2e-book.md once' })
+  const b = normalize({ role: 'user', content: 'read /home/runner/work/dsh-chapters/dsh-chapters/var/e2e-book.md once' })
+  const c = normalize({ role: 'user', content: 'read /home/adrian/Projects/dsh-chapters/var/e2e-book.md once' })
+  assert.equal(a, b, 'the /tmp checkout and the runner checkout must key identically')
+  assert.equal(b, c, 'and both with the developer-home shape')
+  assert.ok(!a.includes('reanchor') && !a.includes('runner') && !a.includes('adrian'), 'no machine path survives')
+  assert.ok(normalize({ role: 'user', content: 'open /tmp/other.txt please' }).includes('/tmp/other.txt'), 'a FILE path is not a checkout root — no general scrub (#89 contract)')
+  const d = normalize({ role: 'user', content: 'store under /tmp/dsh-e2e/e2e-home-41731/chapters' })
+  assert.ok(!d.includes('reanchor'), 'the e2e-home family keeps its own handling')
+})
+
+test('PLOT-EXCERPT fold: the plot helper keys on its contract, not its timing race (#661)', async () => {
+  // Measured CI compose miss: the first unmatched request was the plot-note helper — a ONE-message
+  // call whose content carries `EXCERPT: <conversation so far>`. When relief fires one step apart
+  // across machines (#462 race), the excerpts differ and the key diverges with them. The helper
+  // must key on the instruction alone; whatever was compacted is run state.
+  const { substituteAll } = await import('./model-proxy.ts')
+  const head = 'You maintain a plot note for a conversation about to be compacted. State on one line beginning exactly with PLOT: what the agent is mid-way through. No tools, no prose around the line. EXCERPT: '
+  const short = JSON.stringify({ role: 'user', content: head + 'system: intro\nuser: first turn' })
+  const long = JSON.stringify({ role: 'user', content: head + 'system: intro\nuser: first turn\nassistant: did work\n"quoted prose"\ntool: results galore' })
+  assert.equal(substituteAll(short), substituteAll(long), 'two elicitation moments must key identically')
+  assert.ok(substituteAll(short).includes('<PLOT-EXCERPT>'), 'the fold is named in the key')
+  assert.ok(!substituteAll(short).includes('results galore'), 'no excerpt content survives')
+  const other = JSON.stringify({ role: 'user', content: 'EXCERPT: unrelated prose stays put' })
+  assert.ok(substituteAll(other).includes('unrelated prose'), 'the fold is plot-helper-scoped, not a global EXCERPT scrub')
+})
+
 test('presence-volatile: pure-injection messages drop from matching; real text never drops', async () => {
   const { normalizeSingle } = await import('./model-proxy.ts')
   const catalogMsg = { role: 'user', content: '<system-reminder>\nThe available skill catalog changed. This complete catalog replaces every earlier available-skills list in this session:\n\n<available_skills>\n- `hf-cli`: whatever\n</available_skills>\nUse only names in this replacement catalog.\n</system-reminder>' }

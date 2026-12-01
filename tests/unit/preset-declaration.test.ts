@@ -222,11 +222,17 @@ test(`${guard} — our list differs from the host standard list ONLY by the decl
   const CROSS_VERSION = new Set([...KNOWN_OPTIONAL, '@deepseek-ai/dsh-time-context'])
   const added = [...ours].filter((n) => !theirs.has(n) && !CROSS_VERSION.has(n))
   const removed = [...theirs].filter((n) => !ours.has(n) && !CROSS_VERSION.has(n))
+  // #661 re-anchor (rc.5): standard.patch.yml no longer carries ANY tool-ralph row (measured:
+  // zero hits in the installed dsh-web-app/presets/standard.patch.yml — rc.2 mounted it DISABLED,
+  // the line above's old comment). The package is still published and still resolves in the lock
+  // tree (dev/dsh-host-lock/node_modules/@deepseek-ai/dsh-tool-ralph exists), so our preset's
+  // ENABLED ralph row — the bounded goal loop is the product — becomes a THIRD declared delta
+  // instead of a silent one. If rc.5+ ever drops the package, the resolve-row above fails first.
   // #330 declares a second delta: the chapters tools moved OFF the host plane onto a
   // realm row inside this composition (a host-plane `ctx.tools.register` rides every
   // preset's request — the leak). Both added rows are OUR package — never probed, never
   // pruned (`needsProbe` in src/preset.ts), because pruning one would delete the feature.
-  assert.deepEqual(added, ['@fractalsynapse/dsh-chapters/tools-row', '@fractalsynapse/dsh-chapters/engine'],
+  assert.deepEqual(added, ['@fractalsynapse/dsh-chapters/tools-row', '@fractalsynapse/dsh-chapters/engine', '@deepseek-ai/dsh-tool-ralph'],
     'the only rows we ADD are the chapter tools row and the chapter engine; if the host renamed or dropped something else, this '
     + 'preset is mounting a package that may not exist on another supported host')
   assert.deepEqual(removed, ['@deepseek-ai/dsh-compaction-basic'],

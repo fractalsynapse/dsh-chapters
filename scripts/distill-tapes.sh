@@ -48,7 +48,16 @@ if [[ -z "${E2E_UPSTREAM:-}" ]]; then
 fi
 
 # project:port — DISPLAY ONLY (the boot port comes from the project env in playwright.config.ts)
-declare -A PORTS=([suite]=41731 [heavy]=41733 [arrival]=41732 [enrich]=41734 [fanout]=41736 [rules]=41735 [fork]=41737 [plans]=41738 [prompt]=41739 [prompt-off]=41740 [prompt-revival]=41743)
+# #661: PORTS is DERIVED from `tests/e2e/rig-pins.ts` — the same authority the boot reads. The
+# hand-copied table had already drifted twice (its comment admitted three copies diverging);
+# a leg list that is remembered instead of enumerated is F12's zero-caller pattern again.
+PORTS=()
+while IFS=' ' read -r kv; do PORTS+=("$kv"); done < <(node --experimental-strip-types -e '
+  import("./tests/e2e/rig-pins.ts").then((m) => {
+    for (const [k, v] of Object.entries(m.RIG_PINS)) process.stdout.write(`${k}=${v.port}\n`)
+  })' 2>/dev/null)
+declare -A PORTS_MAP=()
+for kv in "${PORTS[@]}"; do PORTS_MAP[${kv%%=*}]=${kv##*=}; done
 # #56: THRESHOLD/EXTRA tables DELETED. The regime lives in `playwright.config.ts` as
 # per-project `env`, because three copies (this file, `npm run test:e2e`, boot defaults) had
 # silently diverged: replay booted suite/rules/fork with no threshold while distill had recorded
@@ -56,7 +65,11 @@ declare -A PORTS=([suite]=41731 [heavy]=41733 [arrival]=41732 [enrich]=41734 [fa
 # MISSed. PORTS below is display-only; a row asserts it still agrees with the config's env.
 trap 'stop_stub' EXIT
 # prompt-off is the switch's OFF half (#113): it has its own port, boot, and tape, so it distills like any leg.
-ORDER=(suite heavy arrival enrich fanout rules fork plans prompt prompt-off prompt-revival)
+# #661: ORDER is the FULL chain — playwright.config projects minus live-only ones. The stale
+# list (11) silently skipped reload and compose during the rc.5 bump: an inventory that is
+# remembered instead of enumerated is how legs drift out of the corpus (same lesson as F12's
+# zero-caller predicate: the list must match its source of truth).
+ORDER=(suite heavy arrival enrich fanout rules fork plans prompt prompt-off prompt-revival reload compose)
 
 # #56, measured: `plans` and `prompt` MUST be recorded through the scripted stub
 # (tests/e2e/stub-model.ts, :8081). Their PROVENANCE.md files say so, and the reason is the
@@ -84,7 +97,7 @@ want=("${@:-}")
 
 declare -a failed=()
 for proj in "${want[@]}"; do
-  if [[ -z "${PORTS[$proj]:-}" ]]; then
+  if [[ -z "${PORTS_MAP[$proj]:-}" ]]; then
     echo "distill: unknown project '$proj' (known: ${ORDER[*]})" >&2; failed+=("$proj:unknown"); continue
   fi
   leg_extra=""
@@ -103,7 +116,7 @@ for proj in "${want[@]}"; do
     const p = m.RIG_PINS['$proj'];
     process.stdout.write(p ? 'port=' + p.port + ' threshold=' + p.threshold + (p.floor ? ' floor=' + p.floor : '') + (p.enrich ? ' enrich=1' : '') + (p.noAuxModel ? ' noAux=1' : '') + (p.promptModel ? ' prompt=1' : '') : 'UNPINNED')
   " 2>/dev/null)
-  echo "=== distill ${proj} — port ${PORTS[${proj}]} regime:${regime:-UNREADABLE} ${leg_extra} ==="
+  echo "=== distill ${proj} — port ${PORTS_MAP[${proj}]} regime:${regime:-UNREADABLE} ${leg_extra} ==="
   [[ "${KEEP_TAPES:-}" == "1" ]] || rm -rf "tests/fixtures/model-tape/$proj"
   # shellcheck disable=SC2086
   # FULL output to a per-leg file, never through `tail`: #54 measured a leg that produced no

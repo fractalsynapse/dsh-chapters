@@ -1,6 +1,6 @@
 # Tape provenance — `prompt-revival` project
 
-**Distilled 2026-11-20** against host `0.2.0-rc.2` (`dev/dsh-host-lock`).
+**Distilled 2026-12-01** against host `0.2.2-rc.5` (`dev/dsh-host-lock`).
 Last recorded verdict: see `var/distill/` logs.
 
 - **Regime as recorded (from `tests/e2e/rig-pins.ts`, the single authority):** port 41743, threshold 0.9, arrival floor (realm default), auxiliary model calls off.

@@ -8,6 +8,54 @@ Releases publish automatically from a bare-semver tag. Since **#261** the publis
 
 **And one dead VERSION, distinct from the dead tags: 0.2.20** reached the registry via a manual `npm publish` from a stale working tree — manifest `0.2.20`, bundled `lib/version.js` still `0.2.18`. Versions, like tags, are forever; it is deprecated, and the release workflow now verifies every published tarball agrees with its tag before the run may pass, while `prepublishOnly: npm run build` makes the stale-tree failure mode unreachable locally. **Three dead tags, for the record: 0.2.17** (cut mid-migration; the old trusted-publisher binding 404'd it), **0.2.18** (token fix landed, the PUT became authorized — the transparency log then rejected its own earlier entry, which no re-run of the same commit escapes), and **0.2.19** (nothing reached the registry at all: a plain-scalar colon in the release workflow's own text poisoned GitHub's parse — zero jobs. The class is now gated: every CI run parses every workflow file as its first step, because a landmine that only explodes on a tag trigger costs one discovery per number). Pushed tags are immutable; each names its commit forever and the ship steps around them. 0.1.0, the one manual ship, predates attestation.
 
+### 0.2.74 — 2026-12-01 · pull mode does not exist: the deletion the maintainer ordered, plus the rc.5 re-anchor
+
+**The deletion (#658).** "I never want to hear pull mode mentioned again, because it doesn't
+exist." 0.2.73 had made the pull floor UNREACHABLE on push-capable hosts; unreachable is not
+absent, and the release carried a mechanism its own maintainer had ordered deleted — failure
+review F13 records the pattern (an instruction's acceptance tested as behavior-equivalence when
+it was a code-state demand, and speed outranking sequence — the oldest name in this ledger).
+This release removes the plane: the dock's `refresh()`/`tick()`, the cadence and mount-discovery
+pulls, the visibility kick, the bounded retry with its ceiling, the edge kicks, the staleness
+confirms, the reply parser and every constant they read — client and server, including the
+`promptQuietHeartbeatSec` config key. What crosses the wire now are the commands a HUMAN runs:
+Run, the autorun toggle, off, and the typed `state` verb, which survives as a diagnostic with no
+client code parsing its text. A host whose tab receives NEITHER the projection seat NOR the
+sessions list store renders a visible error — "push transport unavailable" — because the ruling
+is an error over a cover, and this time it is JSX. The definition of "gone" is executable before
+the surgery was: `pull-mode-dead.test.ts` absence rows, a site-doc row pinning the transport
+page to push-only language, and the dev-instance journey that reads the DURABLE LOG — zero state
+runs across mount, goal, boundary, offer and reload, on real models, PASSing on the built
+container (`dev/install/pull-free-journey.mts`).
+
+**The re-anchor (#661).** The rig moves to host 0.2.2-rc.5 (the maintainer's live version) and
+every drift gate paid out AS DESIGNED: eight unit rows and most tape legs went red at once, and
+NOT ONE pinned product fact had inverted — emit renamed emitLifecycle, the foreground settle
+moved packages into finishDisposal, ObservableSnapshot moved hosts into cordis-client-runner,
+the onboarding dialog got reskinned, the zod instance forked. What broke was pins written as
+PATHS and NAMES instead of invariants (ledger F14). The one that ate a campaign: rc.5
+RE-RESOLVES the workspace registry when no default is named, silently moving every session —
+and every workspace-relative journey byte — into `Documents/deepseek-harness/default-workspace`;
+the boot now SEEDS the registry with the checkout, id and timestamps fixed for tape identity.
+Session logs are located by id across the disposable home (children are bare-UUID dirs now);
+subagent reports are read from the inbox-splice shape; the cold-open needles read the child's
+own `session/title` events after the LLM rephrase. Each re-pin names the version and the
+measurement in the row's comment. No invariant was weakened to pass a row.
+
+**Rig fixes the campaign earned on its own merit:** `focusComposer` clicks the ELEMENT — its
+geometry probe (`clicked: DIV .scrollArea`) named the real cause of the plans wall after two
+wrong theories; the plans leg waits TWO durable receipts (plan/mode inactive + turn idleness)
+before `/chapters-continue`; `listRecentSessionIds` sorts by log-file mtime (directory mtime
+lied during a compaction storm, and the heavy session vanished from its own failure diagnostic);
+the compose probe matches the JSON-escaped form the durable log actually stores; heavy's turn
+band widened on MEASURED grounds (3,633 s, completed 8 s past the old cap) and its end-state
+invariant accepts only the engine's own named floor decline, still gated far under the window.
+`scripts/chain-replay.sh`: **12/12 legs ok, one boot each, model-free**, on this candidate.
+
+**Open, stated:** the 0.2.73 acceptance line on #684 (blocked-goal refusal observed at a live
+boundary) remains open until the maintainer's next live round — the watcher reports 0 pulls and
+0 boundaries since arm; the SAIP session is idle by design.
+
 ### 0.2.73 — 2026-11-30 · the loop stops when the goal stops: the fire path finally consults it
 
 **The fire gate (#684, failure review F12).** Your SAIP model blocked its own goal at 12:30:48 with

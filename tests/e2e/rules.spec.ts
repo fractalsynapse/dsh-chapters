@@ -10,7 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { test, expect } from '@playwright/test'
-import {openApp, newSessionWithTurn, typeComposer, E2E_SESS_DIR, sessionLogFileFor, openSessionByRow, durableLogExists, deliveredFor} from './session.ts'
+import {openApp, newSessionWithTurn, typeComposer, allSessionDirs, sessionLogFileFor, openSessionByRow, durableLogExists, deliveredFor} from './session.ts'
 
 const RULE_TEXT = 'Never log raw tokens or bearer headers anywhere in command output'
 
@@ -19,15 +19,16 @@ function childLogWithRule(after: Set<string>): string {
   // zstd-compressed session.v<N>.jsonl.zstd (resolved, not hardcoded — #54) — the original readFileSync of a
   // directory entry always threw, so this poll could never succeed regardless
   // of product behavior. Decompress via the same zstd route session.ts uses.
-  let dirs: string[] = []
-  try { dirs = fs.readdirSync(E2E_SESS_DIR) } catch { return '' }
-  for (const dir of dirs) {
-    if (after.has(dir) || !dir.startsWith('ch-')) continue
+  // #661 re-anchor (rc.5): the boot files sessions under the HOST default-workspace slug, not
+  // sessSlug(ROOT) — locate by scanning the whole disposable home (allSessionDirs), never a
+  // computed path.
+  for (const dir of allSessionDirs()) {
+    if (after.has(dir.name) || !dir.name.startsWith('ch-')) continue
     try {
-      const f = sessionLogFileFor(path.join(E2E_SESS_DIR, dir))
+      const f = sessionLogFileFor(dir.full)
       if (f === null) continue
       const t = execFileSync('zstd', ['-dc', f], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
-      if (t.includes('CORE RULES') && t.includes(RULE_TEXT)) return dir
+      if (t.includes('CORE RULES') && t.includes(RULE_TEXT)) return dir.name
     } catch { /* not flushed yet */ }
   }
   return ''
@@ -56,7 +57,7 @@ test('a rule proposed and approved in the UI renders verbatim into the next cont
   await typeComposer(page, `/chapters-rule approve ${approveTarget} `, deliveredFor(sid, `/chapters-rule approve ${approveTarget} `))
   await expect.poll(async () => ((await page.textContent('body')) ?? '').includes('CORE on THIS machine'), { timeout: 60_000 }).toBe(true)
 
-  const before = new Set<string>((() => { try { return fs.readdirSync(E2E_SESS_DIR) } catch { return [] } })())
+  const before = new Set(allSessionDirs().map((d) => d.name))
   await page.locator('button[aria-label="Fork with chapters"]').first().click({ force: true })
 
   // #54 (host 0.2.x): a created child does not persist a durable log until something
@@ -76,11 +77,10 @@ test('a rule proposed and approved in the UI renders verbatim into the next cont
   // So the id comes from the filesystem; the title comes from the page as a BEST EFFORT,
   // because the sidebar row is labelled by title, and a missing title only costs one
   // matching string, not the run.
-  await expect.poll(() => {
-    try { return fs.readdirSync(E2E_SESS_DIR).some((d) => !before.has(d) && d.startsWith('ch-')) } catch { return false }
-  }, { timeout: 120_000, intervals: [1500] },
+  await expect.poll(() => allSessionDirs().some((d) => !before.has(d.name) && d.name.startsWith('ch-')),
+    { timeout: 120_000, intervals: [1500] },
     'no child session directory appeared after the fork door').toBe(true)
-  const childId = fs.readdirSync(E2E_SESS_DIR).find((d) => !before.has(d) && d.startsWith('ch-')) ?? ''
+  const childId = allSessionDirs().find((d) => !before.has(d.name) && d.name.startsWith('ch-'))?.name ?? ''
   const doorText = (await page.textContent('body')) ?? ''
   const childTitle = /branch “([^”]+)” is session/.exec(doorText)?.[1]
     ?? /branch "([^"]+)" is session/.exec(doorText)?.[1] ?? ''
@@ -102,7 +102,7 @@ test('a rule proposed and approved in the UI renders verbatim into the next cont
   await expect.poll(pollRule, { timeout: 180_000, intervals: [2000] },
     `the child's durable log never carried the rule (opened=${String(opened)}, child ${childId}) — `
     + 'either the notice lost the rule tier or this host does not persist a child that has been started').not.toBe('')
-  const childFile = sessionLogFileFor(path.join(E2E_SESS_DIR, childDir))
+  const childFile = sessionLogFileFor(allSessionDirs().find((d) => d.name === childDir)?.full ?? '')
   expect(childFile, `no durable session log under ${childDir} — the rig cannot read the host's log format`).not.toBeNull()
   const text = execFileSync('zstd', ['-dc', childFile as string], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
   expect(text).toContain('CORE RULES')

@@ -1,6 +1,6 @@
 {
   "name": "@fractalsynapse/dsh-chapters",
-  "version": "0.2.73",
+  "version": "0.2.74",
   "description": "dsh plugin: verbatim chapter archive + zero-token index for small-context models",
   "type": "module",
   "license": "Apache-2.0",
@@ -40,7 +40,7 @@
     }
   },
   "scripts": {
-    "pretest": "node -e \"const m=/^v(\\d+)/.exec(process.version); if (Number(m[1]) < 24) { console.error('dsh-chapters tests require Node >= 24 (type-stripping), got ' + process.version + ' \u2014 export the repo toolchain PATH first (var/toolchain)'); process.exit(1) }\"",
+    "pretest": "node -e \"const m=/^v(\\d+)/.exec(process.version); if (Number(m[1]) < 24) { console.error('dsh-chapters tests require Node >= 24 (type-stripping), got ' + process.version + ' — export the repo toolchain PATH first (var/toolchain)'); process.exit(1) }\"",
     "test": "node --test tests/unit/*.test.ts tests/integration/*.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "typecheck:client": "tsc -p tsconfig.client.strict.json",
@@ -115,19 +115,19 @@
   "devDependencies": {
     "@deepseek-ai/cordis": "^4.0.2",
     "@deepseek-ai/cordis-plugin-loader": "^1.0.4",
-    "@deepseek-ai/dsh-agent": "0.2.0-rc.2",
-    "@deepseek-ai/dsh-client-ui-primitives": "0.2.0-rc.2",
-    "@deepseek-ai/dsh-commands": "0.2.0-rc.2",
-    "@deepseek-ai/dsh-compaction": "0.2.0-rc.2",
-    "@deepseek-ai/dsh-compaction-basic": "0.2.0-rc.2",
-    "@deepseek-ai/dsh-home-paths": "0.2.0-rc.2",
-    "@deepseek-ai/dsh-llm": "0.2.0-rc.2",
-    "@deepseek-ai/dsh-scope": "0.2.0-rc.2",
-    "@deepseek-ai/dsh-session": "0.2.0-rc.2",
-    "@deepseek-ai/dsh-session-format-v3-to-v4": "0.2.0-rc.2",
-    "@deepseek-ai/dsh-storage": "0.2.0-rc.2",
-    "@deepseek-ai/dsh-storage-domain": "0.2.0-rc.2",
-    "@deepseek-ai/dsh-tools": "0.2.0-rc.2",
+    "@deepseek-ai/dsh-agent": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-ui-primitives": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-commands": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-compaction": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-compaction-basic": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-home-paths": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-llm": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-scope": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-session": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-session-format-v3-to-v4": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-storage": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-storage-domain": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-tools": "0.2.2-rc.5",
     "@deepseek-ai/schemastery": "3.18.2",
     "@playwright/test": "^1.64.1",
     "@types/node": "^22.20.3",
@@ -141,7 +141,7 @@
   },
   "dependencies": {
     "isomorphic-git": "^1.42.2",
-    "zod": "^4.4.3"
+    "zod": "4.6.6"
   },
   "repository": {
     "type": "git",

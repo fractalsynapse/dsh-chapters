@@ -35,7 +35,7 @@ test('the bar speaks only to the command plane (#113, no private channel)', () =
     'the bar rides the ONE client wire body in doors.ts — the guard "no second runner body in the client chrome" is what keeps it that way')
   assert.ok(!CLIENT.includes('commands.execute'), 'and index.ts still never touches the wire, comment included')
   const dockSrc = fs.readFileSync(path.join(ROOT, 'src', 'client', 'prompt-dock.ts'), 'utf8')
-  assert.match(dockSrc, /BAR_STATE_COMMAND/, 'and it pulls the same verb a human types')
+  assert.doesNotMatch(dockSrc, /BAR_STATE_COMMAND/, '#658: the bar NEVER pulls the state verb — the only exec() calls left are Run/toggle/off, each one a human action')
 })
 
 test('#208: the dock source keeps the plane-wide silence wired — the flag is read in tick and written from the reply', () => {
@@ -43,38 +43,39 @@ test('#208: the dock source keeps the plane-wide silence wired — the flag is r
   // harness here, and an unwired flag is exactly the silent regression this row exists to catch.
   // CLIENT is index.ts in this file; the flag lives in the dock module, so read it here.
   const DOCK = fs.readFileSync(path.join(ROOT, 'src/client/prompt-dock.ts'), 'utf8')
-  assert.match(DOCK, /if \(parseModelAbsent\(text\)\) featureAbsent = true/, 'the reply hook sets the flag')
-  assert.match(DOCK, /if \(featureAbsent\) return/, 'and tick honors it before any other decision')
+  assert.doesNotMatch(DOCK, /const tick = |featureAbsent/, '#658: no tick, no reply-derived silence flag — the whole scheduling plane was deleted')
+  assert.doesNotMatch(DOCK, /parseModelAbsent/, 'the reply-derived plane silence died with the reply itself')
 })
 
 test('#194: the dock resolves running scalar-first through the measured seat, and reads the push projection', () => {
   const DOCK = fs.readFileSync(path.join(ROOT, 'src/client/prompt-dock.ts'), 'utf8')
   assert.match(DOCK, /props\.running \?\? deriveRunning\(sessionSnapshot\)/, 'scalar wins; the useSession snapshot folds through deriveRunning — the seat the contract measured')
   assert.match(DOCK, /useProjectionHook\(PROMPT_PROJECTION_KEY\)/, 'the push value comes through the standard projection seat, keyed by the ONE shared constant')
-  assert.match(DOCK, /if \(pushLiveRef\.current && opts\?\.force !== true\) return/, 'push mode: no clock, no mount pull — but the staleness confirm still runs')
+  assert.match(DOCK, /pushLiveRef\.current = true/, '#658: channels HYDRATE (seat/fold/row); nothing schedules — the pushLive flag now only distinguishes live from degraded')
 })
 
 test('#211/#212: the dock debounces the falling edge, cancels on the rising one, and wears the goal bar\'s width', () => {
   const DOCK = fs.readFileSync(path.join(ROOT, 'src/client/prompt-dock.ts'), 'utf8')
-  assert.match(DOCK, /edgeKickDelayMs\(since\)/, 'the falling edge schedules through the pure delay decision')
-  assert.match(DOCK, /\} else if \(!prev && next\) \{/, 'the rising edge cancels — step flicker must coalesce to zero pulls')
-  assert.match(DOCK, /lastPullAt\.current = Date\.now\(\)/, 'every pull attempt stamps the floor — a failed pull is still a rendered node')
+  assert.doesNotMatch(DOCK, /edgeKickDelayMs|lastPullAt/, '#658: edges display, they never schedule — the kick vocabulary is deleted')
+  assert.match(DOCK, /prevRunning\.current = next/, 'the edge still folds honestly into the running display')
+  assert.match(DOCK, /lastPushAt\.current = Date\.now\(\)/, 'every HYDRATION stamps freshness (the word changed with the mechanism)')
   assert.match(DOCK, /width:calc\(100% - 2 \* var\(--dsh-composer-side-clearance\) - 4 \* var\(--dsh-composer-dock-inset\)\)/, 'the dock width matches the goal bar module term for term (#212)')
 })
 
 test('#218: the dock source carries the birth-record-driven idle render and the state-mirror path', () => {
   const DOCK = fs.readFileSync(path.join(ROOT, 'src/client/prompt-dock.ts'), 'utf8')
-  assert.match(DOCK, /pushLiveRef\.current && opts\?\.force !== true/, 'the push gate reads the force flag')
+  assert.doesNotMatch(DOCK, /opts\?\.force/, '#658: force ticks were pull tickets; the verb is gone')
   const INDEX = fs.readFileSync(path.join(ROOT, 'src/index.ts'), 'utf8')
   assert.match(INDEX, /seenBirthSessions/, 'birth records: the first-event guard is in the listener')
   assert.match(INDEX, /mirror: \(sessionId: string, session: unknown\)/, 'the state mirror is on the bar access object')
 })
 
-test('#231: the mount discovery is a sanctioned pull, independent of the ambient schedule', () => {
+test('#231 -> #658: the sanctioned mount pull is DELETED, not merely ungated', () => {
   const DOCK = fs.readFileSync(path.join(ROOT, 'src/client/prompt-dock.ts'), 'utf8')
-  assert.match(DOCK, /const mountDiscovery = opts\?\.mount === true && duePull\(\)/, 'the mount look names itself')
-  assert.match(DOCK, /opts\?\.force === true \|\| mountDiscovery \|\| \(spacing !== null/, 'and fires without any spacing — killing the clock must not kill discovery')
+  assert.doesNotMatch(DOCK, /mountDiscovery|duePull|pulled\.current/, 'the mount discovery, its decision fn and its once-flag are all gone — the only mount-time act is the capability check')
+  assert.match(DOCK, /data-prompt-degraded/, 'and what replaces the silent wait is a visible error face')
 })
+
 
 test('#236: the expanded card claims its width and bounds its height — no one-character-per-line squeeze', () => {
   const DOCK = fs.readFileSync(path.join(ROOT, 'src/client/prompt-dock.ts'), 'utf8')

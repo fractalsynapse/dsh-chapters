@@ -158,130 +158,10 @@ export function rowTooltip(expanded: boolean, composerHasText: boolean): string 
     : 'Click to send this prompt to the chat input for editing'
 }
 
-/**
- * #193: the pull cadence, as a decision instead of an interval constant. Every pull is two recorded
- * host lifecycle events (`command/run` + `command/done`) the UI renders as history nodes — cadence
- * IS the litter, so it belongs in this module with a row for every arm. Active = the state can
- * plausibly change on a short clock (generation in flight, an armed loop to fire, a turn running
- * that will end into an offer). Quiet = stable; one pull a minute is plenty for a state that only
- * changes at turn boundaries. Hidden-and-quiet = pull NOTHING (a background tab should write zero
- * history); hidden-and-active still pulls, because walking away from a running loop is the point of
- * autorun and pausing it silently would be the loop dying with nobody told.
- */
-export const ACTIVE_POLL_MS = 10_000
-/**
- * #229: the quiet heartbeat is CONFIG-GATED (`promptQuietHeartbeatSec`) and defaults to ZERO.
- * Measured on the maintainer's live log after 0.2.11 installed correctly (gaps exactly 60.0s): every
- * pull is two durable nodes — a host `command/run` + `command/done` pair — and the user's rule is
- * absolute: never repeated chapters-prompt executions. The sanctioned moments (mount discovery once
- * per page load, the turn-end pulse, visibility return with an untrusted cache, forced confirms)
- * remain; the ambient drumbeat does not exist unless configured. This module is client-safe (no node
- * builtins), so the wiring injects the config value at boot via `configureQuietHeartbeat`.
- */
-export let QUIET_POLL_MS = 0
-export function configureQuietHeartbeat(seconds: number | undefined): void {
-  QUIET_POLL_MS = typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0 ? Math.trunc(seconds * 1000) : 0
-}
 
-/**
- * #304: the analyzing belt backs off 10s → 20s → 40s → 60s (cap) while a generation is in
- * flight and nobody is armed. The first wait stays eager (short generations — every rig leg —
- * land in the old 10s rhythm); long and zombie generations stop paying 2 history nodes per
- * poll. The ARMED loop ignores the belt entirely: a stalled round is worse than any cadence.
- * streak counts consecutive analyzing OBSERVATIONS (undefined/0 = eager).
- */
-function analyzingBeltMs(streak: number | undefined): number {
-  const n = streak === undefined || streak < 1 ? 0 : Math.min(streak, 3)
-  return n === 0 ? ACTIVE_POLL_MS : n === 1 ? 20_000 : n === 2 ? 40_000 : 60_000
-}
 
-/** #429: attempts the mount may make before it gives up LOUDLY. Sized to the measured window:
- * loaded boots hydrate the composer's exec verb AFTER the dock's first effect (the two chain-context
- * failures vs 12 solo passes at the same head); 8x2s outlasts that without approaching any ceiling
- * that matters, and each attempt is COST-FREE until exec exists (refresh() still early-returns with
- * zero wire nodes) — the paid pulls begin only when the wire can answer. */
-export const FIRST_PULL_RETRY_CEILING = 8
-export const FIRST_PULL_RETRY_SPACING_MS = 2_000
 
-/**
- * THE ONE first-pull retry predicate (#429). The dock's mount pull no-ops silently while the host
- * has not yet handed `exec` — before #429 the retry lived only in two comments (the ceiling promise
- * above execWithTimeout, and 'retry until SOMETHING answers' in the mount effect) with no code
- * behind it, which is how the revival leg's mount pull could starve under boot load while solo
- * boots passed 10/10. The loop is due ONLY while no reply has arrived — any parseable answer, an
- * honest `off` included (#304's seam claim is THAT the wire answered, never that the feature is
- * on), the feature plane is present, and the ceiling has room.
- */
-export function firstPullRetryDue(c: { answered: boolean, featureAbsent: boolean, attempts: number, owed: boolean, pushLive: boolean }): boolean {
-  if (c.answered || c.featureAbsent) return false
-  // #497 (third writer, finally named): the maintainer's reload pair at 2026-11-24T11:27:06Z was
-  // NOT the mount tick — it was this retry. The mount tick correctly stayed silent (push mode),
-  // but `answered` flips only on a WIRE reply, so the loop pulled `state` every 2s until exec
-  // hydrated: a self-inflicted load-time pair on the exact hosts the #194 gate exists to protect.
-  // Two truths the predicate now requires: the mount actually SANCTIONED a pull (owed) — silence
-  // by design owes nothing — and the projection is NOT live (pushLive): a cell that answers is an
-  // answer; retrying against it is the drumbeat the maintainer's rule forbids.
-  if (c.pushLive || !c.owed) return false
-  return c.attempts < FIRST_PULL_RETRY_CEILING
-}
 
-export function pollSpacingFor(s: { status: PromptBarStatus; autorun: PromptBarAutorun; running: boolean; hidden: boolean; edges: boolean; turnEndPulse?: boolean; analyzingStreak?: number | undefined }): number | null {
-  // #203: where the host publishes the running signal, the idle EDGE is the schedule — a turn ending
-  // pulls, the bar's own actions pull, and a stable disarmed bar keeps NO clock at all, because a
-  // timer there could only re-read truth into rendered history nodes. Analyzing stays on the fast
-  // belt (a generation completing fires no edge), and an armed loop keeps it too (a missed edge must
-  // not stall autorun). Hosts that publish no running prop get the #193 cadence, unchanged.
-  // #221: a turn-end pulse from the host projection deserves an immediate follow-up — the offer
-  // was just born. Applies in BOTH modes; it is the sanctioned moment, not a clock.
-  if (s.turnEndPulse === true) return ACTIVE_POLL_MS
-  if (s.edges) {
-    if (s.autorun === 'armed') return ACTIVE_POLL_MS
-    if (s.status === 'analyzing') return analyzingBeltMs(s.analyzingStreak)
-    return null
-  }
-  // #221: unknown-running is UNKNOWN, not running. The maintainer's live host (0.2.0-rc.2) publishes
-  // no usable running signal to docks; `running` defaulted to true and pinned this bar into the FAST
-  // clock forever — measured 158 state pulls at exact 10.0s intervals across one session's log, even
-  // while idle. Only two states justify a fast clock: generation in flight (analyzing) and an armed
-  // loop that must see offers promptly. A KNOWN running turn (edges=false hosts that do supply the
-  // signal... which by definition have edges=true) never needed the clock either way. So: analyzing
-  // or armed ⇒ fast; otherwise quiet, hidden-quiet ⇒ silent.
-  const active = s.status === 'analyzing' || s.autorun === 'armed'
-  if (!active && s.hidden) return null
-  if (!active) return QUIET_POLL_MS > 0 ? QUIET_POLL_MS : null
-  // #304: armed keeps the 10s; analyzing alone rides the back-off (the 158-pull lesson was
-  // about FOREVER; a real 90s generation deserves 3 polls, not 9).
-  if (s.autorun === 'armed') return ACTIVE_POLL_MS
-  return analyzingBeltMs(s.analyzingStreak)
-}
-
-/**
- * #203: whether a freshly mounted bar pulls, or renders its cache and stays silent. The maintainer's
- * rule: generate or read AFTER THE TURN ENDS, never when you activate a session. So a mount pulls
- * only when the cache cannot be trusted — absent (first mount after a page load), stale (a turn
- * could have ended since; this guarded pull is what keeps Run honest, because clicking a stale
- * offer would submit the row's newer text while showing the old), mid-generation, or armed. A
- * cached `off` never pulls WITHIN THE PAGE THAT SAW IT: off is a human/config switch, and only an
- * explicit `on` revisits it. #272 makes the page the discriminator the mirror erased — an off
- * RESTORED from localStorage after a reload was never observed by this page, and the reload pull
- * is the revival promise the enabling commands make, so disk-restored off pays it.
- */
-export function mountPullDecision(c: { hasCache: boolean; ageMs: number; status: PromptBarStatus; autorun: PromptBarAutorun; cacheFromDisk?: boolean | undefined }): boolean {
-  if (!c.hasCache) return true
-  // #208, the maintainer's rule — NOT RELEVANT, NOT VISIBLE: `off` is terminal for the page
-  // lifetime. The #203 staleness-revival arm cost one visible history node per reactivation of a
-  // known-off session, for a feature that is not on; revival is a page reload, and the commands
-  // that re-enable (`model`, `on`) say so in their replies. #251 then persisted the cache to disk,
-  // which silently un-wrote that sentence — every reload restored the veto. The `cacheFromDisk`
-  // input restores it exactly: an off THIS page observed stays terminal; an off carried across a
-  // reload pulls once, and the server's answer (off stays hidden; idle/ready renders) decides.
-  if (c.status === 'off') return c.cacheFromDisk === true
-  if (c.autorun === 'armed' || c.status === 'analyzing') return true
-  // #229: with no heartbeat configured, staleness alone never pulls — a tab left open for ten
-  // minutes must not resurrect the drumbeat through the mount path. Freshness returns via the
-  // turn-end pulse, visibility edges, and the confirm arms, all of which are real events.
-  return QUIET_POLL_MS > 0 && c.ageMs > QUIET_POLL_MS
-}
 
 /**
  * #203: fold a cached wire event back into row state through the SAME reducer the live path uses —
@@ -322,68 +202,6 @@ export function shouldAutoFire(s: PromptBarState): boolean {
   return true
 }
 
-/** The command the bar pulls. One string, so the client and the command plane cannot drift silently. */
-export const BAR_STATE_COMMAND = '/chapters-prompt state'
-/** The bar's Run button: the server submits the on-screen offer as the human's own turn. */
-export const BAR_RUN_COMMAND = '/chapters-prompt run'
-
-/**
- * Parse the `state` verb's `k: v` lines into a pull event.
- *
- * One output serving the human and the component is the design (see `docs/contract.md`); this function is
- * the cost of that choice, and it is kept honest: an unrecognised line is IGNORED, not guessed at, and a
- * payload that yields no `status` is `null` so the caller keeps its last state rather than inventing `off`
- * (which would hide a bar that is merely mid-reply). Indentation and the prompt's own lines are the reason
- * the prompt is collected separately from the scalar fields — it is the only multi-line value.
- */
-export function parseBarState(text: string): PromptBarEvent | null {
-  const lines = text.split('\n')
-  const head = lines[0] ?? ''
-  const statusWord = head.startsWith('suggested next step:') ? head.slice('suggested next step:'.length).trim() : ''
-  const status = statusWord === 'off' ? 'off'
-    : statusWord === 'idle' ? 'idle'
-    : statusWord === 'running' ? 'running' // #620: the wire running state must parse, or pull-mode bars never see the supersede
-    : statusWord === 'analyzing' ? 'analyzing'
-    : statusWord === 'ready' ? 'ready'
-    : statusWord === 'failed' ? 'failed'
-    : null
-  if (status === null) return null
-  const scalars: Record<string, string> = {}
-  const prompt: string[] = []
-  let inPrompt = false
-  for (const line of lines.slice(1)) {
-    if (inPrompt) { prompt.push(line.replace(/^ {4}/, '')); continue }
-    const m = /^ {2}([a-z][a-z-]*): ?(.*)$/.exec(line) // #665: hyphenated keys (session-goal)
-    if (m === null) continue
-    const key = m[1]!, value = m[2]!.trim()
-    if (key === 'prompt') { inPrompt = true; continue }
-    scalars[key] !== undefined ? (scalars[key] += ` ${value}`) : (scalars[key] = value)
-  }
-  // #229: the server's configured ambient heartbeat rides every state reply; learn it here so the
-  // module-level gate matches the operator's setting before any schedule decision reads it.
-  configureQuietHeartbeat(Number.parseInt((scalars['heartbeat'] ?? '').trim(), 10) || 0)
-  const turnRaw = scalars['turn'] ?? ''
-  const turnSeq = /^\d+$/.test(turnRaw) ? Number(turnRaw) : null
-  const errorRaw = scalars['error'] ?? ''
-  const intentWord = (scalars['intent'] ?? '').split(' ')[0] ?? ''
-  // #665: machine line `session-goal: <phase> rev <n>` (or 'none'). Objective is NOT in the
-  // state text (it can be multiline); pull-mode chips hover with phase+rev, push-mode with the
-  // whole objective from the payload.
-  const sgRaw = (scalars['session-goal'] ?? '').trim()
-  const sgMatch = /^(\w+) rev (\d+)$/.exec(sgRaw)
-  const sessionGoal: PromptSessionGoal | null | undefined = sgMatch === null
-    ? (sgRaw === 'none' ? null : undefined)
-    : { phase: sgMatch[1]!, revision: Number(sgMatch[2]), objective: '' }
-
-  return {
-    t: 'polled',
-    intent: intentWord === 'goal-edit' ? 'goal-edit' : 'worker-step',
-    status,
-    ...(status === 'ready' ? { text: prompt.join('\n'), turnSeq } : {}),
-    ...(status === 'failed' ? { error: errorRaw, turnSeq } : {}),
-    ...(sessionGoal !== undefined ? { sessionGoal } : {}),
-  }
-}
 
 /** The autorun flag, read from the same payload — the row is durable, the flag is not. */
 export function parseBarAutorun(text: string): 'armed' | 'disarmed' | null {
@@ -435,15 +253,6 @@ export function deriveRunning(status: unknown): boolean | undefined {
 }
 
 
-/**
- * #208: the plane-wide relevance fact, read from the `state` block's own model line. `model: unset`
- * means the feature does not exist on this plane — one discovery reply carrying it silences EVERY
- * dock on the page (the pull transport cannot do better than one discovery; the push transport
- * (#194) removes even that). An unrecognised block is false, never a guess.
- */
-export function parseModelAbsent(text: string): boolean {
-  return /^\s*model:\s*unset\b/m.test(text)
-}
 
 // ---------------------------------------------------------------- #194: the push half
 
@@ -533,51 +342,13 @@ export function pushIsFresher(lastPushAt: number | null, edgeAt: number): boolea
 }
 
 
-/** The projection key, from the ONE module both planes share (#194 — never retyped per plane). */
-export { PROMPT_PROJECTION_KEY } from '../prompt-keys.ts'
 import { PROMPT_PROJECTION_KEY } from '../prompt-keys.ts'
+export { PROMPT_PROJECTION_KEY }
 
-/**
- * #218: a DEAD-PUSH HEARTBEAT, not a staleness confirm — 20s fired mid-turn before the turn's
- * record could exist (turns outlast 20s), which was confirm spam wearing a safety hat. 5 minutes:
- * during normal work a record arrives every turn and the push effect retires the pending timer, so
- * a healthy push NEVER fires it; only a push silent for a whole 5 minutes pulls once — a frozen
- * bar is the failure this bounds, and it is worth one node every 5 minutes, not one every 20
- * seconds.
- * within moments (the runner writes it BEFORE calling the model). If no push arrived this long
- * after the edge, the push is presumed dead and ONE confirm pull runs — a silently dead push
- * degrades to one pull per turn, never to a frozen bar.
- */
-export const PUSH_CONFIRM_GRACE_MS = 300_000
-
-/**
- * #211 — the edge kick's delay, measured on the maintainer's host the hard way: some hosts publish
- * `running` at STEP granularity (it flickers at every tool call and thinking block), and an
- * immediate kick per falling edge was a rendered `chapters-prompt` node per tool call — all waste,
- * because the server row changes ONLY at turn boundaries. So: a falling edge schedules its pull
- * after the debounce, a rising edge cancels it (step flicker coalesces to zero pulls), and the rate
- * floor bounds even a host that holds `running` low through long tool calls. A real turn end — a
- * falling edge with no rising edge after it — pulls exactly once.
- */
-export const EDGE_DEBOUNCE_MS = 2_000
-export const EDGE_FLOOR_MS = 15_000
-
-export function edgeKickDelayMs(msSinceLastPull: number): number {
-  return Math.max(EDGE_DEBOUNCE_MS, EDGE_FLOOR_MS - msSinceLastPull)
-}
+/** #658: Run is a HUMAN action — the one command the bar may issue on a click, alongside the
+ * autorun toggle and the off switch. The distinction the maintainer drew: commands a user runs
+ * stay; commands a timer runs do not exist. */
+export const BAR_RUN_COMMAND = '/chapters-prompt run'
 
 
-/**
- * #221: the turn-end pulse, derived from the host's own turn-boundary projection — no plugin
- * record API needed, so it works on 0.2.0 hosts (where appendPluginRecord is absent) exactly as
- * on newer ones. The host maintains a `turnBoundary` projection (the agent loop reads its
- * lastTurn for its own bookkeeping); reading what the host already folds costs zero writes and
- * delivers reactively through the same standard useProjection seat as any other projection.
- * Returns true when a NEW turn ended since the last observation; the dock calls it once per
- * render and stores the returned stamp back into `seen`.
- */
-export function turnEndPulse(lastTurn: number | null | undefined, seen: number): { pulse: boolean, seen: number } {
-  const cur = typeof lastTurn === 'number' && Number.isFinite(lastTurn) ? lastTurn : 0
-  if (cur > seen) return { pulse: true, seen: cur }
-  return { pulse: false, seen }
-}
+

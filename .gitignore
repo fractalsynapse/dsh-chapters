@@ -54,3 +54,4 @@ tests/fixtures/model-tape/preset-visibility-live/
 chip-*.tmp.*
 *.tmp.mjs
 *.tmp.md
+witness-log.md

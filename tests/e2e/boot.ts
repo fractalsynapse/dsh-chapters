@@ -60,6 +60,22 @@ export function hostSupportsPresetRows(): boolean {
   return Number(match[1]) > 0 || (Number(match[1]) === 0 && Number(match[2]) >= 2)
 }
 
+/** Does the pinned host carry `global.defaultWorkspaceId` in its workspace registry
+ *  (measured shape at 0.2.2-rc.5)? The rc.5 web host RE-RESOLVES `<Documents>/deepseek-harness/
+ *  default-workspace` when the seeded registry names no default — which silently moved every
+ *  session's workspace off the checkout, breaking every workspace-relative journey byte.
+ *  Same TEST-not-probe rationale as hostSupportsPresetRows: this runs before any boot. */
+export function hostCarriesDefaultWorkspaceId(): boolean {
+  // Measured floor: the registry key `global.defaultWorkspaceId` exists at 0.2.2-rc.5 (read from
+  // the installed rc.5 boot record: storages/workspace.json). At 0.2.0-rc.2 the seed WITHOUT it
+  // bound fine, so the re-seed stays a >= 0.2.2 behavior, version-tested not probed (the boot
+  // has no host to ask yet).
+  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(pinnedHostVersion())
+  if (match === null) return false
+  const major = Number(match[1]); const minor = Number(match[2]); const patch = Number(match[3])
+  return major > 0 || (major === 0 && (minor > 2 || (minor === 2 && patch >= 2)))
+}
+
 /** port-keyed home: two boots running at once (even accidentally) can never
  * wipe or corrupt each other's state — a same-home collision was measured
  * destroying an in-flight capture (2026-09-19). */
@@ -360,9 +376,27 @@ export async function bootE2eServer(port: number, pins: Pins): Promise<BootHandl
   // leftover fork children (that's why the suite tape once carried TOC-prefixed
   // first turns), while CI's clean seed (sessionIds: []) always lands on a
   // pristine draft. Same home, one line, machines converge.
+  // #661 re-anchor (host 0.2.2-rc.5): clearing sessionIds is no longer enough — rc.5 RE-RESOLVES
+  // the registry when no `global.defaultWorkspaceId` is named (measured: round-3 boots carried
+  // path=/home/adrian/Documents/deepseek-harness/default-workspace, and every workspace-relative
+  // journey byte — compose's docs/architecture.md / docs/development.md reads, the arrival book —
+  // resolved against a directory holding none of them: tool results came back not-found stubs,
+  // the same class as the session-dir slug move). The registry is the boot's own domain store,
+  // so the boot SEEDS it whole: this checkout, one row, NAMED default, pristine, and deterministic
+  // id + epoch timestamps (tape identity must not ride a clock or an RNG). Below the version floor
+  // the old clear-sessionIds behavior stands — rc.2 respected the seed as written.
   {
     const wsFile = path.join(E2E_HOME, 'storages', 'workspace.json')
-    if (fs.existsSync(wsFile)) {
+    if (hostCarriesDefaultWorkspaceId() || !fs.existsSync(wsFile)) {
+      const id = '00000000-0000-4000-8000-000000000000' // fixed: identity, not entropy
+      const epoch = '1970-01-01T00:00:00.000Z'
+      fs.mkdirSync(path.dirname(wsFile), { recursive: true })
+      fs.writeFileSync(wsFile, JSON.stringify({
+        unit: { name: 'workspace', version: 2 },
+        global: { initialized: true, workspaceIds: [id], archivedSessionIds: [], pinnedSessionIds: [], defaultWorkspaceId: id },
+        tables: { workspaces: { [id]: { path: ROOT, title: 'dsh-chapters', sessionIds: [], createdAt: epoch, updatedAt: epoch } } },
+      }, null, 2))
+    } else {
       const ws = JSON.parse(fs.readFileSync(wsFile, 'utf8')) as { tables?: { workspaces?: Record<string, { sessionIds?: unknown[] }> } }
       for (const w of Object.values(ws.tables?.workspaces ?? {})) w.sessionIds = []
       fs.writeFileSync(wsFile, JSON.stringify(ws, null, 2))
@@ -461,7 +495,7 @@ export async function bootE2eServer(port: number, pins: Pins): Promise<BootHandl
     const anchor = await importedCorpusAnchor()
     if (anchor !== null && anchor.anchored !== true) {
       throw new Error(`e2e: the tape corpus is NOT anchored to this host — ${String(anchor.reason)}. `
-        + `Re-distill the nine projects (scripts/distill-tapes.sh) and update tests/fixtures/model-tape/CORPUS_HOST; `
+        + `Re-distill the tape projects (scripts/distill-tapes.sh) and update tests/fixtures/model-tape/CORPUS_HOST; `
         + `tracked by ${String(anchor.tracking ?? 'docs/backlog.md')}. Recording is allowed (E2E_MODEL=record); replay is not.`)
     }
   }
