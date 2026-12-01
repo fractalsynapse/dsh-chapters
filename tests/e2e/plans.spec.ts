@@ -278,6 +278,23 @@ test('an approved plan is archived whole, a continuation carries it as a directi
   // to create the child, which is also why no new tape entry appears here.
   const contTitle = 'Carried on from the live journey'
   const beforeContinuation = sessIdsWithPrefix('ch-').length
+  // #661 (replay evidence): plan approval auto-continues the session — a turn is RUNNING — and
+  // typing into a busy composer throws `composer did not take focus (active: BODY)` (reproduced
+  // twice on the rc.5 tapes: the approval turn outlives the UI-side wait). #617's rule for this
+  // exact class: wait on the DURABLE receipt, not on the composer's mood — the parent idle AFTER
+  // its chapters-plan command completed (a turn/end line newer than the last command/done for
+  // chapters-plan, with no turn/start in between) is the quiescence the next keystroke needs.
+  await expect.poll(() => {
+    const raw = sessionLogTextById(sid)
+    let planDone = -1; let openTurn = -1; let ended = -1
+    for (const l of raw.split('\n')) {
+      let e; try { e = JSON.parse(l) } catch { continue }
+      if (e.type === 'command/done' && l.includes('chapters-plan')) planDone = e.seq ?? -1
+      else if (e.type === 'turn/start') openTurn = e.seq ?? -1
+      else if (e.type === 'turn/end') ended = e.seq ?? -1
+    }
+    return planDone >= 0 && ended > planDone && ended >= openTurn
+  }, { timeout: 240_000, intervals: [4000] }).toBe(true)
   await typeComposer(page, `/chapters-continue ${contTitle}`, deliveredFor(sid, `/chapters-continue ${contTitle}`))
   // The child appears in the store; the UI does not switch, so this waits on the durable
   // log rather than on a view — the same discipline every other assertion here follows.
