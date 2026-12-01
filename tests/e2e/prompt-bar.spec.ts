@@ -61,7 +61,7 @@ test.describe('the suggested-next-step bar docked above the composer', () => {
     const dump = await page.evaluate(() => {
       const dockish = Array.from(document.querySelectorAll('[data-plugin-root], [data-prompt-bar], [class*="promptDock"], [class*="_composer"]'))
         .map((el) => ({ tag: el.tagName, cls: el.className?.toString?.().slice(0, 60) ?? '', attr: el.getAttribute('data-plugin-root') ?? el.getAttribute('data-prompt-bar') ?? '' }))
-      return { dockish, reply: (window as unknown as { __dshPromptReply?: string }).__dshPromptReply ?? null, buttons: Array.from(document.querySelectorAll('button')).map((b) => b.getAttribute('aria-label')).filter(Boolean).slice(0, 40) }
+      return { dockish, degraded: document.querySelector('[data-prompt-bar]')?.getAttribute('data-prompt-degraded') ?? null, buttons: Array.from(document.querySelectorAll('button')).map((b) => b.getAttribute('aria-label')).filter(Boolean).slice(0, 40) }
     })
     fs.writeFileSync(path.join(ROOT, 'var', 'e2e-prompt-dom.json'), JSON.stringify({ ...dump, consoleErrors: errors }, null, 1))
 

@@ -56,8 +56,11 @@ const skip = (r: { text?: string; missing?: string }): string | false => (r.text
 
 test(`${subagent.text !== undefined ? 'RUN' : 'SKIP'} — the seam publishes subagent/start and subagent/end`, { skip: skip(subagent) }, () => {
   assert.ok(subagent.text !== undefined)
-  assert.match(subagent.text, /emit\("subagent\/start"/, 'F1: the emitter stopped naming subagent/start — door 5 would never fire')
-  assert.match(subagent.text, /emit\("subagent\/end"/, 'F1: same for subagent/end')
+  // #661 re-anchor (0.2.0-rc.2 -> 0.2.2-rc.5): the call site renamed emit( -> emitLifecycle(.
+  // Event NAMES and payloads are unchanged (measured: both literals sit once each in the
+  // installed dsh-subagent bundle, emitted through this.host.emitLifecycle).
+  assert.match(subagent.text, /emitLifecycle\("subagent\/start"/, 'F1: the emitter stopped naming subagent/start through emitLifecycle — or renamed again')
+  assert.match(subagent.text, /emitLifecycle\("subagent\/end"/, 'F1: same for subagent/end')
   assert.match(subagent.text, /stopReason/, 'F1: the terminal payload lost stopReason')
 })
 
@@ -70,15 +73,23 @@ test(`${subagent.text !== undefined ? 'RUN' : 'SKIP'} — childSessionMeta still
   assert.match(body, /origin:\s*"subagent"/, 'F2: header.origin marker is gone — the gate predicate needs re-deriving')
 })
 
-test(`${tool.text !== undefined ? 'RUN' : 'SKIP'} — the foreground path settles the result BEFORE disposing`, { skip: skip(tool) }, () => {
-  assert.ok(tool.text !== undefined)
-  const at = tool.text.indexOf('async function settleForegroundRun')
-  assert.ok(at >= 0, 'F3: settleForegroundRun renamed — re-derive the emit-vs-dispose ordering before shipping door 5 on this host')
-  const body = tool.text.slice(at, at + 900)
-  const execution = body.search(/await Promise\.allSettled/) // first statement: await the run's execution
-  const dispose = body.search(/run\.dispose\(\)/)
+test(`${subagent.text !== undefined ? 'RUN' : 'SKIP'} — the teardown path settles the result BEFORE disposing`, async () => {
+  assert.ok(subagent.text !== undefined)
+  // #661 re-anchor: settleForegroundRun moved out of dsh-tool-subagent into dsh-subagent's
+  // finishDisposal (the tool bundle no longer holds any dispose site). Same fact, new house:
+  // the run's outcome is awaited/captured (run.result | captureLocalResult) BEFORE any
+  // handle.dispose()/run.dispose() call — which is why a listener at subagent/end still saw
+  // a settled result while the handle was live (measured: spikes/subagent-end).
+  const at = subagent.text.indexOf('async finishDisposal(')
+  assert.ok(at >= 0, 'F3: finishDisposal renamed — re-derive the settle-vs-dispose ordering before trusting the settlement door')
+  const body = subagent.text.slice(at, at + 1400)
+  // The stop=true external arm PRE-schedules a deferred dispose (Promise.resolve().then) — that
+  // is cancellation, not the foreground fact. The foreground (local) arm must settle the output
+  // (captureLocalResult) BEFORE awaiting handle disposal.
+  const execution = body.search(/captureLocalResult\(activation\)/)
+  const dispose = body.search(/await activation\.handle\.dispose\(\)/)
   assert.ok(execution >= 0 && dispose >= 0 && execution < dispose,
-    'F3: dispose now precedes awaiting the run result — subagent/end may fire after the handle is gone; the durable fallback becomes the primary arm')
+    'F3: dispose now precedes capturing the local result — subagent/end may fire after the handle is dead')
 })
 
 /**
@@ -91,12 +102,15 @@ test(`${tool.text !== undefined ? 'RUN' : 'SKIP'} — the foreground path settle
  */
 test(`${subagent.text !== undefined ? 'RUN' : 'SKIP'} — the continuable path disposes BEFORE emitting end`, { skip: skip(subagent) }, () => {
   assert.ok(subagent.text !== undefined)
+  // #661 re-anchor: observer.settle( is gone; the emission itself is the marker — and the
+  // disposal sits BESIDE it in finishDisposal: handle/run dispose -> resident.delete ->
+  // emitLifecycle("subagent/end"). Measured order in the installed 0.2.2-rc.5 bundle.
   const at = subagent.text.indexOf('this.resident.delete(childId)')
   assert.ok(at >= 0, 'F4: resident.delete moved/renamed — re-derive which arm actually runs for a continuable child')
   const window_ = subagent.text.slice(at - 1500, at + 600)
-  const dispose = window_.search(/await activation\.handle\.dispose\(\)/)
-  const settle = window_.search(/observer\.settle\(/)
-  assert.ok(dispose >= 0 && settle >= 0, 'F4: dispose or settle renamed — this row is guarding the arm selection, do not let it rot quietly')
+  const dispose = window_.search(/await activation\.handle\.dispose\(\)|await \(externalDisposal \?\? activation\.run\.dispose\(\)\)/)
+  const settle = window_.search(/emitLifecycle\("subagent\/end"/)
+  assert.ok(dispose >= 0 && settle >= 0, 'F4: dispose or the end emission renamed — this row is guarding the arm selection, do not let it rot quietly')
   assert.ok(dispose < settle,
     'F4: the host now emits subagent/end BEFORE disposing a continuable child — the live snapshot becomes the primary arm again, so re-measure which read door 5 must trust')
 })

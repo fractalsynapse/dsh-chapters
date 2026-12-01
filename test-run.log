@@ -1,0 +1,1781 @@
+✔ object normalization substitutes volatile shapes (2.602326ms)
+✔ legacy stored strings reach the SAME text via substituteAll (no double stringify) (0.382206ms)
+✔ seq shapes normalize in bare AND escaped forms (0.186212ms)
+✔ tool-role messages normalize to identity on BOTH sides (harness-generated content is not model signal) (0.358944ms)
+✔ AGENTS-blind: injected instruction blocks mask across versions; conversation text survives (1.615284ms)
+✔ AGENTS-blind fires on the CAPITAL-I header form the host actually injects (0.305215ms)
+✔ skill-catalog blanket catches the NEW harness wording (structural anchor, not a sentence) (0.343433ms)
+✔ RUNTIME-BLIND: harness environment snapshots mask identically across runs (0.305216ms)
+✔ presence-volatile: pure-injection messages drop from matching; real text never drops (0.459295ms)
+✔ HOSTPORT-BLIND: the run port in the GUI URL and e2e-home path never breaks matching (0.473771ms)
+✔ derived counts collapse: est-token figures and host-injected char counts (0.319293ms)
+✔ EMBEDDED-RUNTIME-BLIND: an injection serialized INSIDE another message drops out whole (#178) (0.229529ms)
+✔ TIME-BLIND: the time-context snapshot is presence-volatile like the runtime snapshot (#178) (0.986881ms)
+
+Running 81 tests using 10 workers
+
+(node:29) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+(node:41) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+(node:28) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+(node:59) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+(node:71) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+(node:78) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/81] [chromium] › tests/e2e/clone-async.test.ts:7:1 › clone completes without blocking the event loop
+[2/81] [chromium] › tests/e2e/example.spec.ts:10:1 › get started link
+[3/81] [chromium] › tests/e2e/a-knowledge-loop.spec.ts:40:1 › the knowledge loop end to end over a real git remote, from the browser
+(node:61) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[4/81] [chromium] › tests/e2e/example.spec.ts:3:1 › has title
+[5/81] [chromium] › tests/e2e/composed-discussion.spec.ts:113:3 › composed checkpoints from live discussion (#420/C3) › a pressure crossing that follows real turn boundaries yields a COMPOSED (>=2-chapter) checkpoint whose boundary aligns with a topic transition
+(node:46) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+(node:35) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[6/81] [chromium] › tests/e2e/explore.spec.ts:15:1 › explore a live session with one real turn
+(node:50) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[7/81] [chromium] › tests/e2e/artifact-arrival.spec.ts:34:1 › one oversized read is artifacted at arrival, never prefilled, and answered through chapters_artifact
+[8/81] [chromium] › tests/e2e/enrich.spec.ts:25:1 › an archived chapter enriches through the ladder with the body provably untouched
+[9/81] [chromium] › tests/e2e/discovery.spec.ts:14:1 › discover the live UI surface
+[10/81] [chromium] › tests/e2e/cache-trajectory.spec.ts:75:1 › a serial session cache-warms: hit rate rises and cacheRead grows with the conversation
+[11/81] [chromium] › tests/e2e/fork-button.spec.ts:34:1 › the fork action keeps its promises: ours visible, native hidden, click forks and SWITCHES
+[12/81] [chromium] › tests/e2e/model-activities-live.spec.ts:112:1 › enrichment enriches, mining mines with a warrant, view reads it whole, and /chapters-models feeds a setter
+[13/81] [chromium] › tests/e2e/oversized-turn.spec.ts:105:1 › a single turn that outgrows the context window is compacted repeatedly, loses nothing, and the session stays healthy
+[14/81] [chromium] › tests/e2e/plans.spec.ts:139:1 › an approved plan is archived whole, a continuation carries it as a directive, and a branch inherits it as history
+[15/81] [chromium] › tests/e2e/preset-visibility-live.spec.ts:104:3 › door buttons follow the composed preset (#372) › chapters session renders the door rows; a standard session does not
+[chromium] › tests/e2e/preset-visibility-live.spec.ts:104:3 › door buttons follow the composed preset (#372) › chapters session renders the door rows; a standard session does not
+[preset-visibility] draft inventory: ["BUTTON[New session] {}","BUTTON[Collapse sidebar] {}","BUTTON[New session] {New Session}","BUTTON[Plugins] {Plugins}","BUTTON[Automation tasks] {Automation tasks}","BUTTON[Unpin Automation tasks from sidebar] {}","BUTTON[More] {More}","BUTTON[Search sessions] {}","BUTTON[View options] {}","BUTTON[Add workspace] {}","BUTTON[Workspace actions for dsh-chapters] {}","BUTTON[New session in dsh-chapters] {}","BUTTON[Session actions for Comparative Paper Research Subagent Task] {}","BUTTON[Archive session] {}","BUTTON[Pin session] {}","BUTTON[Session actions for Exact OK Reply Request] {}","BUTTON[Archive session] {}","BUTTON[Pin session] {}","BUTTON[Session actions for HTTP redirect status code request] {}","BUTTON[Archive session] {}","BUTTON[Pin session] {}","BUTTON[Session actions for Single word PRE-GOAL instruction] {}","BUTTON[Archive session] {}","BUTTON[Pin session] {}","BUTTON[Session actions for Standing Order for PR Tests] {}","BUTTON[Archive session] {}","BUTTON[Pin session] {}","BUTTON[Session actions for Single Word Reply Instruction] {}","BUTTON[Archive session] {}","BUTTON[Pin session] {}","BUTTON[Session actions for Re-anchor probe → next task] {}","BUTTON[Archive session] {}","BUTTON[Pin session] {}","BUTTON[Session actions for OK] {}","BUTTON[Archive session] {}","BUTTON[Pin session] {}","BUTTON[Session actions for Sequential Paper Token Research Task] {}","BUTTON[Archive session] {}","BUTTON[Pin session] {}","BUTTON[Session actions for Exact OK Reply] {}","BUTTON[Archive session] {}","BUTTON[Pin session] {}","BUTTON[Session actions for Return single word PRE-GOAL] {}","BUTTON[Archive session] {}","BUTTON[Pin session] {}","BUTTON[Session actions for Read Tool Function Query] {}","BUTTON[Archive session] {}","BUTTON[Pin session] {}","BUTTON[Session actions for Single Word Reply Command] {}","BUTTON[Archive session] {}","BUTTON[Pin session] {}","BUTTON[Session actions for Three Call File Marker Search] {}","BUTTON[Archive session] {}","BUTTON[Pin session] {}","BUTTON[Account menu] {More}","BUTTON[Open right sidebar] {}","BUTTON[Choose workspace] {dsh-chapters}","BUTTON[] {Chapters}","BUTTON[Add files or run commands] {}","BUTTON[Access mode, current: Workspace Write] {Workspace Write}","BUTTON[Select model, current qwen3.8-flash-next (dev, 32K stress — the proving regime), reasoning effort Medium] {qwen3.8-flash-next (dev, 32K stress — the provi
+
+  1) [chromium] › tests/e2e/model-activities-live.spec.ts:112:1 › enrichment enriches, mining mines with a warrant, view reads it whole, and /chapters-models feeds a setter 
+
+    Error: user message rendered (submit worked)
+
+    expect(locator).toBeVisible() failed
+
+    Locator: getByText('Remember this standing order f').first()
+    Expected: visible
+    Timeout: 30000ms
+    Error: element(s) not found
+
+    Call log:
+      - user message rendered (submit worked) getByText('Remember this standing order f').first() with timeout 30000ms
+      - waiting for getByText('Remember this standing order f').first()
+
+
+       at session.ts:930
+
+      928 |     return t !== '' && humanMessageCarries(t, question)
+      929 |   })
+    > 930 |   await expect(page.getByText(question.slice(0, 30), { exact: false }).first(), 'user message rendered (submit worked)').toBeVisible({ timeout: 30_000 })
+          |                                                                                                                          ^
+      931 |   // drafts can persist under a FRESH id on first submit — re-read after the
+      932 |   // send and adopt a rotation (measured: pre-send localStorage is the draft)
+      933 |   // #77's lesson, applied to the rig itself: the VIEW is not the truth. On a PRISTINE home the
+        at newSessionWithTurn (/tmp/reanchor/tests/e2e/session.ts:930:122)
+        at /tmp/reanchor/tests/e2e/model-activities-live.spec.ts:118:15
+
+    Error Context: test-results/model-activities-live-enri-ca2dc-pters-models-feeds-a-setter-chromium/error-context.md
+
+
+  2) [chromium] › tests/e2e/composed-discussion.spec.ts:113:3 › composed checkpoints from live discussion (#420/C3) › a pressure crossing that follows real turn boundaries yields a COMPOSED (>=2-chapter) checkpoint whose boundary aligns with a topic transition 
+
+    Error: user message rendered (submit worked)
+
+    expect(locator).toBeVisible() failed
+
+    Locator: getByText('Discussion about this workspac').first()
+    Expected: visible
+    Timeout: 30000ms
+    Error: element(s) not found
+
+    Call log:
+      - user message rendered (submit worked) getByText('Discussion about this workspac').first() with timeout 30000ms
+      - waiting for getByText('Discussion about this workspac').first()
+
+
+       at session.ts:930
+
+      928 |     return t !== '' && humanMessageCarries(t, question)
+      929 |   })
+    > 930 |   await expect(page.getByText(question.slice(0, 30), { exact: false }).first(), 'user message rendered (submit worked)').toBeVisible({ timeout: 30_000 })
+          |                                                                                                                          ^
+      931 |   // drafts can persist under a FRESH id on first submit — re-read after the
+      932 |   // send and adopt a rotation (measured: pre-send localStorage is the draft)
+      933 |   // #77's lesson, applied to the rig itself: the VIEW is not the truth. On a PRISTINE home the
+        at newSessionWithTurn (/tmp/reanchor/tests/e2e/session.ts:930:122)
+        at /tmp/reanchor/tests/e2e/composed-discussion.spec.ts:122:17
+
+    Error Context: test-results/composed-discussion-compos-e70cc-gns-with-a-topic-transition-chromium/error-context.md
+
+
+  3) [chromium] › tests/e2e/explore.spec.ts:15:1 › explore a live session with one real turn ───────
+
+    Error: user message rendered (submit worked)
+
+    expect(locator).toBeVisible() failed
+
+    Locator: getByText('What does the sync loop in src').first()
+    Expected: visible
+    Timeout: 30000ms
+    Error: element(s) not found
+
+    Call log:
+      - user message rendered (submit worked) getByText('What does the sync loop in src').first() with timeout 30000ms
+      - waiting for getByText('What does the sync loop in src').first()
+
+
+       at session.ts:930
+
+      928 |     return t !== '' && humanMessageCarries(t, question)
+      929 |   })
+    > 930 |   await expect(page.getByText(question.slice(0, 30), { exact: false }).first(), 'user message rendered (submit worked)').toBeVisible({ timeout: 30_000 })
+          |                                                                                                                          ^
+      931 |   // drafts can persist under a FRESH id on first submit — re-read after the
+      932 |   // send and adopt a rotation (measured: pre-send localStorage is the draft)
+      933 |   // #77's lesson, applied to the rig itself: the VIEW is not the truth. On a PRISTINE home the
+        at newSessionWithTurn (/tmp/reanchor/tests/e2e/session.ts:930:122)
+        at /tmp/reanchor/tests/e2e/explore.spec.ts:29:3
+
+    Error Context: test-results/explore-explore-a-live-session-with-one-real-turn-chromium/error-context.md
+
+
+(node:1192) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+(node:1198) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[16/81] [chromium] › tests/e2e/prompt-bar.spec.ts:51:3 › the suggested-next-step bar docked above the composer › it registers into the composer dock and is visible without hovering anything
+[17/81] [chromium] › tests/e2e/prompt-bar.spec.ts:80:3 › the suggested-next-step bar docked above the composer › it offers the three actions the design promises
+(node:1207) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+  4) [chromium] › tests/e2e/artifact-arrival.spec.ts:34:1 › one oversized read is artifacted at arrival, never prefilled, and answered through chapters_artifact 
+
+    Error: user message rendered (submit worked)
+
+    expect(locator).toBeVisible() failed
+
+    Locator: getByText('/tmp/reanchor/var/e2e-book.md ').first()
+    Expected: visible
+    Timeout: 30000ms
+    Error: element(s) not found
+
+    Call log:
+      - user message rendered (submit worked) getByText('/tmp/reanchor/var/e2e-book.md ').first() with timeout 30000ms
+      - waiting for getByText('/tmp/reanchor/var/e2e-book.md ').first()
+
+
+       at session.ts:930
+
+      928 |     return t !== '' && humanMessageCarries(t, question)
+      929 |   })
+    > 930 |   await expect(page.getByText(question.slice(0, 30), { exact: false }).first(), 'user message rendered (submit worked)').toBeVisible({ timeout: 30_000 })
+          |                                                                                                                          ^
+      931 |   // drafts can persist under a FRESH id on first submit — re-read after the
+      932 |   // send and adopt a rotation (measured: pre-send localStorage is the draft)
+      933 |   // #77's lesson, applied to the rig itself: the VIEW is not the truth. On a PRISTINE home the
+        at newSessionWithTurn (/tmp/reanchor/tests/e2e/session.ts:930:122)
+        at /tmp/reanchor/tests/e2e/artifact-arrival.spec.ts:46:15
+
+    Error Context: test-results/artifact-arrival-one-overs-ac10f-d-through-chapters-artifact-chromium/error-context.md
+
+
+  5) [chromium] › tests/e2e/fork-button.spec.ts:34:1 › the fork action keeps its promises: ours visible, native hidden, click forks and SWITCHES 
+
+    Error: user message rendered (submit worked)
+
+    expect(locator).toBeVisible() failed
+
+    Locator: getByText('Name one HTTP redirect status ').first()
+    Expected: visible
+    Timeout: 30000ms
+    Error: element(s) not found
+
+    Call log:
+      - user message rendered (submit worked) getByText('Name one HTTP redirect status ').first() with timeout 30000ms
+      - waiting for getByText('Name one HTTP redirect status ').first()
+
+
+       at session.ts:930
+
+      928 |     return t !== '' && humanMessageCarries(t, question)
+      929 |   })
+    > 930 |   await expect(page.getByText(question.slice(0, 30), { exact: false }).first(), 'user message rendered (submit worked)').toBeVisible({ timeout: 30_000 })
+          |                                                                                                                          ^
+      931 |   // drafts can persist under a FRESH id on first submit — re-read after the
+      932 |   // send and adopt a rotation (measured: pre-send localStorage is the draft)
+      933 |   // #77's lesson, applied to the rig itself: the VIEW is not the truth. On a PRISTINE home the
+        at newSessionWithTurn (/tmp/reanchor/tests/e2e/session.ts:930:122)
+        at /tmp/reanchor/tests/e2e/fork-button.spec.ts:47:3
+
+    Error Context: test-results/fork-button-the-fork-actio-faef6-en-click-forks-and-SWITCHES-chromium/error-context.md
+
+
+[18/81] [chromium] › tests/e2e/prompt-bar.spec.ts:101:3 › the suggested-next-step bar docked above the composer › clicking the expanded prompt puts the WHOLE prompt in the composer for editing
+  6) [chromium] › tests/e2e/oversized-turn.spec.ts:105:1 › a single turn that outgrows the context window is compacted repeatedly, loses nothing, and the session stays healthy 
+
+    Error: user message rendered (submit worked)
+
+    expect(locator).toBeVisible() failed
+
+    Locator: getByText('Read the file var/e2e-bigfile.').first()
+    Expected: visible
+    Timeout: 30000ms
+    Error: element(s) not found
+
+    Call log:
+      - user message rendered (submit worked) getByText('Read the file var/e2e-bigfile.').first() with timeout 30000ms
+      - waiting for getByText('Read the file var/e2e-bigfile.').first()
+
+
+       at session.ts:930
+
+      928 |     return t !== '' && humanMessageCarries(t, question)
+      929 |   })
+    > 930 |   await expect(page.getByText(question.slice(0, 30), { exact: false }).first(), 'user message rendered (submit worked)').toBeVisible({ timeout: 30_000 })
+          |                                                                                                                          ^
+      931 |   // drafts can persist under a FRESH id on first submit — re-read after the
+      932 |   // send and adopt a rotation (measured: pre-send localStorage is the draft)
+      933 |   // #77's lesson, applied to the rig itself: the VIEW is not the truth. On a PRISTINE home the
+        at newSessionWithTurn (/tmp/reanchor/tests/e2e/session.ts:930:122)
+        at /tmp/reanchor/tests/e2e/oversized-turn.spec.ts:123:15
+
+    Error Context: test-results/oversized-turn-a-single-tu-c36a3-d-the-session-stays-healthy-chromium/error-context.md
+
+
+(node:1359) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+(node:1383) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+(node:1406) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[19/81] [chromium] › tests/e2e/prompt-bar.spec.ts:170:3 › the suggested-next-step bar docked above the composer › Run submits the offer as a human-authored user turn
+[20/81] [chromium] › tests/e2e/prompt-goal-live.spec.ts:37:1 › arming the bar's Autorun takes the continuation away from an active goal
+[21/81] [chromium] › tests/e2e/prompt-goal-live.spec.ts:71:1 › clearing the goal leaves the bar offering a suggestion on the next turn
+  7) [chromium] › tests/e2e/plans.spec.ts:139:1 › an approved plan is archived whole, a continuation carries it as a directive, and a branch inherits it as history 
+
+    Error: the parent log carries an exit_plan_mode submission
+
+    expect(received).toBeGreaterThan(expected)
+
+    Expected: > 40
+    Received:   0
+
+      187 |   // hold for text nobody wrote in this repo.
+      188 |   const submitted = planSubmission(sessionLogTextById(sid))
+    > 189 |   expect(submitted.length, 'the parent log carries an exit_plan_mode submission').toBeGreaterThan(40)
+          |                                                                                   ^
+      190 |   const planTitle = (/^#{1,6}\s+(.+?)\s*#*\s*$/m.exec(submitted)?.[1] ?? '').trim()
+      191 |   expect(planTitle.length, 'the submission opens with a heading (the host requires one)').toBeGreaterThan(0)
+      192 |
+        at /tmp/reanchor/tests/e2e/plans.spec.ts:189:83
+
+    Error Context: test-results/plans-an-approved-plan-is--433e2-anch-inherits-it-as-history-chromium/error-context.md
+
+
+(node:1840) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[22/81] [chromium] › tests/e2e/prompt-goal-live.spec.ts:129:1 › the continuation child of an ACTIVE-goal session is born with the goal re-armed (#349, live host)
+[chromium] › tests/e2e/prompt-bar.spec.ts:80:3 › the suggested-next-step bar docked above the composer › it offers the three actions the design promises
+e2e: turn poll failed after 420000ms — sid=session-832ac8ae-b796-43d9-8087-4ed408bdff51 preSeq=0 needle="Reply with exactly: OK" home=[]
+
+[chromium] › tests/e2e/prompt-bar.spec.ts:51:3 › the suggested-next-step bar docked above the composer › it registers into the composer dock and is visible without hovering anything
+e2e: turn poll failed after 420000ms — sid=session-832ac8ae-b796-43d9-8087-4ed408bdff51 preSeq=0 needle="Reply with exactly: OK" home=[]
+
+  8) [chromium] › tests/e2e/prompt-bar.spec.ts:80:3 › the suggested-next-step bar docked above the composer › it offers the three actions the design promises 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+    Call Log:
+    - Test timeout of 30000ms exceeded
+
+       at session.ts:972
+
+      970 |   }
+      971 |   try {
+    > 972 |     await expect.poll(turnSeen, { timeout: turnMs, intervals: [5000] }, 'this session\u2019s own log shows turn/end').toBe(true)
+          |                                                                                                                       ^
+      973 |   } catch (error) {
+      974 |     // #61a, aimed at the rig: a poll that gives up after twelve minutes must not leave "which of
+      975 |     // these four facts was wrong?" to a stranger with a zstd binary. This exact message is what
+        at newSessionWithTurn (/tmp/reanchor/tests/e2e/session.ts:972:119)
+        at /tmp/reanchor/tests/e2e/prompt-bar.spec.ts:82:5
+
+    Error Context: test-results/prompt-bar-the-suggested-n-e4881-actions-the-design-promises-chromium/error-context.md
+
+
+  9) [chromium] › tests/e2e/prompt-bar.spec.ts:51:3 › the suggested-next-step bar docked above the composer › it registers into the composer dock and is visible without hovering anything 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+    Call Log:
+    - Test timeout of 30000ms exceeded
+
+       at session.ts:972
+
+      970 |   }
+      971 |   try {
+    > 972 |     await expect.poll(turnSeen, { timeout: turnMs, intervals: [5000] }, 'this session\u2019s own log shows turn/end').toBe(true)
+          |                                                                                                                       ^
+      973 |   } catch (error) {
+      974 |     // #61a, aimed at the rig: a poll that gives up after twelve minutes must not leave "which of
+      975 |     // these four facts was wrong?" to a stranger with a zstd binary. This exact message is what
+        at newSessionWithTurn (/tmp/reanchor/tests/e2e/session.ts:972:119)
+        at /tmp/reanchor/tests/e2e/prompt-bar.spec.ts:55:17
+
+    Error Context: test-results/prompt-bar-the-suggested-n-975b1-e-without-hovering-anything-chromium/error-context.md
+
+
+[chromium] › tests/e2e/prompt-bar.spec.ts:101:3 › the suggested-next-step bar docked above the composer › clicking the expanded prompt puts the WHOLE prompt in the composer for editing
+e2e: turn poll failed after 420000ms — sid=session-832ac8ae-b796-43d9-8087-4ed408bdff51 preSeq=0 needle="Reply with exactly: OK" home=[]
+
+  10) [chromium] › tests/e2e/prompt-bar.spec.ts:101:3 › the suggested-next-step bar docked above the composer › clicking the expanded prompt puts the WHOLE prompt in the composer for editing 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+    Call Log:
+    - Test timeout of 30000ms exceeded
+
+       at session.ts:972
+
+      970 |   }
+      971 |   try {
+    > 972 |     await expect.poll(turnSeen, { timeout: turnMs, intervals: [5000] }, 'this session\u2019s own log shows turn/end').toBe(true)
+          |                                                                                                                       ^
+      973 |   } catch (error) {
+      974 |     // #61a, aimed at the rig: a poll that gives up after twelve minutes must not leave "which of
+      975 |     // these four facts was wrong?" to a stranger with a zstd binary. This exact message is what
+        at newSessionWithTurn (/tmp/reanchor/tests/e2e/session.ts:972:119)
+        at /tmp/reanchor/tests/e2e/prompt-bar.spec.ts:105:17
+
+    Error Context: test-results/prompt-bar-the-suggested-n-55ca2-in-the-composer-for-editing-chromium/error-context.md
+
+
+(node:1947) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[23/81] [chromium] › tests/e2e/prompt-off-revival.spec.ts:45:3 › a persisted off surviving a reload revives (#276) › push hydration overrides the stale cached off — no pull exists to revive the bar (#658)
+(node:1954) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[24/81] [chromium] › tests/e2e/prompt-off.spec.ts:13:1 › a session with no defining model gets no suggested-next-step bar
+[chromium] › tests/e2e/prompt-bar.spec.ts:170:3 › the suggested-next-step bar docked above the composer › Run submits the offer as a human-authored user turn
+e2e: turn poll failed after 420000ms — sid=session-832ac8ae-b796-43d9-8087-4ed408bdff51 preSeq=0 needle="Reply with exactly: OK" home=[]
+
+  11) [chromium] › tests/e2e/prompt-bar.spec.ts:170:3 › the suggested-next-step bar docked above the composer › Run submits the offer as a human-authored user turn 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+    Call Log:
+    - Test timeout of 30000ms exceeded
+
+       at session.ts:972
+
+      970 |   }
+      971 |   try {
+    > 972 |     await expect.poll(turnSeen, { timeout: turnMs, intervals: [5000] }, 'this session\u2019s own log shows turn/end').toBe(true)
+          |                                                                                                                       ^
+      973 |   } catch (error) {
+      974 |     // #61a, aimed at the rig: a poll that gives up after twelve minutes must not leave "which of
+      975 |     // these four facts was wrong?" to a stranger with a zstd binary. This exact message is what
+        at newSessionWithTurn (/tmp/reanchor/tests/e2e/session.ts:972:119)
+        at /tmp/reanchor/tests/e2e/prompt-bar.spec.ts:174:17
+
+    Error Context: test-results/prompt-bar-the-suggested-n-263b9--a-human-authored-user-turn-chromium/error-context.md
+
+
+(node:1963) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[25/81] [chromium] › tests/e2e/reload-after-restart.spec.ts:38:3 › a continued child survives a host restart (#319) › cold-loads on a fresh host process: its history renders
+(node:2153) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[26/81] [chromium] › tests/e2e/rules.spec.ts:37:1 › a rule proposed and approved in the UI renders verbatim into the next continuation
+[chromium] › tests/e2e/prompt-off.spec.ts:13:1 › a session with no defining model gets no suggested-next-step bar
+e2e: turn poll failed after 420000ms — sid=session-56e86e34-e56a-47ea-a0d1-284cf2bd665b preSeq=0 needle="Reply with exactly: OK" home=[]
+
+  12) [chromium] › tests/e2e/prompt-off.spec.ts:13:1 › a session with no defining model gets no suggested-next-step bar 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+    Call Log:
+    - Test timeout of 30000ms exceeded
+
+       at session.ts:972
+
+      970 |   }
+      971 |   try {
+    > 972 |     await expect.poll(turnSeen, { timeout: turnMs, intervals: [5000] }, 'this session\u2019s own log shows turn/end').toBe(true)
+          |                                                                                                                       ^
+      973 |   } catch (error) {
+      974 |     // #61a, aimed at the rig: a poll that gives up after twelve minutes must not leave "which of
+      975 |     // these four facts was wrong?" to a stranger with a zstd binary. This exact message is what
+        at newSessionWithTurn (/tmp/reanchor/tests/e2e/session.ts:972:119)
+        at /tmp/reanchor/tests/e2e/prompt-off.spec.ts:16:3
+
+    Error Context: test-results/prompt-off-a-session-with--83bc0--no-suggested-next-step-bar-chromium/error-context.md
+
+
+(node:2376) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[27/81] [chromium] › tests/e2e/subagent-fanout.spec.ts:50:1 › a parent fans out two subagent readers whose papers exceed their own windows; reports come back and synthesize
+  13) [chromium] › tests/e2e/reload-after-restart.spec.ts:38:3 › a continued child survives a host restart (#319) › cold-loads on a fresh host process: its history renders 
+
+    Error: user message rendered (submit worked)
+
+    expect(locator).toBeVisible() failed
+
+    Locator: getByText('Name one HTTP redirect status ').first()
+    Expected: visible
+    Timeout: 30000ms
+    Error: element(s) not found
+
+    Call log:
+      - user message rendered (submit worked) getByText('Name one HTTP redirect status ').first() with timeout 30000ms
+      - waiting for getByText('Name one HTTP redirect status ').first()
+
+
+       at session.ts:930
+
+      928 |     return t !== '' && humanMessageCarries(t, question)
+      929 |   })
+    > 930 |   await expect(page.getByText(question.slice(0, 30), { exact: false }).first(), 'user message rendered (submit worked)').toBeVisible({ timeout: 30_000 })
+          |                                                                                                                          ^
+      931 |   // drafts can persist under a FRESH id on first submit — re-read after the
+      932 |   // send and adopt a rotation (measured: pre-send localStorage is the draft)
+      933 |   // #77's lesson, applied to the rig itself: the VIEW is not the truth. On a PRISTINE home the
+        at newSessionWithTurn (/tmp/reanchor/tests/e2e/session.ts:930:122)
+        at /tmp/reanchor/tests/e2e/reload-after-restart.spec.ts:49:5
+
+    Error Context: test-results/reload-after-restart-a-con-2f3fb-process-its-history-renders-chromium/error-context.md
+
+
+  14) [chromium] › tests/e2e/rules.spec.ts:37:1 › a rule proposed and approved in the UI renders verbatim into the next continuation 
+
+    Error: user message rendered (submit worked)
+
+    expect(locator).toBeVisible() failed
+
+    Locator: getByText('Reply with exactly one short s').first()
+    Expected: visible
+    Timeout: 30000ms
+    Error: element(s) not found
+
+    Call log:
+      - user message rendered (submit worked) getByText('Reply with exactly one short s').first() with timeout 30000ms
+      - waiting for getByText('Reply with exactly one short s').first()
+
+
+       at session.ts:930
+
+      928 |     return t !== '' && humanMessageCarries(t, question)
+      929 |   })
+    > 930 |   await expect(page.getByText(question.slice(0, 30), { exact: false }).first(), 'user message rendered (submit worked)').toBeVisible({ timeout: 30_000 })
+          |                                                                                                                          ^
+      931 |   // drafts can persist under a FRESH id on first submit — re-read after the
+      932 |   // send and adopt a rotation (measured: pre-send localStorage is the draft)
+      933 |   // #77's lesson, applied to the rig itself: the VIEW is not the truth. On a PRISTINE home the
+        at newSessionWithTurn (/tmp/reanchor/tests/e2e/session.ts:930:122)
+        at /tmp/reanchor/tests/e2e/rules.spec.ts:43:15
+
+    Error Context: test-results/rules-a-rule-proposed-and--0b7eb--into-the-next-continuation-chromium/error-context.md
+
+
+(node:2483) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[28/81] [firefox] › tests/e2e/a-knowledge-loop.spec.ts:40:1 › the knowledge loop end to end over a real git remote, from the browser
+  15) [firefox] › tests/e2e/a-knowledge-loop.spec.ts:40:1 › the knowledge loop end to end over a real git remote, from the browser 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/firefox-1555/firefox/firefox
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/a-knowledge-loop-the-knowl-2ce5f-git-remote-from-the-browser-firefox/error-context.md
+
+
+(node:2491) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[29/81] [firefox] › tests/e2e/artifact-arrival.spec.ts:34:1 › one oversized read is artifacted at arrival, never prefilled, and answered through chapters_artifact
+  16) [firefox] › tests/e2e/artifact-arrival.spec.ts:34:1 › one oversized read is artifacted at arrival, never prefilled, and answered through chapters_artifact 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/firefox-1555/firefox/firefox
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/artifact-arrival-one-overs-ac10f-d-through-chapters-artifact-firefox/error-context.md
+
+
+(node:2503) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[30/81] [firefox] › tests/e2e/cache-trajectory.spec.ts:75:1 › a serial session cache-warms: hit rate rises and cacheRead grows with the conversation
+  17) [firefox] › tests/e2e/cache-trajectory.spec.ts:75:1 › a serial session cache-warms: hit rate rises and cacheRead grows with the conversation 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/firefox-1555/firefox/firefox
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/cache-trajectory-a-serial--cb405-grows-with-the-conversation-firefox/error-context.md
+
+
+(node:2515) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[31/81] [firefox] › tests/e2e/clone-async.test.ts:7:1 › clone completes without blocking the event loop
+(node:2527) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[32/81] [firefox] › tests/e2e/composed-discussion.spec.ts:113:3 › composed checkpoints from live discussion (#420/C3) › a pressure crossing that follows real turn boundaries yields a COMPOSED (>=2-chapter) checkpoint whose boundary aligns with a topic transition
+  18) [firefox] › tests/e2e/composed-discussion.spec.ts:113:3 › composed checkpoints from live discussion (#420/C3) › a pressure crossing that follows real turn boundaries yields a COMPOSED (>=2-chapter) checkpoint whose boundary aligns with a topic transition 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/firefox-1555/firefox/firefox
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/composed-discussion-compos-e70cc-gns-with-a-topic-transition-firefox/error-context.md
+
+
+(node:2547) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[33/81] [firefox] › tests/e2e/discovery.spec.ts:14:1 › discover the live UI surface
+  19) [firefox] › tests/e2e/discovery.spec.ts:14:1 › discover the live UI surface ──────────────────
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/firefox-1555/firefox/firefox
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/discovery-discover-the-live-UI-surface-firefox/error-context.md
+
+
+(node:2561) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[34/81] [firefox] › tests/e2e/enrich.spec.ts:25:1 › an archived chapter enriches through the ladder with the body provably untouched
+  20) [firefox] › tests/e2e/enrich.spec.ts:25:1 › an archived chapter enriches through the ladder with the body provably untouched 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/firefox-1555/firefox/firefox
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/enrich-an-archived-chapter-120bf-the-body-provably-untouched-firefox/error-context.md
+
+
+(node:2573) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[35/81] [firefox] › tests/e2e/example.spec.ts:3:1 › has title
+  21) [firefox] › tests/e2e/example.spec.ts:3:1 › has title ────────────────────────────────────────
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/firefox-1555/firefox/firefox
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/example-has-title-firefox/error-context.md
+
+
+(node:2585) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[36/81] [firefox] › tests/e2e/example.spec.ts:10:1 › get started link
+  22) [firefox] › tests/e2e/example.spec.ts:10:1 › get started link ────────────────────────────────
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/firefox-1555/firefox/firefox
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/example-get-started-link-firefox/error-context.md
+
+
+[37/81] [firefox] › tests/e2e/fork-button.spec.ts:34:1 › the fork action keeps its promises: ours visible, native hidden, click forks and SWITCHES
+  23) [firefox] › tests/e2e/fork-button.spec.ts:34:1 › the fork action keeps its promises: ours visible, native hidden, click forks and SWITCHES 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/firefox-1555/firefox/firefox
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/fork-button-the-fork-actio-faef6-en-click-forks-and-SWITCHES-firefox/error-context.md
+
+
+(node:2597) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[38/81] [firefox] › tests/e2e/explore.spec.ts:15:1 › explore a live session with one real turn
+  24) [firefox] › tests/e2e/explore.spec.ts:15:1 › explore a live session with one real turn ───────
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/firefox-1555/firefox/firefox
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/explore-explore-a-live-session-with-one-real-turn-firefox/error-context.md
+
+
+(node:2616) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[39/81] [firefox] › tests/e2e/model-activities-live.spec.ts:112:1 › enrichment enriches, mining mines with a warrant, view reads it whole, and /chapters-models feeds a setter
+  25) [firefox] › tests/e2e/model-activities-live.spec.ts:112:1 › enrichment enriches, mining mines with a warrant, view reads it whole, and /chapters-models feeds a setter 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/firefox-1555/firefox/firefox
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/model-activities-live-enri-ca2dc-pters-models-feeds-a-setter-firefox/error-context.md
+
+
+(node:2628) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[40/81] [firefox] › tests/e2e/oversized-turn.spec.ts:105:1 › a single turn that outgrows the context window is compacted repeatedly, loses nothing, and the session stays healthy
+  26) [firefox] › tests/e2e/oversized-turn.spec.ts:105:1 › a single turn that outgrows the context window is compacted repeatedly, loses nothing, and the session stays healthy 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/firefox-1555/firefox/firefox
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/oversized-turn-a-single-tu-c36a3-d-the-session-stays-healthy-firefox/error-context.md
+
+
+(node:2640) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[41/81] [firefox] › tests/e2e/plans.spec.ts:139:1 › an approved plan is archived whole, a continuation carries it as a directive, and a branch inherits it as history
+  27) [firefox] › tests/e2e/plans.spec.ts:139:1 › an approved plan is archived whole, a continuation carries it as a directive, and a branch inherits it as history 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/firefox-1555/firefox/firefox
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/plans-an-approved-plan-is--433e2-anch-inherits-it-as-history-firefox/error-context.md
+
+
+(node:2652) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[42/81] [firefox] › tests/e2e/preset-visibility-live.spec.ts:104:3 › door buttons follow the composed preset (#372) › chapters session renders the door rows; a standard session does not
+  28) [firefox] › tests/e2e/preset-visibility-live.spec.ts:104:3 › door buttons follow the composed preset (#372) › chapters session renders the door rows; a standard session does not 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/firefox-1555/firefox/firefox
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/preset-visibility-live-doo-c2a37-a-standard-session-does-not-firefox/error-context.md
+
+
+(node:2664) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[43/81] [firefox] › tests/e2e/prompt-bar.spec.ts:51:3 › the suggested-next-step bar docked above the composer › it registers into the composer dock and is visible without hovering anything
+  29) [firefox] › tests/e2e/prompt-bar.spec.ts:51:3 › the suggested-next-step bar docked above the composer › it registers into the composer dock and is visible without hovering anything 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/firefox-1555/firefox/firefox
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/prompt-bar-the-suggested-n-975b1-e-without-hovering-anything-firefox/error-context.md
+
+
+(node:2676) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[44/81] [firefox] › tests/e2e/prompt-bar.spec.ts:80:3 › the suggested-next-step bar docked above the composer › it offers the three actions the design promises
+  30) [firefox] › tests/e2e/prompt-bar.spec.ts:80:3 › the suggested-next-step bar docked above the composer › it offers the three actions the design promises 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/firefox-1555/firefox/firefox
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/prompt-bar-the-suggested-n-e4881-actions-the-design-promises-firefox/error-context.md
+
+
+(node:2688) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[45/81] [firefox] › tests/e2e/prompt-bar.spec.ts:101:3 › the suggested-next-step bar docked above the composer › clicking the expanded prompt puts the WHOLE prompt in the composer for editing
+  31) [firefox] › tests/e2e/prompt-bar.spec.ts:101:3 › the suggested-next-step bar docked above the composer › clicking the expanded prompt puts the WHOLE prompt in the composer for editing 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/firefox-1555/firefox/firefox
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/prompt-bar-the-suggested-n-55ca2-in-the-composer-for-editing-firefox/error-context.md
+
+
+(node:2700) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[46/81] [firefox] › tests/e2e/prompt-bar.spec.ts:170:3 › the suggested-next-step bar docked above the composer › Run submits the offer as a human-authored user turn
+  32) [firefox] › tests/e2e/prompt-bar.spec.ts:170:3 › the suggested-next-step bar docked above the composer › Run submits the offer as a human-authored user turn 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/firefox-1555/firefox/firefox
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/prompt-bar-the-suggested-n-263b9--a-human-authored-user-turn-firefox/error-context.md
+
+
+(node:2712) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[47/81] [firefox] › tests/e2e/prompt-goal-live.spec.ts:37:1 › arming the bar's Autorun takes the continuation away from an active goal
+  33) [firefox] › tests/e2e/prompt-goal-live.spec.ts:37:1 › arming the bar's Autorun takes the continuation away from an active goal 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/firefox-1555/firefox/firefox
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/prompt-goal-live-arming-th-ad5c4-on-away-from-an-active-goal-firefox/error-context.md
+
+
+(node:2724) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[48/81] [firefox] › tests/e2e/prompt-goal-live.spec.ts:71:1 › clearing the goal leaves the bar offering a suggestion on the next turn
+  34) [firefox] › tests/e2e/prompt-goal-live.spec.ts:71:1 › clearing the goal leaves the bar offering a suggestion on the next turn 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/firefox-1555/firefox/firefox
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/prompt-goal-live-clearing--cb17c-suggestion-on-the-next-turn-firefox/error-context.md
+
+
+(node:2736) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[49/81] [firefox] › tests/e2e/prompt-goal-live.spec.ts:129:1 › the continuation child of an ACTIVE-goal session is born with the goal re-armed (#349, live host)
+(node:2748) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+  35) [firefox] › tests/e2e/prompt-goal-live.spec.ts:129:1 › the continuation child of an ACTIVE-goal session is born with the goal re-armed (#349, live host) 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/firefox-1555/firefox/firefox
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/prompt-goal-live-the-conti-e1a3f-oal-re-armed-349-live-host--firefox/error-context.md
+
+
+[50/81] [firefox] › tests/e2e/prompt-off-revival.spec.ts:45:3 › a persisted off surviving a reload revives (#276) › push hydration overrides the stale cached off — no pull exists to revive the bar (#658)
+  36) [firefox] › tests/e2e/prompt-off-revival.spec.ts:45:3 › a persisted off surviving a reload revives (#276) › push hydration overrides the stale cached off — no pull exists to revive the bar (#658) 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/firefox-1555/firefox/firefox
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/prompt-off-revival-a-persi-9ad6f-ists-to-revive-the-bar-658--firefox/error-context.md
+
+
+(node:2760) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[51/81] [firefox] › tests/e2e/prompt-off.spec.ts:13:1 › a session with no defining model gets no suggested-next-step bar
+(node:2771) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+  37) [firefox] › tests/e2e/prompt-off.spec.ts:13:1 › a session with no defining model gets no suggested-next-step bar 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/firefox-1555/firefox/firefox
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/prompt-off-a-session-with--83bc0--no-suggested-next-step-bar-firefox/error-context.md
+
+
+[52/81] [firefox] › tests/e2e/reload-after-restart.spec.ts:38:3 › a continued child survives a host restart (#319) › cold-loads on a fresh host process: its history renders
+  38) [firefox] › tests/e2e/reload-after-restart.spec.ts:38:3 › a continued child survives a host restart (#319) › cold-loads on a fresh host process: its history renders 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/firefox-1555/firefox/firefox
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/reload-after-restart-a-con-2f3fb-process-its-history-renders-firefox/error-context.md
+
+
+(node:2784) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[53/81] [firefox] › tests/e2e/rules.spec.ts:37:1 › a rule proposed and approved in the UI renders verbatim into the next continuation
+(node:2795) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+  39) [firefox] › tests/e2e/rules.spec.ts:37:1 › a rule proposed and approved in the UI renders verbatim into the next continuation 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/firefox-1555/firefox/firefox
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/rules-a-rule-proposed-and--0b7eb--into-the-next-continuation-firefox/error-context.md
+
+
+[54/81] [firefox] › tests/e2e/subagent-fanout.spec.ts:50:1 › a parent fans out two subagent readers whose papers exceed their own windows; reports come back and synthesize
+  40) [firefox] › tests/e2e/subagent-fanout.spec.ts:50:1 › a parent fans out two subagent readers whose papers exceed their own windows; reports come back and synthesize 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/firefox-1555/firefox/firefox
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/subagent-fanout-a-parent-f-b4bac-ts-come-back-and-synthesize-firefox/error-context.md
+
+
+(node:2808) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+(node:2819) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[55/81] [webkit] › tests/e2e/a-knowledge-loop.spec.ts:40:1 › the knowledge loop end to end over a real git remote, from the browser
+  41) [webkit] › tests/e2e/a-knowledge-loop.spec.ts:40:1 › the knowledge loop end to end over a real git remote, from the browser 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/webkit-2370/pw_run.sh
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/a-knowledge-loop-the-knowl-2ce5f-git-remote-from-the-browser-webkit/error-context.md
+
+
+[56/81] [webkit] › tests/e2e/artifact-arrival.spec.ts:34:1 › one oversized read is artifacted at arrival, never prefilled, and answered through chapters_artifact
+  42) [webkit] › tests/e2e/artifact-arrival.spec.ts:34:1 › one oversized read is artifacted at arrival, never prefilled, and answered through chapters_artifact 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/webkit-2370/pw_run.sh
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/artifact-arrival-one-overs-ac10f-d-through-chapters-artifact-webkit/error-context.md
+
+
+(node:2836) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[57/81] [webkit] › tests/e2e/cache-trajectory.spec.ts:75:1 › a serial session cache-warms: hit rate rises and cacheRead grows with the conversation
+(node:2843) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+  43) [webkit] › tests/e2e/cache-trajectory.spec.ts:75:1 › a serial session cache-warms: hit rate rises and cacheRead grows with the conversation 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/webkit-2370/pw_run.sh
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/cache-trajectory-a-serial--cb405-grows-with-the-conversation-webkit/error-context.md
+
+
+[58/81] [webkit] › tests/e2e/clone-async.test.ts:7:1 › clone completes without blocking the event loop
+(node:2860) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[59/81] [webkit] › tests/e2e/composed-discussion.spec.ts:113:3 › composed checkpoints from live discussion (#420/C3) › a pressure crossing that follows real turn boundaries yields a COMPOSED (>=2-chapter) checkpoint whose boundary aligns with a topic transition
+  44) [webkit] › tests/e2e/composed-discussion.spec.ts:113:3 › composed checkpoints from live discussion (#420/C3) › a pressure crossing that follows real turn boundaries yields a COMPOSED (>=2-chapter) checkpoint whose boundary aligns with a topic transition 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/webkit-2370/pw_run.sh
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/composed-discussion-compos-e70cc-gns-with-a-topic-transition-webkit/error-context.md
+
+
+(node:2876) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[60/81] [webkit] › tests/e2e/discovery.spec.ts:14:1 › discover the live UI surface
+  45) [webkit] › tests/e2e/discovery.spec.ts:14:1 › discover the live UI surface ───────────────────
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/webkit-2370/pw_run.sh
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/discovery-discover-the-live-UI-surface-webkit/error-context.md
+
+
+(node:2890) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[61/81] [webkit] › tests/e2e/enrich.spec.ts:25:1 › an archived chapter enriches through the ladder with the body provably untouched
+[62/81] [webkit] › tests/e2e/example.spec.ts:3:1 › has title
+  46) [webkit] › tests/e2e/enrich.spec.ts:25:1 › an archived chapter enriches through the ladder with the body provably untouched 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/webkit-2370/pw_run.sh
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/enrich-an-archived-chapter-120bf-the-body-provably-untouched-webkit/error-context.md
+
+
+  47) [webkit] › tests/e2e/example.spec.ts:3:1 › has title ─────────────────────────────────────────
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/webkit-2370/pw_run.sh
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/example-has-title-webkit/error-context.md
+
+
+(node:2913) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+(node:2914) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[63/81] [webkit] › tests/e2e/example.spec.ts:10:1 › get started link
+[64/81] [webkit] › tests/e2e/explore.spec.ts:15:1 › explore a live session with one real turn
+  48) [webkit] › tests/e2e/example.spec.ts:10:1 › get started link ─────────────────────────────────
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/webkit-2370/pw_run.sh
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/example-get-started-link-webkit/error-context.md
+
+
+  49) [webkit] › tests/e2e/explore.spec.ts:15:1 › explore a live session with one real turn ────────
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/webkit-2370/pw_run.sh
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/explore-explore-a-live-session-with-one-real-turn-webkit/error-context.md
+
+
+(node:2937) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+(node:2944) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[65/81] [webkit] › tests/e2e/fork-button.spec.ts:34:1 › the fork action keeps its promises: ours visible, native hidden, click forks and SWITCHES
+  50) [webkit] › tests/e2e/fork-button.spec.ts:34:1 › the fork action keeps its promises: ours visible, native hidden, click forks and SWITCHES 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/webkit-2370/pw_run.sh
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/fork-button-the-fork-actio-faef6-en-click-forks-and-SWITCHES-webkit/error-context.md
+
+
+[66/81] [webkit] › tests/e2e/model-activities-live.spec.ts:112:1 › enrichment enriches, mining mines with a warrant, view reads it whole, and /chapters-models feeds a setter
+  51) [webkit] › tests/e2e/model-activities-live.spec.ts:112:1 › enrichment enriches, mining mines with a warrant, view reads it whole, and /chapters-models feeds a setter 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/webkit-2370/pw_run.sh
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/model-activities-live-enri-ca2dc-pters-models-feeds-a-setter-webkit/error-context.md
+
+
+(node:2961) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[67/81] [webkit] › tests/e2e/oversized-turn.spec.ts:105:1 › a single turn that outgrows the context window is compacted repeatedly, loses nothing, and the session stays healthy
+(node:2968) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+  52) [webkit] › tests/e2e/oversized-turn.spec.ts:105:1 › a single turn that outgrows the context window is compacted repeatedly, loses nothing, and the session stays healthy 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/webkit-2370/pw_run.sh
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/oversized-turn-a-single-tu-c36a3-d-the-session-stays-healthy-webkit/error-context.md
+
+
+[68/81] [webkit] › tests/e2e/plans.spec.ts:139:1 › an approved plan is archived whole, a continuation carries it as a directive, and a branch inherits it as history
+  53) [webkit] › tests/e2e/plans.spec.ts:139:1 › an approved plan is archived whole, a continuation carries it as a directive, and a branch inherits it as history 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/webkit-2370/pw_run.sh
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/plans-an-approved-plan-is--433e2-anch-inherits-it-as-history-webkit/error-context.md
+
+
+(node:2981) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+(node:2992) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[69/81] [webkit] › tests/e2e/preset-visibility-live.spec.ts:104:3 › door buttons follow the composed preset (#372) › chapters session renders the door rows; a standard session does not
+  54) [webkit] › tests/e2e/preset-visibility-live.spec.ts:104:3 › door buttons follow the composed preset (#372) › chapters session renders the door rows; a standard session does not 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/webkit-2370/pw_run.sh
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/preset-visibility-live-doo-c2a37-a-standard-session-does-not-webkit/error-context.md
+
+
+[70/81] [webkit] › tests/e2e/prompt-bar.spec.ts:51:3 › the suggested-next-step bar docked above the composer › it registers into the composer dock and is visible without hovering anything
+  55) [webkit] › tests/e2e/prompt-bar.spec.ts:51:3 › the suggested-next-step bar docked above the composer › it registers into the composer dock and is visible without hovering anything 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/webkit-2370/pw_run.sh
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/prompt-bar-the-suggested-n-975b1-e-without-hovering-anything-webkit/error-context.md
+
+
+(node:3009) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[71/81] [webkit] › tests/e2e/prompt-bar.spec.ts:80:3 › the suggested-next-step bar docked above the composer › it offers the three actions the design promises
+(node:3016) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+  56) [webkit] › tests/e2e/prompt-bar.spec.ts:80:3 › the suggested-next-step bar docked above the composer › it offers the three actions the design promises 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/webkit-2370/pw_run.sh
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/prompt-bar-the-suggested-n-e4881-actions-the-design-promises-webkit/error-context.md
+
+
+[72/81] [webkit] › tests/e2e/prompt-bar.spec.ts:101:3 › the suggested-next-step bar docked above the composer › clicking the expanded prompt puts the WHOLE prompt in the composer for editing
+  57) [webkit] › tests/e2e/prompt-bar.spec.ts:101:3 › the suggested-next-step bar docked above the composer › clicking the expanded prompt puts the WHOLE prompt in the composer for editing 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/webkit-2370/pw_run.sh
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/prompt-bar-the-suggested-n-55ca2-in-the-composer-for-editing-webkit/error-context.md
+
+
+(node:3029) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[73/81] [webkit] › tests/e2e/prompt-bar.spec.ts:170:3 › the suggested-next-step bar docked above the composer › Run submits the offer as a human-authored user turn
+(node:3040) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+  58) [webkit] › tests/e2e/prompt-bar.spec.ts:170:3 › the suggested-next-step bar docked above the composer › Run submits the offer as a human-authored user turn 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/webkit-2370/pw_run.sh
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/prompt-bar-the-suggested-n-263b9--a-human-authored-user-turn-webkit/error-context.md
+
+
+[74/81] [webkit] › tests/e2e/prompt-goal-live.spec.ts:37:1 › arming the bar's Autorun takes the continuation away from an active goal
+  59) [webkit] › tests/e2e/prompt-goal-live.spec.ts:37:1 › arming the bar's Autorun takes the continuation away from an active goal 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/webkit-2370/pw_run.sh
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/prompt-goal-live-arming-th-ad5c4-on-away-from-an-active-goal-webkit/error-context.md
+
+
+(node:3053) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[75/81] [webkit] › tests/e2e/prompt-goal-live.spec.ts:71:1 › clearing the goal leaves the bar offering a suggestion on the next turn
+(node:3064) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+  60) [webkit] › tests/e2e/prompt-goal-live.spec.ts:71:1 › clearing the goal leaves the bar offering a suggestion on the next turn 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/webkit-2370/pw_run.sh
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/prompt-goal-live-clearing--cb17c-suggestion-on-the-next-turn-webkit/error-context.md
+
+
+[76/81] [webkit] › tests/e2e/prompt-goal-live.spec.ts:129:1 › the continuation child of an ACTIVE-goal session is born with the goal re-armed (#349, live host)
+  61) [webkit] › tests/e2e/prompt-goal-live.spec.ts:129:1 › the continuation child of an ACTIVE-goal session is born with the goal re-armed (#349, live host) 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/webkit-2370/pw_run.sh
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/prompt-goal-live-the-conti-e1a3f-oal-re-armed-349-live-host--webkit/error-context.md
+
+
+(node:3077) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[77/81] [webkit] › tests/e2e/prompt-off-revival.spec.ts:45:3 › a persisted off surviving a reload revives (#276) › push hydration overrides the stale cached off — no pull exists to revive the bar (#658)
+(node:3088) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+  62) [webkit] › tests/e2e/prompt-off-revival.spec.ts:45:3 › a persisted off surviving a reload revives (#276) › push hydration overrides the stale cached off — no pull exists to revive the bar (#658) 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/webkit-2370/pw_run.sh
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/prompt-off-revival-a-persi-9ad6f-ists-to-revive-the-bar-658--webkit/error-context.md
+
+
+[78/81] [webkit] › tests/e2e/prompt-off.spec.ts:13:1 › a session with no defining model gets no suggested-next-step bar
+  63) [webkit] › tests/e2e/prompt-off.spec.ts:13:1 › a session with no defining model gets no suggested-next-step bar 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/webkit-2370/pw_run.sh
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/prompt-off-a-session-with--83bc0--no-suggested-next-step-bar-webkit/error-context.md
+
+
+(node:3101) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[79/81] [webkit] › tests/e2e/reload-after-restart.spec.ts:38:3 › a continued child survives a host restart (#319) › cold-loads on a fresh host process: its history renders
+(node:3112) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+  64) [webkit] › tests/e2e/reload-after-restart.spec.ts:38:3 › a continued child survives a host restart (#319) › cold-loads on a fresh host process: its history renders 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/webkit-2370/pw_run.sh
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/reload-after-restart-a-con-2f3fb-process-its-history-renders-webkit/error-context.md
+
+
+[80/81] [webkit] › tests/e2e/rules.spec.ts:37:1 › a rule proposed and approved in the UI renders verbatim into the next continuation
+  65) [webkit] › tests/e2e/rules.spec.ts:37:1 › a rule proposed and approved in the UI renders verbatim into the next continuation 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/webkit-2370/pw_run.sh
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/rules-a-rule-proposed-and--0b7eb--into-the-next-continuation-webkit/error-context.md
+
+
+(node:3125) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[81/81] [webkit] › tests/e2e/subagent-fanout.spec.ts:50:1 › a parent fans out two subagent readers whose papers exceed their own windows; reports come back and synthesize
+  66) [webkit] › tests/e2e/subagent-fanout.spec.ts:50:1 › a parent fans out two subagent readers whose papers exceed their own windows; reports come back and synthesize 
+
+    Error: browserType.launch: Executable doesn't exist at /tmp/reanchor/var/ms-playwright/webkit-2370/pw_run.sh
+    ╔════════════════════════════════════════════════════════════╗
+    ║ Looks like Playwright was just installed or updated.       ║
+    ║ Please run the following command to download new browsers: ║
+    ║                                                            ║
+    ║     npx playwright install                                 ║
+    ║                                                            ║
+    ║ <3 Playwright Team                                         ║
+    ╚════════════════════════════════════════════════════════════╝
+
+    Error Context: test-results/subagent-fanout-a-parent-f-b4bac-ts-come-back-and-synthesize-webkit/error-context.md
+
+
+[chromium] › tests/e2e/enrich.spec.ts:25:1 › an archived chapter enriches through the ladder with the body provably untouched
+e2e: turn poll failed after 420000ms — sid=session-08230194-32c1-4ebb-960b-5127df676e94 preSeq=0 needle="What does the read tool do? One sentence" home=[]
+
+  67) [chromium] › tests/e2e/enrich.spec.ts:25:1 › an archived chapter enriches through the ladder with the body provably untouched 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+    Call Log:
+    - Timeout 420000ms exceeded while waiting on the predicate
+
+       at session.ts:972
+
+      970 |   }
+      971 |   try {
+    > 972 |     await expect.poll(turnSeen, { timeout: turnMs, intervals: [5000] }, 'this session\u2019s own log shows turn/end').toBe(true)
+          |                                                                                                                       ^
+      973 |   } catch (error) {
+      974 |     // #61a, aimed at the rig: a poll that gives up after twelve minutes must not leave "which of
+      975 |     // these four facts was wrong?" to a stranger with a zstd binary. This exact message is what
+        at newSessionWithTurn (/tmp/reanchor/tests/e2e/session.ts:972:119)
+        at /tmp/reanchor/tests/e2e/enrich.spec.ts:35:15
+
+    Error Context: test-results/enrich-an-archived-chapter-120bf-the-body-provably-untouched-chromium/error-context.md
+
+
+[chromium] › tests/e2e/prompt-goal-live.spec.ts:37:1 › arming the bar's Autorun takes the continuation away from an active goal
+e2e: turn poll failed after 420000ms — sid=session-832ac8ae-b796-43d9-8087-4ed408bdff51 preSeq=0 needle="Reply with exactly: OK" home=[]
+
+[chromium] › tests/e2e/prompt-goal-live.spec.ts:71:1 › clearing the goal leaves the bar offering a suggestion on the next turn
+e2e: turn poll failed after 420000ms — sid=session-832ac8ae-b796-43d9-8087-4ed408bdff51 preSeq=0 needle="Reply with exactly: OK" home=[]
+
+  68) [chromium] › tests/e2e/prompt-goal-live.spec.ts:71:1 › clearing the goal leaves the bar offering a suggestion on the next turn 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+    Call Log:
+    - Test timeout of 420000ms exceeded
+
+       at session.ts:972
+
+      970 |   }
+      971 |   try {
+    > 972 |     await expect.poll(turnSeen, { timeout: turnMs, intervals: [5000] }, 'this session\u2019s own log shows turn/end').toBe(true)
+          |                                                                                                                       ^
+      973 |   } catch (error) {
+      974 |     // #61a, aimed at the rig: a poll that gives up after twelve minutes must not leave "which of
+      975 |     // these four facts was wrong?" to a stranger with a zstd binary. This exact message is what
+        at newSessionWithTurn (/tmp/reanchor/tests/e2e/session.ts:972:119)
+        at /tmp/reanchor/tests/e2e/prompt-goal-live.spec.ts:73:15
+
+    Error Context: test-results/prompt-goal-live-clearing--cb17c-suggestion-on-the-next-turn-chromium/error-context.md
+
+
+  69) [chromium] › tests/e2e/prompt-goal-live.spec.ts:37:1 › arming the bar's Autorun takes the continuation away from an active goal 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+    Call Log:
+    - Test timeout of 420000ms exceeded
+
+       at session.ts:972
+
+      970 |   }
+      971 |   try {
+    > 972 |     await expect.poll(turnSeen, { timeout: turnMs, intervals: [5000] }, 'this session\u2019s own log shows turn/end').toBe(true)
+          |                                                                                                                       ^
+      973 |   } catch (error) {
+      974 |     // #61a, aimed at the rig: a poll that gives up after twelve minutes must not leave "which of
+      975 |     // these four facts was wrong?" to a stranger with a zstd binary. This exact message is what
+        at newSessionWithTurn (/tmp/reanchor/tests/e2e/session.ts:972:119)
+        at /tmp/reanchor/tests/e2e/prompt-goal-live.spec.ts:39:15
+
+    Error Context: test-results/prompt-goal-live-arming-th-ad5c4-on-away-from-an-active-goal-chromium/error-context.md
+
+
+[chromium] › tests/e2e/prompt-off-revival.spec.ts:45:3 › a persisted off surviving a reload revives (#276) › push hydration overrides the stale cached off — no pull exists to revive the bar (#658)
+e2e: turn poll failed after 420000ms — sid=session-56e86e34-e56a-47ea-a0d1-284cf2bd665b preSeq=0 needle="Reply with exactly: OK" home=[]
+
+  70) [chromium] › tests/e2e/prompt-off-revival.spec.ts:45:3 › a persisted off surviving a reload revives (#276) › push hydration overrides the stale cached off — no pull exists to revive the bar (#658) 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+    Call Log:
+    - Timeout 420000ms exceeded while waiting on the predicate
+
+       at session.ts:972
+
+      970 |   }
+      971 |   try {
+    > 972 |     await expect.poll(turnSeen, { timeout: turnMs, intervals: [5000] }, 'this session\u2019s own log shows turn/end').toBe(true)
+          |                                                                                                                       ^
+      973 |   } catch (error) {
+      974 |     // #61a, aimed at the rig: a poll that gives up after twelve minutes must not leave "which of
+      975 |     // these four facts was wrong?" to a stranger with a zstd binary. This exact message is what
+        at newSessionWithTurn (/tmp/reanchor/tests/e2e/session.ts:972:119)
+        at /tmp/reanchor/tests/e2e/prompt-off-revival.spec.ts:53:19
+
+    Error Context: test-results/prompt-off-revival-a-persi-9ad6f-ists-to-revive-the-bar-658--chromium/error-context.md
+
+
+[chromium] › tests/e2e/a-knowledge-loop.spec.ts:40:1 › the knowledge loop end to end over a real git remote, from the browser
+e2e: turn poll failed after 720000ms — sid=session-08230194-32c1-4ebb-960b-5127df676e94 preSeq=0 needle="Which file defines the chapter composer " home=[]
+
+  71) [chromium] › tests/e2e/a-knowledge-loop.spec.ts:40:1 › the knowledge loop end to end over a real git remote, from the browser 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+    Call Log:
+    - Timeout 720000ms exceeded while waiting on the predicate
+
+       at session.ts:972
+
+      970 |   }
+      971 |   try {
+    > 972 |     await expect.poll(turnSeen, { timeout: turnMs, intervals: [5000] }, 'this session\u2019s own log shows turn/end').toBe(true)
+          |                                                                                                                       ^
+      973 |   } catch (error) {
+      974 |     // #61a, aimed at the rig: a poll that gives up after twelve minutes must not leave "which of
+      975 |     // these four facts was wrong?" to a stranger with a zstd binary. This exact message is what
+        at newSessionWithTurn (/tmp/reanchor/tests/e2e/session.ts:972:119)
+        at /tmp/reanchor/tests/e2e/a-knowledge-loop.spec.ts:67:17
+
+    Error Context: test-results/a-knowledge-loop-the-knowl-2ce5f-git-remote-from-the-browser-chromium/error-context.md
+
+
+[chromium] › tests/e2e/preset-visibility-live.spec.ts:104:3 › door buttons follow the composed preset (#372) › chapters session renders the door rows; a standard session does not
+e2e: turn poll failed after 900000ms — sid=session-d236bd28-de0e-43e3-bac3-a2fdccf40369 preSeq=0 needle="Reply with exactly the single word: CHAP" home=[]
+
+  72) [chromium] › tests/e2e/preset-visibility-live.spec.ts:104:3 › door buttons follow the composed preset (#372) › chapters session renders the door rows; a standard session does not 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+    Call Log:
+    - Timeout 900000ms exceeded while waiting on the predicate
+
+       at session.ts:972
+
+      970 |   }
+      971 |   try {
+    > 972 |     await expect.poll(turnSeen, { timeout: turnMs, intervals: [5000] }, 'this session\u2019s own log shows turn/end').toBe(true)
+          |                                                                                                                       ^
+      973 |   } catch (error) {
+      974 |     // #61a, aimed at the rig: a poll that gives up after twelve minutes must not leave "which of
+      975 |     // these four facts was wrong?" to a stranger with a zstd binary. This exact message is what
+        at newSessionWithTurn (/tmp/reanchor/tests/e2e/session.ts:972:119)
+        at /tmp/reanchor/tests/e2e/preset-visibility-live.spec.ts:117:19
+
+    Error Context: test-results/preset-visibility-live-doo-c2a37-a-standard-session-does-not-chromium/error-context.md
+
+
+[chromium] › tests/e2e/prompt-goal-live.spec.ts:129:1 › the continuation child of an ACTIVE-goal session is born with the goal re-armed (#349, live host)
+e2e: turn poll failed after 900000ms — sid=session-6d91f466-7929-40fb-9348-e771f90d8e14 preSeq=0 needle="Reply with exactly the single word: PRE-" home=[]
+
+  73) [chromium] › tests/e2e/prompt-goal-live.spec.ts:129:1 › the continuation child of an ACTIVE-goal session is born with the goal re-armed (#349, live host) 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+    Call Log:
+    - Timeout 900000ms exceeded while waiting on the predicate
+
+       at session.ts:972
+
+      970 |   }
+      971 |   try {
+    > 972 |     await expect.poll(turnSeen, { timeout: turnMs, intervals: [5000] }, 'this session\u2019s own log shows turn/end').toBe(true)
+          |                                                                                                                       ^
+      973 |   } catch (error) {
+      974 |     // #61a, aimed at the rig: a poll that gives up after twelve minutes must not leave "which of
+      975 |     // these four facts was wrong?" to a stranger with a zstd binary. This exact message is what
+        at newSessionWithTurn (/tmp/reanchor/tests/e2e/session.ts:972:119)
+        at /tmp/reanchor/tests/e2e/prompt-goal-live.spec.ts:137:15
+
+    Error Context: test-results/prompt-goal-live-the-conti-e1a3f-oal-re-armed-349-live-host--chromium/error-context.md
+
+

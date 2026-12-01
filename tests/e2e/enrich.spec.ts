@@ -50,14 +50,31 @@ test('an archived chapter enriches through the ladder with the body provably unt
   const bodyBefore = before.slice(before.indexOf('\n---\n') + 5)
 
   await typeComposer(page, '/chapters-enrich run ', deliveredFor(sid, '/chapters-enrich run '), 120_000) // #319: the child may be mid birth-ack — the composer returns when it is idle
+  // #661 re-anchor (rc.5 campaign): the ladder now enriches EVERY un-enriched chapter, and the
+  // rc.5 session grows a second chapter mid-leg (the continuation archive — the after-read saw
+  // "# Continuation: Explanation of the Read Tool — branch (1)" while bodyBefore came from the
+  // fork chapter). Re-resolving chapterFile per tick made the leg compare two DIFFERENT files:
+  // the claim "the enriched chapter's body is byte-identical" requires PINNING one file identity
+  // for before/poll/after. f is that chapter from here on, nowhere else.
   await expect.poll(() => {
-    const now = chapterFile(sid)
-    const text = now === '' ? '' : fs.readFileSync(now, 'utf8')
+    const text = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : ''
     return text.includes('generated:') ? 'yes' : ''
   }, { timeout: 420_000, intervals: [3000] }).toBe('yes')
-  const after = fs.readFileSync(chapterFile(sid), 'utf8')
+  const after = fs.readFileSync(f, 'utf8')
   expect(after).toContain('generated:')
-  expect(after.slice(after.indexOf('\n---\n') + 5)).toBe(bodyBefore, 'the verbatim body must survive the sanctioned write')
+  const bodyAfter = after.slice(after.indexOf('\n---\n') + 5)
+  if (bodyAfter !== bodyBefore) {
+    // #661 diagnostic: the exact difference, not the wall of two blobs. Length delta, first
+    // divergence index, and the bytes around it — a trailing newline, a re-rendered stub, or a
+    // real body mutation are three different findings and the raw toBe diff cannot tell them.
+    let d = 0
+    while (d < bodyBefore.length && d < bodyAfter.length && bodyBefore[d] === bodyAfter[d]) d++
+    fs.writeFileSync(path.join(ROOT, 'var', 'e2e-enrich-body-diff.json'), JSON.stringify({
+      lenBefore: bodyBefore.length, lenAfter: bodyAfter.length, firstDiff: d,
+      beforeCtx: bodyBefore.slice(Math.max(0, d - 60), d + 60), afterCtx: bodyAfter.slice(Math.max(0, d - 60), d + 60),
+    }))
+  }
+  expect(bodyAfter).toBe(bodyBefore, 'the verbatim body must stay byte-identical (var/e2e-enrich-body-diff.json names the divergence)')
   // exact provenance-chain shape (model name, newest-first) is proven at the
   // integration layer (enrich-wire.test.ts); the browser scenario proves the
   // ladder reached the durable plane through the real command + proxy path.

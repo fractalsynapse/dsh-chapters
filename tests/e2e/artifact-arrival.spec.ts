@@ -44,12 +44,28 @@ test('one oversized read is artifacted at arrival, never prefilled, and answered
 
   await openApp(page)
   const sid = await newSessionWithTurn(page,
-    'var/e2e-book.md is a large reference document. Step 1: fetch it ONCE with the read tool at offset 1, limit 2000 — which is the maximum range this host accepts, so the call SUCCEEDS and its whole body arrives at once (one call; whatever comes back is handled by the system). '
+    // #661 round 2 (CI forensics): the ABSOLUTE book path I introduced to dodge the workspace
+    // move became key poison — WORKSPACE-BLIND folds runner/home shapes but not a /tmp checkout,
+    // so the same journey keyed apart on the runner (measured: got=<WORKSPACE>/var/e2e-book.md
+    // vs stored /tmp/reanchor/…). Two fixes, applied together: the fold family now covers /tmp
+    // roots (unit-pinned), and the prompt goes back to the machine-NEUTRAL relative form — the
+    // boot seeds this checkout as the named default workspace, so it resolves everywhere.
+    // Machine bytes never belong in a tape key by route, not merely by fold.
+    'var/e2e-book.md is a large reference document. Step 1: fetch it ONCE with the read tool at offset 1, limit 2000 — which is the maximum range this host accepts, so the call SUCCEEDS and its whole body arrives at once (one call; whatever comes back is handled by the system).'
     + 'Step 2: answer with AT MOST TWO chapters_artifact calls and nothing else — first action toc for the chapter count, then action search with query "buried here" for the token. No further tool calls of any kind, and do not read the file again. '
     + 'Final answer: one short line "<count> chapters; <token>".',
     2_400_000, false) // #132: bounded to one oversized read + at most two artifact queries — the ceiling is slack for the model, not room to wander
 
-  const rows = parseRows(sessionLogTextById(sid))
+  const logText = sessionLogTextById(sid)
+  const rows = parseRows(logText)
+  // #661 diagnostic (arrival leg was red on the rc.5 boot with prunes=0): name what the read
+  // actually got BEFORE asserting — an empty text is a LOCATOR failure, a full text without
+  // prune rows is a PRODUCT failure. They wear the same face without this line.
+  fs.writeFileSync(path.join(ROOT, 'var', 'e2e-arrival-read.json'), JSON.stringify({
+    sid, textLen: logText.length, rows: rows.length,
+    types: [...new Set(rows.map((r) => r.type))].slice(0, 30),
+    hasRead: /"name":"read"|tool\/call/.test(logText),
+  }))
 
   // --- the arrival pair landed
   const prunes = rows.filter((r) => r.type === 'compaction/prune' && r.raw.includes('dsh-chapters-arrival'))

@@ -59,9 +59,14 @@ function pageMarkerSubstrings(): string[] {
   const out: string[] = []
   try {
     const lines = fs.readFileSync(CHANGELOG, 'utf8').split('\n')
-    for (const idx of [299, 899, Math.max(1200, lines.length - 12)]) {
-      const raw = (lines[idx] ?? '').trim()
-      if (raw.length >= 40) out.push(raw.slice(0, 60))
+    // #661: the frozen indices can land on blank lines when the changelog grows (measured: two of
+    // three came up empty on the 0.2.73-era file). Walk FORWARD to the nearest substantial line —
+    // the probe stays a slice of real prose, it just stops assuming byte offsets.
+    for (const start of [299, 899, Math.max(1200, lines.length - 12)]) {
+      for (let k = start; k < Math.min(start + 40, lines.length); k++) {
+        const raw = (lines[k] ?? '').trim()
+        if (raw.length >= 40) { out.push(raw.slice(0, 60)); break }
+      }
     }
   } catch { /* the probe degrades: the compaction poll remains the real gate */ }
   return out
@@ -141,11 +146,22 @@ test.describe('composed checkpoints from live discussion (#420/C3)', () => {
     // compliance (RECORD/live only — see the replay-discipline header): a slice that exists only in
     // the changelog's MIDDLE pages must arrive in the durable bytes (tool results live there),
     // proving the file actually landed on the surface before we wait for relief.
+    // #661 re-anchor: the boot now SEEDS this checkout as the workspace's named default (rc.5
+    // re-resolved it to Documents/deepseek-harness/default-workspace and every relative read
+    // returned not-found stubs — the probes could never match), so the original claim is back.
+    // Kept from the campaign, both real: (a) the durable JSONL escapes double quotes, so match
+    // plain AND JSON-serialized forms; (b) frozen line indices can land on blanks as the
+    // changelog grows — pageMarkerSubstrings now walks to the nearest substantial line.
     if ((process.env.E2E_MODEL ?? 'live') !== 'replay') {
       const probes = pageMarkerSubstrings()
       await expect.poll(() => {
         const raw = sessionLogTextById(sid)
-        return probes.length === 0 || probes.some((m) => raw.includes(m))
+        for (const l of raw.split('\n')) {
+          if (!l.includes('"tool/result"')) continue
+          if (probes.length === 0) return true
+          if (probes.some((m) => l.includes(m) || l.includes(JSON.stringify(m).slice(1, -1)))) return true
+        }
+        return false
       }, { timeout: 1_200_000, intervals: [10_000] }).toBe(true)
     }
 

@@ -201,11 +201,19 @@ export async function focusComposer(page: Page, waitMs = 15_000): Promise<void> 
   // task…' in a live conversation, 'Describe what you want to build…' in a
   // pristine-home draft — both measured); the '/ commands, @ files or
   // sessions' tail is the stable join.
-  const composer = page.locator('div[aria-label*="/ commands, @ files or sessions"]')
+  const composer = page.locator('div[aria-label*="/ commands, @ files or sessions"]').locator('visible=true').first()
   await composer.waitFor({ state: 'attached', timeout: waitMs })
+  // #661 (replay evidence, plans): a coordinate click on boundingBox() silently hit a
+  // `.hHd-Xa_scrollArea` — the transcript container overlapped the composer region, and the
+  // box of the FIRST locator match (possibly a hidden duplicate of the label) was not the
+  // visible input. Scroll the real composer into view and click it as an ELEMENT: Playwright's
+  // actionability check makes "the thing at the click point IS this element" a precondition,
+  // so the click can no longer land on an overlay without failing LOUDLY at the click, not
+  // three lines later as a mystery 'active: BODY'.
+  await composer.scrollIntoViewIfNeeded().catch(() => undefined)
   const box = await composer.boundingBox()
   if (box === null) throw new Error('composer has no box')
-  await page.mouse.click(box.x + Math.min(60, box.width / 2), box.y + box.height / 2)
+  await composer.click({ position: { x: Math.min(60, box.width / 2), y: box.height / 2 }, timeout: 15_000 })
   await page.waitForTimeout(400)
   const focused = await page.evaluate(() => {
     const ae = document.activeElement
@@ -229,15 +237,29 @@ export async function focusComposer(page: Page, waitMs = 15_000): Promise<void> 
     await page.waitForTimeout(dismissed ? 600 : 0)
     if (!dismissed) await page.keyboard.press('Escape')
     await page.waitForTimeout(300)
-    await page.mouse.click(box.x + Math.min(60, box.width / 2), box.y + box.height / 2)
+    await composer.click({ position: { x: Math.min(60, box.width / 2), y: box.height / 2 }, timeout: 15_000 })
     await page.waitForTimeout(400)
     const refocused = await page.evaluate(() => {
       const ae = document.activeElement
       return ae !== null && (ae.matches('div[aria-label*="/ commands, @ files or sessions"]') || ae.closest('div[aria-label*="/ commands, @ files or sessions"]') !== null)
     })
     if (!refocused) {
+      // A refusal names what it saw. Three separate causes were once distinguished only by
+      // re-running with a head — a plugin bar painted OVER the composer, a host overlay that
+      // ate the click, and a page that was never this session at all. The silent one is a
+      // focus failure that hides WHICH, so the element UNDER the click point joins the message.
       const ae = await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName ?? 'none')
-      throw new Error(`composer did not take focus (active: ${ae})`)
+      const geom = await page.evaluate(([bx, by, bh, vw, vh]) => {
+        const els = document.querySelectorAll('div[aria-label*="/ commands, @ files or sessions"]')
+        const desc = Array.from(els).map((el) => {
+          const r = el.getBoundingClientRect()
+          return `${el.tagName}${el.getAttribute('aria-hidden') ? '(hidden)' : ''}@${String(Math.round(r.x))},${String(Math.round(r.y))} ${String(Math.round(r.width))}x${String(Math.round(r.height))}`
+        }).join(' | ')
+        const el2 = document.elementFromPoint(Number(bx), Number(by) + Number(bh) / 2)
+        const under = el2 === null ? 'nothing' : `${el2.tagName}.${String(el2.className).slice(0, 30)}${el2.closest('[role="dialog"],[aria-modal]') ? ' IN-DIALOG' : ''}`
+        return `matches=[${desc}] viewport=${String(vw)}x${String(vh)} boxY=${String(Math.round(Number(by)))} clicked=${under}`
+      }, [String(box.x + Math.min(60, box.width / 2)), String(box.y), String(box.height), String(page.viewportSize()?.width ?? 0), String(page.viewportSize()?.height ?? 0)]).catch((e2: unknown) => `probe failed: ${String(e2)}`)
+      throw new Error(`composer did not take focus (active: ${ae}; ${geom})`)
     }
   }
 }
@@ -345,8 +367,16 @@ export function listRecentSessionIds(): string[] {
     const base = path.basename(dir)
     const m = /^(session|ch|sub)-/.exec(base)
     if (m === null) continue
+    // #661: sort by the LOG FILE's mtime, not the directory's — a directory's mtime only moves on
+    // entry create/delete, so a session whose log is being rewritten every second (a compaction
+    // storm — measured: the heavy leg's own session was absent from this very diagnostic's top-4
+    // while its log grew 700 lines) read as stale, and the turn-poll forensics misdirected the
+    // investigation it exists to shorten.
     let mtime = 0
-    try { mtime = fs.statSync(dir).mtimeMs } catch { continue }
+    try {
+      const f = sessionLogFileFor(dir)
+      mtime = fs.statSync(f ?? dir).mtimeMs
+    } catch { continue }
     out.push({ id: base.slice(m[1]!.length + 1).split('--')[0] ?? base, mtime })
   }
   return out.sort((a, b) => b.mtime - a.mtime).map((x) => x.id)
@@ -623,8 +653,11 @@ export function sessDirsIn(base: string, preferred: string): string[] {
     const wsPath = path.join(base, w)
     let names: string[] = []
     try { names = fs.readdirSync(wsPath) } catch { continue }
+    // #661 (rc.5): bare-uuid child dirs (subagent children — measured in e2e-home-41736) join
+    // the prefixed families, so sessionLogTextById can reach a child's log by its id.
+    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
     for (const n of names) {
-      if (!/^(session|ch|sub)-/.test(n)) continue
+      if (!/^(session|ch|sub)-/.test(n) && !uuidRe.test(n)) continue
       const full = path.join(wsPath, n)
       try { if (fs.statSync(full).isDirectory()) out.push(full) } catch { /* vanished between readdir and stat */ }
     }
@@ -638,6 +671,37 @@ export function sessDirsIn(base: string, preferred: string): string[] {
 
 const sessDirs = (): string[] =>
   sessDirsIn(path.join(E2E_HOME, 'sessions'), path.basename(SESS_DIR))
+
+/**
+ * #661 re-anchor (host 0.2.2-rc.5): sessions no longer land under sessSlug(ROOT). The web boot
+ * files them under the HOST's default-workspace slug (measured: `sessions/--home-adrian-Documents-
+ * deepseek-harness-default-workspace--/ch-…`), so every spec that DIFFED directory names — birth
+ * detection, newest-child scans — hit ENOENT or polled an empty set forever. This is the union
+ * locator for those journeys: name + full path for every session-shaped dir under ANY workspace
+ * in this boot's disposable home. One home, one journey (AGENTS rule) — cross-workspace union is
+ * safe here precisely because the home is per-port and disposable, and callers filter by id.
+ */
+export function allSessionDirs(): Array<{ name: string; full: string }> {
+  const out: Array<{ name: string; full: string }> = []
+  let wsNames: string[] = []
+  try { wsNames = fs.readdirSync(path.join(E2E_HOME, 'sessions')) } catch { return out }
+  // #661 re-anchor (rc.5): the prefixed families (session-/ch-/sub-) persist, but a subagent CHILD
+  // is filed under its BARE uuid here (measured: e2e-home-41736 holds two uuid dirs + one session-
+  // dir, and the two children carry PAPER-A/B-MARKON). The regex must accept the bare-uuid shape
+  // or every child-log claim (fanout's per-child durability) reads as 'no children exist'.
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+  for (const w of wsNames) {
+    const wsPath = path.join(E2E_HOME, 'sessions', w)
+    let names: string[] = []
+    try { names = fs.readdirSync(wsPath) } catch { continue }
+    for (const n of names) {
+      if (!/^(session|ch|sub)-/.test(n) && !UUID_RE.test(n)) continue
+      const full = path.join(wsPath, n)
+      try { if (fs.statSync(full).isDirectory()) out.push({ name: n, full }) } catch { /* vanished */ }
+    }
+  }
+  return out
+}
 
 /** full decoded session log for a session id ('' until the file exists). */
 export function sessionLogTextById(id: string): string {

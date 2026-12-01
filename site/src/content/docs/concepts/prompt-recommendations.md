@@ -73,7 +73,7 @@ has an icon, a status label, the suggested prompt, and three actions:
 - **Run** submits the offer as your own turn, through the same follow-up path autorun uses —
   one code path for "run it", whether you clicked it or the loop armed it. **A successful run
   consumes its offer:** the server retires the row's suggestion the moment it submits it, so no
-  pull, no second tab, and no repeated click can ever re-run a step that already ran (#285 —
+  second tab, and no repeated click, can ever re-run a step that already ran (#285 —
   the self-proving test: click Run twice; the second click has nothing left to run).
 - **The loop never queues (#609).** Run while a turn is running is refused, with the reason
   said: the offer stays on the bar for the idle edge. Autorun fires only at completed-turn
@@ -263,7 +263,7 @@ dsh-chapters is zero-inference (rendered from the log, indexed without a model).
 - **one recommendation per completed turn per session** — one auxiliary completion, or two
   when the first fails validation and gets its single restated retry. Turn-keyed, not
   step-keyed: a long turn with many tool calls still costs one call;
-- concurrent pulls for the same session share one in-flight request, and a cached suggestion
+- concurrent readers of the same session share one in-flight request, and a cached suggestion
   is reused while its turn watermark is current, so revisiting a session costs nothing until a
   new turn completes;
 - the completion runs under the existing `enrichmentMaxTokens` budget (one auxiliary budget,
@@ -315,72 +315,31 @@ unlinked.
 
 ## Transport (for future maintainers)
 
-The client **pulls**, on purpose and within known limits. A plugin can own a reactive
-observable inside its own slot registration — that is how the goal bar gets its
-`armed/disarmed` — so the bar is *push-shaped*: state arrives as a hook the component
-selects. But a plugin **cannot publish a projection**, and the only plugin-reachable call
-path is `remote.commands.execute`, so that observable is *fed* by a pull of the `state` verb.
-One output serves both the human typing `state` and the component parsing it, and a row feeds
-the printed block back through the parser so a reworded line that would break the client goes
-red instead.
+**The bar is push-only (#658). There is no pull mechanism.** Every state the bar renders
+arrives through one of three push channels the host already owns, and the bar hydrates from
+whichever answers first:
 
-**A pull is not free where the human can see it** (#193, measured in the host's command
-service): every execution appends a `command/run` + `command/done` lifecycle pair to the
-session log — never model-visible, but the UI renders each pair as a history node, and
-`recordInput: false` hides only the args text, not the node. An unconditional 10-second
-keep-poll therefore wrote ~360 visible nodes per hour into every bar-enabled session — the
-litter is the transport, not a rendering bug. So the schedule is a pure, tested decision,
-and it follows the maintainer's rule: **generate or read after the turn ends — never when you
-activate a session** (#203). The bar keeps a module-level per-session cache; mounting renders
-from it with **zero invocations**, and a mount pulls only when the cache cannot be trusted:
-absent (first mount after a page load), older than the quiet interval (a turn could have ended
-since — this one guarded pull is what keeps Run honest, because clicking a stale offer would
-submit the row's newer text), `analyzing`, or `armed`.
+1. the **projection seat** — the plugin registers its prompt projection; the host delivers
+   every record change to the component through its own push transport (#194, host 0.2.1+);
+2. the **session snapshot fold** — the offer fields ride the session object the host hands
+   every open view, folded through the same reducer as the seat (this is what kept the bar
+   live when the seat channel died on the maintainer's Firefox, #649 — `dsh-client-hmr`
+   ships no EventSource reconnect, upstream #664);
+3. the **sessions list store** — the dock folds its row from the list store the sidebar
+   itself renders (`byId[id].projectionValues`), so a tab whose SSE stream is dead still
+   hydrates at boot with zero invocations (#682/#683).
 
-**Not relevant, not visible** (#208): `off` is **terminal for the page lifetime**. A session
-that answered `off` never pulls again — no staleness guard, no edge pulls — and when any reply
-reports the plane-wide `model: unset`, every dock on the page stops pulling entirely: an
-unset-model plane pays **one discovery run per page load in total**, and zero afterward. The
-pull transport cannot do better than that one discovery (a client cannot know relevance without
-asking); the push transport (#194) removes even it. Revival is honest and stated where the human
-acts: `/chapters-prompt model <spec>` and `/chapters-prompt on` say that a hidden bar reappears
-at the next page reload — a client that learned `off` keeps no clock, by design.
+**The commands that cross the wire are the ones a human runs.** Run, the autorun toggle and
+the off switch each execute exactly one command per click; `/chapters-prompt state` survives
+as a human-typed diagnostic — no client module parses its text anymore (the parser, its
+callers and every timer that could reach them were deleted, guarded by named absence rows).
 
-Beyond mounts: the host's **idle edge** (a turn ending is the moment an offer is born) pulls —
-but **debounced and rate-floored** (#211, measured the hard way on the maintainer's host: some
-hosts publish `running` at STEP granularity — it flickers at every tool call and every thinking
-block — and an edge-per-flicker was a rendered command node per tool call, all of it waste,
-because the server row changes ONLY at turn boundaries). So a falling edge schedules its pull
-2s out and a rising edge cancels it: step flickers coalesce to zero pulls, a real turn end pulls
-once. A rate floor (15s since the last pull) bounds even a host that holds `running` low through
-long tool calls. The bar's **own actions** remain their own invocations; and where the host
-publishes the running signal, the quiet **clock disappears entirely** for a stable, disarmed bar —
-every state change flows through an edge or an action, so a timer could only re-read truth. Hosts
-that publish no running prop keep the paced fallback (**10s** while analyzing/armed/running,
-**60s** while quiet, **zero pulls in a hidden tab** while quiet — never while armed, because
-walking away from a running loop is the point of autorun). An armed bar keeps the flat 10s belt
- on every host: a missed edge must not stall a loop. An **analyzing** bar backs the belt off
- **10 → 20 → 40 → 60s** (#304): short generations never notice (the first wait is eager), while a
- long one costs three pulls instead of nine — and a claim whose generation died with its server is
- **released at boot** (the reservation rule: released, not burned), because the one cadence that
- deserves no back-off at all is a timer polling for something that no longer exists.
-
-
-**The push transport retires the problem instead of pacing it** (#194, host 0.2.1+): every state
-change is appended as a durable plugin record (`ignorable`, never model-visible, rendered by
-nothing) and a registered projection delivers it to the bar through the host's own push channel —
-the steady state costs **zero command runs**, on any navigation, any tab, any cadence. The bar
-renders pushed values through the same reducer the pulls feed, so there is one fold path and no
-second implementation to drift. Detection is honest in both directions: the projection is
-registered only when the record writer resolved against the host's own module instance (a
-plugin-side copy cannot be used even at the identical version — class identity is per instance,
-measured), and a client that sees no projection keeps the pull schedule above, unchanged. In push
-mode the only pulls left are the bar's own actions and one staleness-confirm per turn-end,
-scheduled at +20s and cancelled the moment a fresher record arrives — a silently dead push
-degrades to one pull per turn, never to a frozen bar. Hosts before 0.2.1 (`appendPluginRecord`
-absent from 0.2.0-rc.2, grep-verified on the tags) get the pull schedule as their steady state —
-the fallback is the floor.
-
+**A degraded tab says so; it does not fall back.** When a host offers neither the projection
+seat nor the sessions list store, the bar renders a visible error — *"push transport
+unavailable"* — instead of a silently waiting row. This is the maintainer's ruling made
+code: an error over a cover. The pull schedule that used to sit under this section
+(mount discovery, the 10/20/40/60 s belts, edge kicks, staleness confirms, the first-pull
+retry with its ceiling) is deleted, not dormant; its history lives in the changelog.
 ## What proves it, in which class
 
 The pixels (dock order 30, Analyzing → suggestion, expand, Run submitting a human-authored turn,

@@ -638,9 +638,7 @@ export function registerHostCommands(
             `  session-goal: ${(() => { const g = config.prompt.bar.goalOf?.(sessId) ?? null; return g === null ? 'none' : `${g.phase} rev ${String(g.revision)}` })()}`,
             // #229: the heartbeat the server has configured rides EVERY state reply — the client's
             // schedule is the operator's setting, not a compile-time guess. Zero (the default) means
-            // no ambient clock exists at all; the sanctioned moments still do.
-            `  heartbeat: ${String((config.prompt.bar as { quietHeartbeatSec?: number }).quietHeartbeatSec ?? 0)}s`,
-            // #505: the LIVE cap, not the file's — same honesty rule as the model row.
+            // no ambient clock exists at all; the sanctioned moments still do.            // #505: the LIVE cap, not the file's — same honesty rule as the model row.
             `  rounds: ${(() => { const rc = config.prompt.roundsCap(); return `${rc.cap <= 0 ? 'unlimited' : String(rc.cap)} (${rc.source === 'override' ? 'stored override' : 'config default'})` })()}`,
             ...(st.error === '' ? [] : [`  error: ${st.error}`]),
             ...(st.text === '' ? [] : ['  prompt:', ...st.text.split('\n').map((l) => `    ${l}`)]),

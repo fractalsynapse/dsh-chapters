@@ -168,10 +168,6 @@ export interface PromptBarAccess {
   /** #231: the DURABLE row alone, no loop status, no side effects — the state verb answers from this
    * whenever a row exists. Null when the session has never been served (the mirror-worthy moment). */
   peekRow(sessionId: string): Promise<(PromptSuggestionState & { autorun: 'armed' | 'disarmed'; fired: number }) | null>
-  /** #229: the heartbeat the SERVER has configured, carried on every state reply so the client's
-   * schedule matches the operator's setting without a second channel. Absent ⇒ the client treats
-   * it as zero (no ambient clock). */
-  quietHeartbeatSec?: number
   /** #649 rider: the LIVE session goal (the same GoalView read the loop's boundary gate uses), so
    * the state readout can tell the offer's binding and the session's goal apart — `goal: none`
    * next to an active goal read as "no goal exists" and confused the maintainer twice. */

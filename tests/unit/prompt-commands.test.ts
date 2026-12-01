@@ -195,17 +195,15 @@ test('`state` answers with the facts the bar renders, in one parseable block', a
   const res = await h.run('state', AGENT)
   assert.equal(res.kind, 'success')
   const text = res.text ?? ''
-  assert.match(text, /^suggested next step: ready/, 'the first line is what parseBarState keys on')
+  assert.match(text, /^suggested next step: ready/, 'the first line leads for the human reader too')
   assert.match(text, /model: local\/qwen \(config\) — one offer per completed turn/)
   assert.match(text, /autorun: armed \(2 round\(s\) started this process\)/, 'the process-local flag rides along')
   assert.match(text, /turn: 41/, 'and the identity of the offer, so a stale one is recognisable')
   assert.match(text, /  prompt:\n    Land #114, then cut 0\.2\.2\.\n    Then wire the verbs\./, 'multi-line prompt, indented, in order')
 
-  // The round-trip that matters: the component parses what this verb printed.
-  const { parseBarState, parseBarAutorun } = await import('../../src/client/prompt-bar.ts')
-  const ev = parseBarState(text)
-  assert.ok(ev && ev.t === 'polled' && ev.status === 'ready' && ev.turnSeq === 41)
-  assert.equal(parseBarAutorun(text), 'armed')
+  // #658: the round-trip through the client parser is GONE — parseBarState died with the pull.
+  // The block survives as a HUMAN diagnostic: `/chapters-prompt state` is typed by a person and
+  // read by a person. Its text facts are pinned above; this row pins the absence below.
 })
 
 test('a failure state prints its reason, and an unwired bar says so instead of going blank', async () => {
@@ -510,7 +508,7 @@ test('#289: a state read never re-serves a delivered offer — resting renders, 
   assert.match(same.text ?? '', /^suggested next step: ready/, 'no delivery in the log — the offer stands untouched')
 })
 
-test('#665: the state reply carries the machine-readable session-goal line (the chip pull-mode feed)', async () => {
+test('#665: the state reply carries the session-goal line (human diagnostic; the chip hydrates by push, #658)', async () => {
   const h = harness({
     effective: () => ({ spec: 'p/m', source: 'config' }),
     setModel: async () => undefined,

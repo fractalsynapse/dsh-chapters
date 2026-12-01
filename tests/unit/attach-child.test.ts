@@ -291,6 +291,10 @@ test('#180 drift row: the shapes we read are pinned to the INSTALLED host types'
   const clientSvc = read('../../dev/dsh-host-lock/node_modules/@deepseek-ai/dsh-api-session-controller/lib/types/client/sessions/service.d.ts')
   assert.match(clientSvc, /export interface SessionListState\s*\{[^}]*ids: SessionId\[\][^}]*byId: Record</,
     'and SessionListState carries ids + byId')
-  const store = read('../../dev/dsh-host-lock/node_modules/@deepseek-ai/dsh-client-store/lib/types/contract.d.ts')
-  assert.match(store, /getSnapshot\(\): T/, 'ObservableSnapshot is read via getSnapshot()')
+  // #661 re-anchor (rc.5): @deepseek-ai/dsh-client-store is GONE from the closure; the client
+  // face that owns ObservableSnapshot is dsh-cordis-client-runner, and the declaration ships (and
+  // is catalogued for codegen) in its src/client/api-catalog.ts. Same shape read — getSnapshot()
+  // returns the snapshot value — new house. If the method renames, attach.ts reads undefined.
+  const store = read('../../dev/dsh-host-lock/node_modules/@deepseek-ai/dsh-cordis-client-runner/src/client/api-catalog.ts')
+  assert.match(store, /interface ObservableSnapshot<T> \{\\n\s*getSnapshot\(\): T/, 'ObservableSnapshot is read via getSnapshot()') // the catalog stores the declaration with escaped \n
 })

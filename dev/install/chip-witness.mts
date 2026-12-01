@@ -61,7 +61,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   const pillBox = await chip.boundingBox()
   const rowBox = await p.locator('.dsh-chapters_promptBar').first().boundingBox()
   console.log('WORD:', JSON.stringify(word), '| tone-class:', /--(\w+)/.exec(cls)?.[1])
-  console.log('TITLE has objective:', title.includes('square of 7'), '| TITLE has rev:', /rev \d+/.test(title))
+  console.log('TITLE has objective:', title.includes('standing objective'), '| TITLE has rev:', /rev \d+/.test(title))
   console.log('LAYOUT pill:', pillBox && Math.round(pillBox.width) + 'x' + Math.round(pillBox.height), '| row:', rowBox && Math.round(rowBox.width) + 'x' + Math.round(rowBox.height))
   const overflow = await p.evaluate(() => {
     const bar = document.querySelector('.dsh-chapters_promptBar')
@@ -69,7 +69,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   })
   console.log('OVERFLOW CHECK:', overflow)
   await p.screenshot({ path: 'chip-witness.png', clip: { x: rowBox.x, y: rowBox.y - 4, width: rowBox.width, height: rowBox.height + 8 } })
-  const verdict = word === 'advancing' && title.includes('square of 7') && overflow === 'no-overflow'
+  const verdict = word === 'advancing' && title.includes('standing objective') && overflow === 'no-overflow'
   console.log(verdict ? 'CHIP WITNESS: PASS' : 'CHIP WITNESS: FAIL')
   await b.close()
   process.exit(verdict ? 0 : 1)

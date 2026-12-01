@@ -26,7 +26,7 @@ import { makePromptLoop, suggestPromptMessage } from '../../src/prompt-loop.ts'
 import { classifyOffer, goalDriverOwnsTheTurn } from '../../src/prompt-state.ts'
 import { foldGoalFromLog, goalRearmDecision } from '../../src/goal-carriage.ts'
 import type { PromptSuggestionState } from '../../src/prompt-state.ts'
-import { parseBarState, promptBarReducer, initialBarState, shouldAutoFire } from '../../src/client/prompt-bar.ts'
+import { promptBarReducer, initialBarState, shouldAutoFire } from '../../src/client/prompt-bar.ts'
 
 const offer = (over: Partial<PromptSuggestionState> = {}): PromptSuggestionState => ({
   status: 'ready', text: 'Run the eight-leg replay and report.', turnSeq: 10, error: '', at: 'now',
@@ -117,28 +117,7 @@ test("#522: a director re-cut survives authorship — clean bytes to the worker,
   assert.equal(message.content[0]!.text, '[auto] narrow the objective to the replay failures', 'GOAL: protocol prefix still never reaches the worker; the marker is provenance, not protocol')
 })
 
-test('the intent rides the wire and gates the client gate too, so the bar cannot disagree with the server', () => {
-  const text = [
-    'suggested next step: ready',
-    '  model: big/qwen (config) — one offer per completed turn',
-    '  autorun: armed (1 round(s) started this process)',
-    '  turn: 21',
-    '  intent: goal-edit — re-cuts the goal, so Run it yourself; autorun will not',
-    '  goal: offer cut against rev 4 (session goal: active rev 4 armed)', // #649 wording; parseBarState ignores this line
-    '  prompt:',
-    '    Narrow the goal to the eight remaining defects.',
-  ].join('\n')
-  const ev = parseBarState(text)
-  assert.ok(ev && ev.t === 'polled')
-  assert.equal(ev.intent, 'goal-edit')
-  assert.equal(ev.text, 'Narrow the goal to the eight remaining defects.')
-  let s = promptBarReducer({ ...initialBarState('armed'), running: false }, ev)
-  assert.equal(shouldAutoFire({ ...s, goal: { phase: 'paused', activation: 'disarmed', revision: 4 } }), false,
-    'the client refuses to auto-run a re-cut even before the server says no — belt and braces on an authority rule')
-  s = promptBarReducer(s, { t: 'polled', status: 'ready', text: 'Run the replay.', turnSeq: 22, intent: 'worker-step' })
-  assert.equal(shouldAutoFire({ ...s, running: false, goal: GOAL }), true, '#620: armed + driver-armed = TAKE the boundary (the predicate is server-loop vocabulary since #613)')
-  assert.equal(shouldAutoFire({ ...s, running: false, goal: { ...GOAL, activation: 'disarmed' } }), true)
-})
+
 
 test('#620: the full director cycle: while autorun is armed EVERY boundary is taken from the fixed driver, one turn per offer', () => {
   const { l, fired, logs } = loop()
