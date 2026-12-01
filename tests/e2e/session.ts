@@ -345,8 +345,16 @@ export function listRecentSessionIds(): string[] {
     const base = path.basename(dir)
     const m = /^(session|ch|sub)-/.exec(base)
     if (m === null) continue
+    // #661: sort by the LOG FILE's mtime, not the directory's — a directory's mtime only moves on
+    // entry create/delete, so a session whose log is being rewritten every second (a compaction
+    // storm — measured: the heavy leg's own session was absent from this very diagnostic's top-4
+    // while its log grew 700 lines) read as stale, and the turn-poll forensics misdirected the
+    // investigation it exists to shorten.
     let mtime = 0
-    try { mtime = fs.statSync(dir).mtimeMs } catch { continue }
+    try {
+      const f = sessionLogFileFor(dir)
+      mtime = fs.statSync(f ?? dir).mtimeMs
+    } catch { continue }
     out.push({ id: base.slice(m[1]!.length + 1).split('--')[0] ?? base, mtime })
   }
   return out.sort((a, b) => b.mtime - a.mtime).map((x) => x.id)
