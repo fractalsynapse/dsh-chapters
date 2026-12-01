@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "next_number": 16,
+  "sessions": [
+    {
+      "id": "a1b2c3d4-e5f6-4a7b-8c9d-000000000001",
+      "root": false,
+      "title": "clone-async-test-session",
+      "createdAt": "2026-07-29T00:00:00.000Z",
+      "source": { "cwd": "/tmp/reanchor/proj" }
+    }
+  ]
+}
