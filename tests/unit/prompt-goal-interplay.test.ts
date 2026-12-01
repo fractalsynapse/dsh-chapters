@@ -357,6 +357,36 @@ test('#691 human stop AFTER re-arm: armed sighting stales our claim, the next di
   assert.equal(l.statusOf('S').autorun, 'disarmed', 'and the slot goes with it')
 })
 
+test('#696: a refusal notifies the mirror seam at the decision moment', () => {
+  // The chip must read 'loop off' the SECOND the gate self-disarms, not whenever the next
+  // offer happens to push — the human's stop deserves a same-second answer. The seam is
+  // deps.onRefuse: called exactly once per refusing decision, before return, with the id.
+  const refusals: string[] = []
+  const l = makePromptLoop({
+    followup: () => undefined, maxRounds: () => 10,
+    onRefuse: (id) => { refusals.push(id) },
+    log: () => undefined, warn: () => undefined,
+  })
+  l.setArmed('S', true)
+  const fired = l.maybeFire('S', offer({ turnSeq: 1, goalRevision: 1 }), { phase: 'active', activation: 'disarmed', revision: 1 })
+  assert.equal(fired, false)
+  assert.deepEqual(refusals, ['S'], 'the refusal echoed to the mirror seam')
+  // the refusal disarmed the slot (that is the #691 rule) — a further call CANNOT fire,
+  // and must not notify again: the seam speaks on REFUSING DECISIONS, not on armed-check bails.
+  assert.equal(l.maybeFire('S', offer({ turnSeq: 2, goalRevision: 1 }), { phase: 'active', activation: 'armed', revision: 1 }), false,
+    'self-disarm stuck: no re-fire without a human re-arm')
+  assert.deepEqual(refusals, ['S'], 'the armed-check bail is not a refusal — no second echo')
+  // re-arm (the human acts) and an ARMED goal: the fire passes, the seam stays silent
+  l.setArmed('S', true)
+  assert.equal(l.maybeFire('S', offer({ turnSeq: 3, goalRevision: 1 }), { phase: 'active', activation: 'armed', revision: 1 }), true)
+  assert.deepEqual(refusals, ['S'], 'ordinary fires never noise the mirror seam')
+})
+
+test('#696 byte-pin: the index door WIRES onRefuse to the bar mirror (a seam without a caller is documentation — F12)', () => {
+  const idx = readFileSync(path.join(ROOT, 'src', 'index.ts'), 'utf8')
+  assert.ok(idx.includes('onRefuse:') && idx.includes('pushBar(sess, sessionId)'), 'index wires the refusal to pushBar — the chip flip is delivered, not intended')
+})
+
 // ─────────────── #684 (F12): the fire path consults the goal ───────────────
 
 test('#684: a BLOCKED goal refuses the fire, disarms the slot, and says why — the predicate finally has its caller', () => {

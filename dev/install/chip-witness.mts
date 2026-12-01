@@ -69,7 +69,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   })
   console.log('OVERFLOW CHECK:', overflow)
   await p.screenshot({ path: 'chip-witness.png', clip: { x: rowBox.x, y: rowBox.y - 4, width: rowBox.width, height: rowBox.height + 8 } })
-  const verdict = word === 'advancing' && title.includes('standing objective') && overflow === 'no-overflow'
+  const verdict = word === 'loop-driven' && title.includes('standing objective') && overflow === 'no-overflow'
   console.log(verdict ? 'CHIP WITNESS: PASS' : 'CHIP WITNESS: FAIL')
   await b.close()
   process.exit(verdict ? 0 : 1)

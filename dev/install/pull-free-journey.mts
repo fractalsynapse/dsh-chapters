@@ -79,7 +79,7 @@ const main = async () => {
     const pill = page.locator('.dsh-chapters_promptChip').first()
     await pill.waitFor({ timeout: 30_000 }).catch(() => fail('pill never rendered (channels dead)', {}))
     const word = await pill.textContent()
-    if (word !== 'advancing') fail('pill word wrong', { word })
+    if (word !== 'loop-driven') fail('pill word wrong', { word })
 
     // drive a turn so a boundary lands and an offer is generated + pushed
     await typeComposer('Reply with exactly: TWO')
