@@ -38,7 +38,7 @@ function sessionLog(sid: string): string {
 const main = async () => {
   const browser = await chromium.launch({ headless: true })
   const page = await browser.newPage()
-  const fail = (msg: string, extra: unknown) => { console.log(`JOURNEY FAIL: ${msg}`, JSON.stringify(extra)); await browser.close(); process.exit(1) }
+  const fail = (msg: string, extra: unknown): never => { console.log(`JOURNEY FAIL: ${msg}`, JSON.stringify(extra)); void browser.close().catch(() => undefined); process.exit(1) }
   try {
     await page.goto(UI_URL, { waitUntil: 'domcontentloaded' })
     await sleep(6000)
@@ -103,8 +103,11 @@ const main = async () => {
     const log = sessionLog(sid!)
     const runs = [...log.matchAll(/"command\/run"[^\n]*?"args":"([^"]*)"/g)].map((m) => m[1]!)
     const stateRuns = runs.filter((a) => a.trim() === 'state')
-    const allowed = new Set([` model ${MODEL}`, ' autorun on'])
-    const unexpected = runs.filter((a) => !allowed.has(a.trim()) && !a.startsWith('/goal'))
+    // the journey types exactly three chapters-prompt-adjacent commands: model set, autorun on,
+    // and /goal (whose args carry the objective text, not a 'state' verb). Anything else — and
+    // especially 'state' — is a pull.
+    const typed = [`model ${MODEL}`, 'autorun on']
+    const unexpected = runs.filter((a) => a.trim() !== 'state' && !typed.includes(a.trim()) && !a.includes('Pull-free journey objective'))
     console.log('chapters-prompt runs:', JSON.stringify(runs))
     console.log('STATE RUNS:', stateRuns.length, '| unexpected:', JSON.stringify(unexpected))
     if (stateRuns.length !== 0) fail('state pulls exist', { stateRuns })
