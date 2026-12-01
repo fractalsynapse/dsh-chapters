@@ -49,7 +49,16 @@ test('one oversized read is artifacted at arrival, never prefilled, and answered
     + 'Final answer: one short line "<count> chapters; <token>".',
     2_400_000, false) // #132: bounded to one oversized read + at most two artifact queries — the ceiling is slack for the model, not room to wander
 
-  const rows = parseRows(sessionLogTextById(sid))
+  const logText = sessionLogTextById(sid)
+  const rows = parseRows(logText)
+  // #661 diagnostic (arrival leg was red on the rc.5 boot with prunes=0): name what the read
+  // actually got BEFORE asserting — an empty text is a LOCATOR failure, a full text without
+  // prune rows is a PRODUCT failure. They wear the same face without this line.
+  fs.writeFileSync(path.join(ROOT, 'var', 'e2e-arrival-read.json'), JSON.stringify({
+    sid, textLen: logText.length, rows: rows.length,
+    types: [...new Set(rows.map((r) => r.type))].slice(0, 30),
+    hasRead: /"name":"read"|tool\/call/.test(logText),
+  }))
 
   // --- the arrival pair landed
   const prunes = rows.filter((r) => r.type === 'compaction/prune' && r.raw.includes('dsh-chapters-arrival'))

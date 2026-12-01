@@ -2,15 +2,21 @@
  * #276 — the persisted-off revival leg: the delivery-layer pin #272 never had.
  *
  * Why this leg exists: every Playwright boot starts with EMPTY localStorage, so the bug #272
- * fixed — a disk-restored `off` cache vetoing the mount pull forever, while the durable row
- * held a ready offer — has no browser-side existence anywhere else in the corpus. The unit
- * rows pin the decision; only this leg can pin the DELIVERY: seed the maintainer's exact state
+ * fixed — a disk-restored `off` cache vetoing the bar forever, while the durable row held a
+ * ready offer — has no browser-side existence anywhere else in the corpus. The unit rows pin
+ * the decision; only this leg can pin the DELIVERY: seed the maintainer's exact state
  * (a stale `off` mirror for a session whose row is ready), reload, and require the bar back.
  *
- * Pre-#272 this assertion fails by construction: the mount renders the cached `off` (an
- * invisible row) and never pulls. Post-#272 the disk tag (`readPersisted` sets fromDisk) pays
- * the one honest revival pull — and the pull leaves a receipt the leg reads: `__dshPromptReply`,
- * the dock's own test-seam write of the last wire answer, which stays EMPTY if no pull ever ran.
+ * #658 rewrote the MECHANISM of the claim, not the claim: there is no revival pull anymore.
+ * The stale cache is overruled by push hydration (projection seat, snapshot fold, list-row
+ * fold — the list store answers at boot even with a dead SSE channel, #682/#683). The honest
+ * failure shapes this leg now distinguishes: a blank row (hydration lost to the veto) and
+ * the degraded error face (no channel at all) are BOTH failures; neither is papered over by
+ * a timer pulling the `state` verb, because that mechanism is deleted.
+ *
+ * The old `__dshPromptReply` seam (the dock's write of the last wire answer) is gone with the
+ * pull it witnessed — the offer text itself is the witness now: a dead cached render never
+ * yields a visible offer (#304's logic, unchanged).
  */
 import { test, expect } from '@playwright/test'
 import fs from 'node:fs'
@@ -36,7 +42,7 @@ async function dumpPage(page: import('@playwright/test').Page, why: string): Pro
 }
 
 test.describe('a persisted off surviving a reload revives (#276)', () => {
-  test('the mount pull fires despite the stale cached off', async ({ page }) => {
+  test('push hydration overrides the stale cached off — no pull exists to revive the bar (#658)', async ({ page }) => {
     test.setTimeout(600_000)
     await page.on('pageerror', (e) => { fs.appendFileSync(path.join(ROOT, 'var', 'e2e-revival-console.log'), `pageerror: ${String(e.message).slice(0, 200)}\n`); })
     // Same plumbing the bar legs use: a live session carried to a READY offer.
@@ -53,7 +59,7 @@ test.describe('a persisted off surviving a reload revives (#276)', () => {
     await waitForOffer(bar, page)
 
     // Manufacture the maintainer's state: a stale `off` mirror for THIS session, written after
-    // the last honest pull — via addInitScript so it is in place BEFORE any app JS on the next
+    // the last hydration — via addInitScript so it is in place BEFORE any app JS on the next
     // navigation, exactly how #272's persisted entry survived every reload.
     await page.addInitScript((id: string) => {
       try {
@@ -62,30 +68,20 @@ test.describe('a persisted off surviving a reload revives (#276)', () => {
           autorun: 'disarmed',
           at: Date.now() - 3_600_000,
         }))
-      } catch { /* a storage still mounted: fine, the pull assertion below is the witness */ }
+      } catch { /* a storage still mounted: the visible-offer assertion below is the witness */ }
     }, sessionId)
     await page.reload({ waitUntil: 'domcontentloaded' })
 
-    // Revival. Both claims matter and they are different: visibility proves the veto lost,
-    // the reply seam proves a REAL pull answered (a cached render could never set it).
+    // Revival, #658 shape: the bar returns because a PUSH CHANNEL overrode the stale cache.
+    // The degraded face is a NAMED failure here, not a pass: this rig host has the push
+    // transport (0.2.2-rc.5), so a degraded row after reload means the channels died — and a
+    // permanently-off row means the veto won. Both are this leg's bug class.
     const revived = page.locator(DOCK_BAR)
-    // #462 band (2026-11-26): under shared-runner contention a reload+boot+mount-pull chain exceeded
-    // the old 30 s; the CLAIM here is correctness (the veto lost), never latency — widen to the measured
-    // load band, inside the test's own 600 s budget. Latency assertions live in the arrival bands file.
+    // #462 band: the CLAIM is correctness (the veto lost), never latency — the load band, not a stopwatch.
     await expect(revived, 'the bar revives despite the stale cached off').toBeVisible({ timeout: 45_000 })
-    // The visible bar is the DISK-TAGGED CACHE RENDER (#272 renders immediately and pulls async);
-    // reading the reply seam right now can race the pull itself. CI measured it: the first reply
-    // read was EMPTY (the response had not landed) and the leg failed on MY timing, not the
-    // product. Wait for the wire to answer; THEN name what it said.
-    await expect.poll(() => page.evaluate(() => (window as unknown as { __dshPromptReply?: string }).__dshPromptReply ?? ''),
-      { timeout: 60_000, message: 'the mount pull must answer the reply seam — an empty seam is a race, not a revival' }) // #462 band, see above
-      .toMatch(/suggested next step/)
-    const reply = await page.evaluate(() => (window as unknown as { __dshPromptReply?: string }).__dshPromptReply ?? '')
-    // #304 taught this seam a fourth honest answer: a boot that released a zombie claim can make
-    // the mount's first pull legitimately answer `off`. The claim guarded here is "the wire
-    // answered", not the status — the waitForOffer below still refuses a cached veto, because a
-    // dead render never yields a visible offer.
-    expect(reply, 'the mount paid its one honest pull — the wire answered, not a cached render').toMatch(/suggested next step: (ready|analyzing|off|idle)/)
+    await expect.poll(() => revived.getAttribute('data-prompt-degraded'),
+      { timeout: 10_000, message: 'the degraded error face after reload — the push channels did not hydrate; #658 says NAME this, never hide it under a wait' }).toBe(null)
+    // The offer text is the revival witness: a cached `off` render never yields a visible
+    // offer, so waitForOffer passing means a pushed row replaced the veto (#304's logic).
     await waitForOffer(revived, page)
   })
-})
