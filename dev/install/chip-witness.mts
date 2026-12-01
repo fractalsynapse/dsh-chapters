@@ -43,6 +43,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
     await sleep(3000)
   }
   await type('/chapters-prompt model qwen-token-plan/qwen3.8-flash')
+  await type('/chapters-prompt autorun on') // #696: the actor truth needs an armed loop before 'loop-driven' is owed
   // A DURABLE objective the model cannot complete in one turn (the first witness goal was
   // 'report the square of 7' — the model completed it at seq 33 and the fold correctly went
   // null: completed goals do not steer suggestions. The chip must be tested against a goal
