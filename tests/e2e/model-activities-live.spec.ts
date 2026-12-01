@@ -36,7 +36,7 @@ import path from 'node:path'
 import { test, expect } from '@playwright/test'
 import {
   openApp, newSessionWithTurn, typeComposer, deliveredFor, forkDoor,
-  E2E_STORE_ROOT, E2E_SESS_DIR, ROOT, decodeSessionLogAt,
+  E2E_STORE_ROOT, allSessionDirs, ROOT, decodeSessionLogAt,
 } from './session.ts'
 
 test.describe.configure({ timeout: 1_200_000 })
@@ -77,9 +77,9 @@ function minedRuleFiles(): string[] {
 /** Every durable session log this boot has written, decoded and concatenated. */
 function allLogs(): string {
   let text = ''
-  try {
-    for (const name of fs.readdirSync(E2E_SESS_DIR)) text += decodeSessionLogAt(path.join(E2E_SESS_DIR, name)) + '\n'
-  } catch { /* no session dir yet */ }
+  // #661 re-anchor (rc.5): rc.5 files sessions under the host default-workspace slug, not
+  // sessSlug(ROOT) — union-scan the disposable boot home instead of a computed path.
+  for (const d of allSessionDirs()) text += decodeSessionLogAt(d.full) + '\n'
   return text
 }
 

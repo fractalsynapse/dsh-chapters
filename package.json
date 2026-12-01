@@ -40,7 +40,7 @@
     }
   },
   "scripts": {
-    "pretest": "node -e \"const m=/^v(\\d+)/.exec(process.version); if (Number(m[1]) < 24) { console.error('dsh-chapters tests require Node >= 24 (type-stripping), got ' + process.version + ' \u2014 export the repo toolchain PATH first (var/toolchain)'); process.exit(1) }\"",
+    "pretest": "node -e \"const m=/^v(\\d+)/.exec(process.version); if (Number(m[1]) < 24) { console.error('dsh-chapters tests require Node >= 24 (type-stripping), got ' + process.version + ' — export the repo toolchain PATH first (var/toolchain)'); process.exit(1) }\"",
     "test": "node --test tests/unit/*.test.ts tests/integration/*.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "typecheck:client": "tsc -p tsconfig.client.strict.json",
@@ -141,7 +141,7 @@
   },
   "dependencies": {
     "isomorphic-git": "^1.42.2",
-    "zod": "^4.4.3"
+    "zod": "4.6.6"
   },
   "repository": {
     "type": "git",

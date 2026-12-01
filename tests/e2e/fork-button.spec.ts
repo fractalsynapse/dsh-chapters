@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { test, expect } from '@playwright/test'
-import { openApp, newSessionWithTurn, localModelUp, sessionLogFileFor, forkDoor, currentSessionId, countGhostCommandRuns, sessionLogTextById, E2E_REGISTRY, E2E_SESS_DIR } from './session.ts'
+import { openApp, newSessionWithTurn, localModelUp, sessionLogFileFor, forkDoor, currentSessionId, countGhostCommandRuns, sessionLogTextById, E2E_REGISTRY, allSessionDirs } from './session.ts'
 
 /**
  * The assistant-row door actions, on a session this spec CREATES through the
@@ -30,7 +30,6 @@ const registry = (): { tables: { sessions: Record<string, { parentSession?: stri
   }
 }
 const childCount = () => Object.values(registry().tables.sessions).filter((s) => typeof s.parentSession === 'string').length
-const sessDir = E2E_SESS_DIR
 
 test('the fork action keeps its promises: ours visible, native hidden, click forks and SWITCHES', async ({ page }) => {
   test.setTimeout(420_000)
@@ -76,13 +75,14 @@ test('the fork action keeps its promises: ours visible, native hidden, click for
   // the newest child's seed carries the TOC notice + chapter citations
   const { execFileSync } = await import('node:child_process')
   await expect.poll(() => {
-    const kids = fs.readdirSync(sessDir)
-      .filter((d) => d.startsWith('ch-') || d.startsWith('session-ch-'))
-      .map((d) => ({ d, t: fs.statSync(path.join(sessDir, d)).mtimeMs }))
+    // #661 re-anchor (rc.5): dirs live under the host default-workspace slug — scan the home.
+    const kids = allSessionDirs()
+      .filter((x) => x.name.startsWith('ch-') || x.name.startsWith('session-ch-'))
+      .map((x) => ({ d: x.name, full: x.full, t: fs.statSync(x.full).mtimeMs }))
       .sort((a, b) => b.t - a.t)
     for (const k of kids.slice(0, 3)) {
       try {
-        const f = sessionLogFileFor(path.join(sessDir, k.d))
+        const f = sessionLogFileFor(k.full)
         if (f === null) continue
         const log = execFileSync('zstd', ['-dc', f], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
         if (!log.includes('chapters:toc')) continue

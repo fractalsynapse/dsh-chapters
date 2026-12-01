@@ -639,6 +639,32 @@ export function sessDirsIn(base: string, preferred: string): string[] {
 const sessDirs = (): string[] =>
   sessDirsIn(path.join(E2E_HOME, 'sessions'), path.basename(SESS_DIR))
 
+/**
+ * #661 re-anchor (host 0.2.2-rc.5): sessions no longer land under sessSlug(ROOT). The web boot
+ * files them under the HOST's default-workspace slug (measured: `sessions/--home-adrian-Documents-
+ * deepseek-harness-default-workspace--/ch-…`), so every spec that DIFFED directory names — birth
+ * detection, newest-child scans — hit ENOENT or polled an empty set forever. This is the union
+ * locator for those journeys: name + full path for every session-shaped dir under ANY workspace
+ * in this boot's disposable home. One home, one journey (AGENTS rule) — cross-workspace union is
+ * safe here precisely because the home is per-port and disposable, and callers filter by id.
+ */
+export function allSessionDirs(): Array<{ name: string; full: string }> {
+  const out: Array<{ name: string; full: string }> = []
+  let wsNames: string[] = []
+  try { wsNames = fs.readdirSync(path.join(E2E_HOME, 'sessions')) } catch { return out }
+  for (const w of wsNames) {
+    const wsPath = path.join(E2E_HOME, 'sessions', w)
+    let names: string[] = []
+    try { names = fs.readdirSync(wsPath) } catch { continue }
+    for (const n of names) {
+      if (!/^(session|ch|sub)-/.test(n)) continue
+      const full = path.join(wsPath, n)
+      try { if (fs.statSync(full).isDirectory()) out.push({ name: n, full }) } catch { /* vanished */ }
+    }
+  }
+  return out
+}
+
 /** full decoded session log for a session id ('' until the file exists). */
 export function sessionLogTextById(id: string): string {
   for (const dir of sessDirs()) {
