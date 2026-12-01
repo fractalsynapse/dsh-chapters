@@ -225,10 +225,15 @@ export function parseBarAutorun(text: string): 'armed' | 'disarmed' | null {
  * it lives in the hover title. blocked rides the danger tone with its own word — honesty over
  * vocabulary economy.
  */
-export function chipFor(goal: PromptSessionGoal | null): { word: string; tone: 'warn' | 'danger' | 'success' } | null {
+export function chipFor(goal: PromptSessionGoal | null, loopArmed: boolean): { word: string; tone: 'warn' | 'danger' | 'success' | 'idle' } | null {
   if (goal === null) return null
   switch (goal.phase) {
-    case 'active': return { word: 'advancing', tone: 'warn' }
+    // #696: the ACTIVE phase word names the ACTOR, because the host GoalBar cannot — its
+    // 'inactive' conflates the human's stop with the loop's own #620 displacement. The chip is
+    // the surface we own; it says 'loop-driven' while the slot is armed and 'loop off' once the
+    // human turned the loop off or the #691 refusal self-disarmed it. Dead phases keep one word:
+    // the loop cannot drive them, the gate says so at the boundary.
+    case 'active': return loopArmed ? { word: 'loop-driven', tone: 'warn' } : { word: 'loop off', tone: 'idle' }
     case 'paused': return { word: 'paused', tone: 'danger' }
     case 'blocked': return { word: 'blocked', tone: 'danger' }
     case 'complete': return { word: 'completed', tone: 'success' }

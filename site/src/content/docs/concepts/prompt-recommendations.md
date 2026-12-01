@@ -144,13 +144,20 @@ surface; the text inside the input was never ours.
 
 ## How it composes with a goal
 
-**The goal chip (#665).** While a goal is active, the bar carries a small pill: **advancing**
-(amber), **paused** (red), **blocked** (red), or **completed** (green) — one word, colored by the
-host's own state tokens, never the objective text (space-safe by design). Hover it and the FULL
-objective appears with its revision: the chip is the visible leash, the proof that every
-suggestion is being written against your goal, not beside it. The fact arrives on both channels
-the bar already listens to — the push record and the state reply — so the chip costs zero extra
-commands, and it renders only while a goal exists: no goal, no pill.
+**The goal chip (#665, actor-truth since #696).** While a goal exists, the bar carries a small
+pill: **loop-driven** (amber) while your autorun holds the boundaries, **loop off** (gray) once
+the human switch is off — including when the fire gate itself disarmed after seeing an inactive
+goal (#691). The host-side states keep their single word: **paused**, **blocked** (red),
+**completed** (green). One word, colored by the host's own state tokens, never the objective text
+(space-safe by design). Hover and the FULL objective appears with its revision, and — while a
+goal is live — the chip also says WHO drives: arming the loop displaces the goal driver's fixed
+rounds by design (#620), and the host's own goal bar cannot tell that takeover from your stop
+(one bit, two actors; the upstream fix is filed as #663). The chip can, because it owns one of
+the actors. The fact arrives on the channels the bar already listens to — the goal seat, the
+sessions list row, the push record — zero extra commands, and it renders only while a goal
+exists: no goal, no pill. When the gate refuses and self-disarms, the refusal mirrors to the
+record at the boundary second, so the pill flips **loop-driven → loop off** immediately, not
+at the next offer.
 
 
 

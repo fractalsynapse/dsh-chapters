@@ -8,6 +8,31 @@ Releases publish automatically from a bare-semver tag. Since **#261** the publis
 
 **And one dead VERSION, distinct from the dead tags: 0.2.20** reached the registry via a manual `npm publish` from a stale working tree — manifest `0.2.20`, bundled `lib/version.js` still `0.2.18`. Versions, like tags, are forever; it is deprecated, and the release workflow now verifies every published tarball agrees with its tag before the run may pass, while `prepublishOnly: npm run build` makes the stale-tree failure mode unreachable locally. **Three dead tags, for the record: 0.2.17** (cut mid-migration; the old trusted-publisher binding 404'd it), **0.2.18** (token fix landed, the PUT became authorized — the transparency log then rejected its own earlier entry, which no re-run of the same commit escapes), and **0.2.19** (nothing reached the registry at all: a plain-scalar colon in the release workflow's own text poisoned GitHub's parse — zero jobs. The class is now gated: every CI run parses every workflow file as its first step, because a landmine that only explodes on a tag trigger costs one discovery per number). Pushed tags are immutable; each names its commit forever and the ship steps around them. 0.1.0, the one manual ship, predates attestation.
 
+### 0.2.77 — 2026-12-01 · the chip tells the actor truth: 'loop-driven' vs 'loop off'
+
+The maintainer's report after 0.2.76: the loop STILL advanced while the GoalBar read 'inactive' —
+and the investigation found why no gate could ever fix that: the host's goal state is ONE bit
+(`activation`) with TWO suitors. The human's stop button and the plugin's own #620 takeover
+displacement (arming the loop disarms the goal driver so suggestions, not fixed rounds, drive the
+boundaries) leave IDENTICAL durable state. Timing settled the corner: the driver checks
+`drivable()` ~200 ms after `turn/end`; the suggestion resolves ~4.7 s later — a loop that does not
+pre-disarm loses every boundary to the fixed rounds, which is the #620 mute ruling all over again.
+The maintainer chose: **keep the displacement; make the surface we own honest.**
+
+The goal chip now reads `loop-driven` (amber) while the autorun slot holds the boundaries and
+`loop off` (gray, new `idle` tone) when the slot is disarmed — by the human's `autorun off` or by
+the #691 gate after an observed goal-stop. Paused/blocked/completed keep their single words.
+Hover carries the whole objective, its revision, and WHO drives. The refusal self-disarm mirrors
+to the push record at the decision moment (`onRefuse` → `pushBar`), so the pill flips at the
+boundary second, not at the next offer. GoalBar's ambiguous 'inactive' remains the upstream bug
+(#663, unfixed, still worth filing). This is display truth, not a gate change — 0.2.75/76's actor
+gate stands; no model-facing bytes moved (the corpus replayed the same tapes green).
+
+Verification: chip matrix rows (six states, red-first), mirror-seam rows (call-once, no-echo on
+ordinary fires, byte-pinned to the door's `pushBar` wiring), dock fold rows re-anchored to the
+new call form; unit **1683/0**; dev-instance scripts updated to the new vocabulary (chip witness
+verdict and journey pill check now assert `loop-driven`).
+
 ### 0.2.76 — 2026-12-01 · the rule the guard guards: #691's gate was re-wired THROUGH the predicate
 
 Behavior of 0.2.75 is correct and unchanged — every #691 row (live refusal, actor transitions,

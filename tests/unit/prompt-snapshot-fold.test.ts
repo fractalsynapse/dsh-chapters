@@ -58,7 +58,7 @@ test('#649 rider: the state readout names the offer binding and the session goal
 
 test('#665: the dock renders the pill beside the glyph with hover objective and the three host state tokens', () => {
   const dock = read('src/client/prompt-dock.ts')
-  assert.match(dock, /chipFor\(goalKnown \?\? null\)/, 'render reads the PRECEDENCE, not one field')
+  assert.match(dock, /chipFor\(goalKnown \?\? null, state\.autorun === 'armed'\)/, 'render reads the PRECEDENCE *and* the actor flag (#696 — the chip names who drives)')
   assert.match(dock, /useProjectionHook\('goal'\)/, "#665b: the host's own goal seat is the primary source — immediate on /goal, the same value GoalBar renders")
   assert.match(dock, /seatGoal !== undefined \? seatGoal : rowGoal !== undefined \? rowGoal : state\.sessionGoal/, '#682 three-channel chain: seat -> row cell -> folded field; each undefined means only THAT channel is silent')
   // #665c: the seat value nests the snapshot under .goal (measured host types); an unreadable

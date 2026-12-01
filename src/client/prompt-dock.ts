@@ -87,6 +87,7 @@ const CSS = [
   '.dsh-chapters_promptChip--warn{color:var(--dsw-alias-state-warn-primary)}',
   '.dsh-chapters_promptChip--danger{color:var(--dsw-alias-state-error-primary)}',
   '.dsh-chapters_promptChip--success{color:var(--dsw-alias-state-success-primary)}',
+  '.dsh-chapters_promptChip--idle{color:var(--dsw-alias-label-tertiary)}',
 
   '.dsh-chapters_promptLabel{color:var(--dsw-alias-label-primary);flex:none;font-size:13px;font-weight:500;line-height:24px}',
   // #236: `flex:1` alone means flex-basis AUTO — sized from content. Collapsed (nowrap) that reads
@@ -621,10 +622,15 @@ export function PromptDock(props: DockProps): ReactElement | null {
         const seatGoal = parseGoalCell(goalSeat)
         const rowGoal = parseGoalCell(rowGoalCell)
         const goalKnown = seatGoal !== undefined ? seatGoal : rowGoal !== undefined ? rowGoal : state.sessionGoal
-        const chip = chipFor(goalKnown ?? null)
+                const chip = chipFor(goalKnown ?? null, state.autorun === 'armed')
         if (chip === null) return null
         const g = goalKnown ?? null
-        const title = g !== null && g.objective !== '' ? `Session goal (rev ${String(g.revision)}):\n${g.objective}` : `Session goal: ${g?.phase ?? ''} rev ${String(g?.revision ?? 0)}`
+        const who = g !== null && g.phase === 'active'
+          ? (chip.word === 'loop-driven'
+              ? 'the chapters loop drives the boundaries (#620); a goal-stop at the bar that this loop observes halts it at the next boundary (#691)'
+              : 'autorun is off — nothing here fires on its own; the goal bar may still read inactive from an earlier takeover')
+          : ''
+        const title = (g !== null && g.objective !== '' ? `Session goal (rev ${String(g.revision)}):\n${g.objective}` : `Session goal (rev ${String(g?.revision ?? 0)})`) + (who !== '' ? ` — ${who}` : '')
         return h('span', {
           className: `dsh-chapters_promptChip dsh-chapters_promptChip--${chip.tone}`,
           title, 'aria-label': `goal ${chip.word} — hover for the objective`,
