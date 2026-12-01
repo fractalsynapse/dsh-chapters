@@ -49,6 +49,13 @@ test('#658 no channel at all renders the ERROR face — never a poll, never sile
   assert.match(DOCK, /sessions === undefined[\s\S]{0,120}useProjection === undefined|useProjection === undefined[\s\S]{0,120}sessions === undefined/, 'capability detection: both channels absent is the error trigger')
 })
 
+test('#658 the site docs speak push-only — the promise outranks the local rule', () => {
+  const DOC = read('site/src/content/docs/concepts/prompt-recommendations.md')
+  assert.doesNotMatch(DOC, /The client \*\*pulls\*\*|paced fallback|pull schedule above/,
+    'no page re-teaches a schedule as current behavior — the deleted machinery may be NAMED as deleted, never promised as live')
+  assert.match(DOC, /push-only \(#658\)|There is no pull mechanism/, 'and the transport page states the new promise by name')
+})
+
 test('#658 the hydration channels SURVIVE: seat, snapshot fold, list row cell — deletion must not blind the bar', () => {
   assert.match(DOCK, /useProjectionHook\(PROMPT_PROJECTION_KEY\)/, 'the seat effect stays')
   assert.match(DOCK, /snapshotProjectionFold\(sessionSnapshot\)/, 'the snapshot fold stays')
