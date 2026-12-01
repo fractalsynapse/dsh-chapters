@@ -85,3 +85,4 @@ test.describe('a persisted off surviving a reload revives (#276)', () => {
     // offer, so waitForOffer passing means a pushed row replaced the veto (#304's logic).
     await waitForOffer(revived, page)
   })
+})

@@ -165,7 +165,14 @@ test.describe('a continued child survives a host restart (#319)', () => {
       await pageB.waitForTimeout(1_300)
       const maskGone = await pageB.evaluate(() => document.querySelectorAll('[role="dialog"], [aria-modal="true"]').length === 0)
       expect(maskGone, 'boot B onboarding dialog survived the dismissal (rc.5 reskin: close affordance changed?)').toBe(true)
-      const opened = await openSessionByRow(pageB, [childNeedle, childId])
+      // #661 re-anchor (rc.5): the sidebar labels rows with the host's LLM-REPHRASED title
+      // (measured cold rows: 'HTTP Redirect Status Code Request — bran…') — the rc.2 door-set
+      // needle 'name one http redirect status — branch' can never match a re-worded stem. The
+      // durable child log carries the truth: the LAST `session/title` event is what the sidebar
+      // renders (measured shape: {title, messageSeqs, source:{kind:'provider'|'fallback'}}).
+      const coldLog = sessionLogTextById(childId)
+      const coldTitle = [...coldLog.matchAll(/"type":"session\/title".{0,80}?"title":"((?:[^"\\]|\\.)*)"/g)].pop()?.[1] ?? ''
+      const opened = await openSessionByRow(pageB, [coldTitle.replace(/\\(.)/g, '$1'), '— branch', childNeedle, childId])
       expect(opened, `the restarted host lists the child row for needle ${childNeedle}`).toBe(true)
       const coldId = await currentSessionId(pageB)
       expect(coldId, `the cold open must land on the CHILD session, got ${String(coldId) ?? 'null'}`).toBe(childId)

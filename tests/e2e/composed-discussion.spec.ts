@@ -146,16 +146,22 @@ test.describe('composed checkpoints from live discussion (#420/C3)', () => {
     // compliance (RECORD/live only — see the replay-discipline header): a slice that exists only in
     // the changelog's MIDDLE pages must arrive in the durable bytes (tool results live there),
     // proving the file actually landed on the surface before we wait for relief.
+    // #661 re-anchor: the boot now SEEDS this checkout as the workspace's named default (rc.5
+    // re-resolved it to Documents/deepseek-harness/default-workspace and every relative read
+    // returned not-found stubs — the probes could never match), so the original claim is back.
+    // Kept from the campaign, both real: (a) the durable JSONL escapes double quotes, so match
+    // plain AND JSON-serialized forms; (b) frozen line indices can land on blanks as the
+    // changelog grows — pageMarkerSubstrings now walks to the nearest substantial line.
     if ((process.env.E2E_MODEL ?? 'live') !== 'replay') {
       const probes = pageMarkerSubstrings()
-      // #661 re-anchor (rc.5 campaign): the changelog grew (0.2.72/73 entries) and the frozen
-      // line indices now land on lines containing DOUBLE QUOTES — which the durable JSONL stores
-      // escaped (\"). A raw includes() can never hit those bytes. Match in BOTH the plain and the
-      // JSON-serialized form; the claim (the read content is in the durable log) is unchanged,
-      // only its encoding.
       await expect.poll(() => {
         const raw = sessionLogTextById(sid)
-        return probes.length === 0 || probes.some((m) => raw.includes(m) || raw.includes(JSON.stringify(m).slice(1, -1)))
+        for (const l of raw.split('\n')) {
+          if (!l.includes('"tool/result"')) continue
+          if (probes.length === 0) return true
+          if (probes.some((m) => l.includes(m) || l.includes(JSON.stringify(m).slice(1, -1)))) return true
+        }
+        return false
       }, { timeout: 1_200_000, intervals: [10_000] }).toBe(true)
     }
 
