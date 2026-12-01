@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { test, expect } from '@playwright/test'
-import { openApp, newSessionWithTurn, localModelUp, sessionLogTextById, ROOT } from './session.ts'
+import { openApp, newSessionWithTurn, localModelUp, sessionLogTextById, ROOT, allSessionDirs, } from './session.ts'
 
 /**
  * THE FAN-OUT CASE, driven the way the user described it: one parent agent
