@@ -100,13 +100,28 @@ test('a parent fans out two subagent readers whose papers exceed their own windo
   expect(final).toContain('PAPER-A-DONE')
   expect(final).toContain('PAPER-B-DONE')
 
-  // --- 1: children really ran as separate sessions (tool results in parent log)
-  // ONE read of the parent's log (#89: two derivations of one fact is how a spec drifts).
+  // --- 1: children really ran as separate sessions (their OWN durable logs carry the marks)
+  // #661 re-anchor (rc.5): the old gate demanded the marks arrive as PARENT tool/result rows.
+  // rc.5 delivers subagent reports through `agent/inbox/spliced` (the rc.5 seam analysis:
+  // subagent/end carries lastAssistantMessage; this leg's own older comment describes a 121 KB
+  // inbox splice carrying both marks). The host-stable claim is the one this section states:
+  // each child RAN AS ITS OWN SESSION — its durable log exists in this boot's home and carries
+  // its mark — and the reports reached the parent's durable plane, in whatever shape THIS host
+  // delivers them (tool/result or agent/inbox/spliced lines carrying the marks).
   const raw = deliveryLog
-  const childResults = raw.split('\n').filter((l) => {
-    try { const e = JSON.parse(l); return e?.type === 'tool/result' && JSON.stringify(e).includes('MARKON') } catch { return false }
+  const childLogs: Record<string, string[]> = { A: [], B: [] }
+  for (const dir of allSessionDirs()) {
+    if (dir.name.includes(sid.replace(/^session-/, ''))) continue
+    const text = sessionLogTextById(dir.name)
+    if (text.includes(A_MARK)) childLogs.A!.push(dir.name)
+    if (text.includes(B_MARK)) childLogs.B!.push(dir.name)
+  }
+  expect(childLogs.A.length, `paper-A child log with its mark must exist (found: ${String(childLogs.A)})`).toBeGreaterThanOrEqual(1)
+  expect(childLogs.B.length, `paper-B child log with its mark must exist (found: ${String(childLogs.B)})`).toBeGreaterThanOrEqual(1)
+  const parentCarriers = raw.split('\n').filter((l) => {
+    try { const e = JSON.parse(l); return (e?.type === 'tool/result' || e?.type === 'agent/inbox/spliced') && l.includes('MARKON') } catch { return false }
   })
-  expect(childResults.length, 'both subagent reports arrived as tool results').toBeGreaterThanOrEqual(2)
+  expect(parentCarriers.length, 'subagent reports reached the parent durable plane').toBeGreaterThanOrEqual(1)
 
   // --- 3: observation sidecar (never a gate): did anyone compact inside?
   let compactsHere = 0

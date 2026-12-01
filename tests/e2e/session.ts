@@ -631,8 +631,11 @@ export function sessDirsIn(base: string, preferred: string): string[] {
     const wsPath = path.join(base, w)
     let names: string[] = []
     try { names = fs.readdirSync(wsPath) } catch { continue }
+    // #661 (rc.5): bare-uuid child dirs (subagent children — measured in e2e-home-41736) join
+    // the prefixed families, so sessionLogTextById can reach a child's log by its id.
+    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
     for (const n of names) {
-      if (!/^(session|ch|sub)-/.test(n)) continue
+      if (!/^(session|ch|sub)-/.test(n) && !uuidRe.test(n)) continue
       const full = path.join(wsPath, n)
       try { if (fs.statSync(full).isDirectory()) out.push(full) } catch { /* vanished between readdir and stat */ }
     }
@@ -660,12 +663,17 @@ export function allSessionDirs(): Array<{ name: string; full: string }> {
   const out: Array<{ name: string; full: string }> = []
   let wsNames: string[] = []
   try { wsNames = fs.readdirSync(path.join(E2E_HOME, 'sessions')) } catch { return out }
+  // #661 re-anchor (rc.5): the prefixed families (session-/ch-/sub-) persist, but a subagent CHILD
+  // is filed under its BARE uuid here (measured: e2e-home-41736 holds two uuid dirs + one session-
+  // dir, and the two children carry PAPER-A/B-MARKON). The regex must accept the bare-uuid shape
+  // or every child-log claim (fanout's per-child durability) reads as 'no children exist'.
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
   for (const w of wsNames) {
     const wsPath = path.join(E2E_HOME, 'sessions', w)
     let names: string[] = []
     try { names = fs.readdirSync(wsPath) } catch { continue }
     for (const n of names) {
-      if (!/^(session|ch|sub)-/.test(n)) continue
+      if (!/^(session|ch|sub)-/.test(n) && !UUID_RE.test(n)) continue
       const full = path.join(wsPath, n)
       try { if (fs.statSync(full).isDirectory()) out.push({ name: n, full }) } catch { /* vanished */ }
     }

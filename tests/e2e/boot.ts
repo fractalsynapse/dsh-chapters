@@ -495,7 +495,7 @@ export async function bootE2eServer(port: number, pins: Pins): Promise<BootHandl
     const anchor = await importedCorpusAnchor()
     if (anchor !== null && anchor.anchored !== true) {
       throw new Error(`e2e: the tape corpus is NOT anchored to this host — ${String(anchor.reason)}. `
-        + `Re-distill the nine projects (scripts/distill-tapes.sh) and update tests/fixtures/model-tape/CORPUS_HOST; `
+        + `Re-distill the tape projects (scripts/distill-tapes.sh) and update tests/fixtures/model-tape/CORPUS_HOST; `
         + `tracked by ${String(anchor.tracking ?? 'docs/backlog.md')}. Recording is allowed (E2E_MODEL=record); replay is not.`)
     }
   }

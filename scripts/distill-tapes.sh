@@ -56,7 +56,11 @@ declare -A PORTS=([suite]=41731 [heavy]=41733 [arrival]=41732 [enrich]=41734 [fa
 # MISSed. PORTS below is display-only; a row asserts it still agrees with the config's env.
 trap 'stop_stub' EXIT
 # prompt-off is the switch's OFF half (#113): it has its own port, boot, and tape, so it distills like any leg.
-ORDER=(suite heavy arrival enrich fanout rules fork plans prompt prompt-off prompt-revival)
+# #661: ORDER is the FULL chain — playwright.config projects minus live-only ones. The stale
+# list (11) silently skipped reload and compose during the rc.5 bump: an inventory that is
+# remembered instead of enumerated is how legs drift out of the corpus (same lesson as F12's
+# zero-caller predicate: the list must match its source of truth).
+ORDER=(suite heavy arrival enrich fanout rules fork plans prompt prompt-off prompt-revival reload compose)
 
 # #56, measured: `plans` and `prompt` MUST be recorded through the scripted stub
 # (tests/e2e/stub-model.ts, :8081). Their PROVENANCE.md files say so, and the reason is the
