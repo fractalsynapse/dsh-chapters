@@ -423,7 +423,10 @@ test('#684 byte-pin: the predicate has its fire-path caller (a predicate with ze
   // itself; a call-site exception would sneak paused+disarmed past the human's stop.
   // #691: the pin follows the real gate — two-field phase/activation authority with the
   // actor exception, and NO paused- or take-based escape from a human stop.
-  assert.ok(loop.includes('const loopOwn = goal.activation') && loop.includes('if (!phaseOK || (goal.activation'), 'maybeFire consults the two-field predicate with the actor exception — pin fails if the call site is removed')
+  // #691b (F12 guard): the 0.2.75 first cut inlined the phase/activation test and left
+  // goalAuthorizesAutorun an import-with-no-caller — the exact shape the pin exists to catch.
+  // The wiring is restored; the pin now demands BOTH the predicate call and the phase helper.
+  assert.ok(loop.includes('goalAuthorizesAutorun(goal)') && loop.includes('goalPhaseAlive(goal)'), 'maybeFire consults the shared predicate and the shared phase rule — pin fails if either is inlined away (F12)')
   assert.ok(!loop.includes("goal.phase !== 'paused'"), '#691: the old paused-EXCEPTION at the call site must never come back')
   const state = readFileSync(path.join(ROOT, 'src', 'prompt-state.ts'), 'utf8')
   assert.match(state, /goalAuthorizesAutorun\(goal: \{ phase: string; activation\?: string \} \| null\)/, 'the predicate accepts both goal views — one rule, no second copy')

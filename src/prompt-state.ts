@@ -81,8 +81,15 @@ export function readActiveGoal(events: readonly SessionEventLike[]): ActiveGoal 
  * nothing: the log-derived ActiveGoal carries no activation (it is process-local, never
  * durable), and a caller holding only that shape must not read as authorization.
  */
+/** The goal is ALIVE in the sense that advancing it still means something: active or the
+ *  #188 reversible hold. One predicate, one place — the fire gate and the client fold read
+ *  this rule, never re-type it (#59). */
+export function goalPhaseAlive(goal: { phase: string } | null): boolean {
+  return goal !== null && (goal.phase === 'active' || goal.phase === 'paused')
+}
+
 export function goalAuthorizesAutorun(goal: { phase: string; activation?: string } | null): boolean {
-  return goal !== null && (goal.phase === 'active' || goal.phase === 'paused') && goal.activation === 'armed'
+  return goalPhaseAlive(goal) && goal!.activation === 'armed'
 }
 
 /**
