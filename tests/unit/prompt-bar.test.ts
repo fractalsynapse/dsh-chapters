@@ -268,13 +268,21 @@ test('#620: the WIRE running state renders the #282 sentence from the row, not o
 
 // ─────────────── #665 goal chip ───────────────
 
-test('#665 chipFor: one word, one tone, maintainer palette (advancing=yellow, paused/blocked=red, completed=green)', () => {
-  assert.deepEqual(chipFor({ phase: 'active', revision: 24, objective: 'x' }), { word: 'advancing', tone: 'warn' })
-  assert.deepEqual(chipFor({ phase: 'paused', revision: 24, objective: 'x' }), { word: 'paused', tone: 'danger' })
-  assert.deepEqual(chipFor({ phase: 'blocked', revision: 24, objective: 'x' }), { word: 'blocked', tone: 'danger' })
-  assert.deepEqual(chipFor({ phase: 'complete', revision: 24, objective: 'x' }), { word: 'completed', tone: 'success' })
-  assert.equal(chipFor(null), null, 'no goal: no pill — silence, not a gray nothing')
-  assert.equal(chipFor({ phase: 'unknown-future', revision: 1, objective: '' }), null, 'an unrecognized phase renders NOTHING rather than a lie')
+test('#665/#696 chipFor: the chip tells the ACTOR truth — who drives while the goal is alive', () => {
+  // #696 (maintainer ruling after the two-suitors analysis): goalBar's 'inactive' cannot
+  // distinguish the human's stop from the loop's own takeover displacement (#620). The chip —
+  // a surface the plugin owns — says exactly who drives: 'loop-driven' while autorun holds the
+  // boundary, 'loop off' when the slot is disarmed (human off OR the #691 refusal self-disarm).
+  assert.deepEqual(chipFor({ phase: 'active', revision: 24, objective: 'x' }, true), { word: 'loop-driven', tone: 'warn' })
+  assert.deepEqual(chipFor({ phase: 'active', revision: 24, objective: 'x' }, false), { word: 'loop off', tone: 'idle' })
+  assert.deepEqual(chipFor({ phase: 'paused', revision: 24, objective: 'x' }, true), { word: 'paused', tone: 'danger' })
+  assert.deepEqual(chipFor({ phase: 'blocked', revision: 24, objective: 'x' }, true), { word: 'blocked', tone: 'danger' })
+  assert.deepEqual(chipFor({ phase: 'complete', revision: 24, objective: 'x' }, false), { word: 'completed', tone: 'success' })
+  assert.equal(chipFor(null, true), null, 'no goal: no pill — silence, not a gray nothing')
+  assert.equal(chipFor({ phase: 'unknown-future', revision: 1, objective: '' }, true), null)
+  // phase words never lie about the actor: blocked/paused/complete keep their one-word forms
+  // regardless of the loop flag (the loop cannot drive a dead objective anyway — the gate refuses)
+  assert.deepEqual(chipFor({ phase: 'blocked', revision: 1, objective: '' }, false), { word: 'blocked', tone: 'danger' })
 })
 
 

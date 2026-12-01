@@ -699,6 +699,17 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
           return true
         } catch { return false }
       },
+      // #696: a refusal self-disarms the slot — push the bar record immediately so the goal
+      // chip reads 'loop off' at the boundary second. The agents map carries the live session
+      // object the mirror path needs (same extraction commands.ts uses for bar.setAutorun).
+      onRefuse: (sessionId: string) => {
+        try {
+          const agents = ctx.agents as unknown as { get?: (id: string) => { session?: unknown; agent?: { session?: unknown } } | undefined } | undefined
+          const a = agents?.get?.(sessionId)
+          const sess = a?.session ?? a?.agent?.session
+          if (sess !== undefined) pushBar(sess, sessionId)
+        } catch { /* the mirror is a courtesy; the gate decision already stands */ }
+      },
       // The goal signal comes from the SERVICE, never folded from the log: `activation` is process-local by
       // design (dsh-goal keeps it in a WeakMap), so the only honest read is the live GoalView. This is what
       // lets the loop know when the driver owns the next turn.

@@ -47,6 +47,9 @@ export interface PromptLoopDeps {
   /** The LIVE goal signal for a session, from the goal service. Optional: absent means "no goal read", and
    * the loop then behaves as if there is no goal — never as if a goal is armed. */
   goalSignal?: (sessionId: string) => GoalSignal | null
+  /** #696: the gate refused and self-disarmed — mirror the slot to the push record
+   *  so the CHIP flips at the boundary second, not at the next offer. */
+  onRefuse?: (sessionId: string) => void
   /**
    * #609: is a turn RUNNING for this session right now? The host's own goal-round-driver fences its
    * injections on `agent.status === 'idle'`; the prompt loop owes the human the same fence, from the
@@ -207,6 +210,7 @@ export function makePromptLoop(deps: PromptLoopDeps): PromptLoop {
         if (!goalAuthorizesAutorun(goal) && !loopOwn) {
           s.armed = 'disarmed'
           s.displacedByLoop = false
+          deps.onRefuse?.(id) // #696: the mirror seam — 'loop off' on the chip NOW, not eventually
           const why = goalPhaseAlive(goal) ? goal.phase + ' but DISARMED' : goal.phase
           deps.log?.(`prompt: NOT firing for ${id} — the goal is ${why}; autorun serves the goal, not the clock`)
           return false
