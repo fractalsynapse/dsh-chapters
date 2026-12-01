@@ -17,7 +17,7 @@
  * goal-sourced message against the host's own template, so impersonating it is a loud failure by design.
  */
 import { assertKernelAcceptedUserMessage } from './notice.ts'
-import { goalDriverOwnsTheTurn, type GoalSignal } from './prompt-state.ts'
+import { goalDriverOwnsTheTurn, goalAuthorizesAutorun, type GoalSignal } from './prompt-state.ts'
 import type { PromptSuggestionState } from './prompt-state.ts'
 
 export type AutorunFlag = 'armed' | 'disarmed'
@@ -166,6 +166,18 @@ export function makePromptLoop(deps: PromptLoopDeps): PromptLoop {
     maybeFire(id, state, goal = null) {
       const s = slot(id)
       if (s.armed !== 'armed' || state.status !== 'ready' || state.text === '') return false
+      // #684 (F12): the goal gate — the predicate that existed since #188 with ZERO callers finally
+      // asked at the one place that acts. A blocked or complete goal (or any phase we do not
+      // recognize) authorizes NOTHING: refuse, SPEAK, and disarm the slot to match the bar's own
+      // rule — one predicate, both sides. Paused keeps firing: the human's reversible hold, exactly
+      // as the client reducer treats it. A loop firing offers at a dead objective is the autorun
+      // that outlived its purpose; the maintainer's live loop did it for an hour. Never again from
+      // this path.
+      if (goal !== null && !goalAuthorizesAutorun(goal) && goal.phase !== 'paused') {
+        s.armed = 'disarmed'
+        deps.log?.(`prompt: NOT firing for ${id} — the goal is ${goal.phase}; autorun serves the goal, not the clock — slot disarmed to match the bar (#684)`)
+        return false
+      }
       // #609, the never-queue fence: a running turn would receive this as a QUEUED injection — the
       // loop does not do that. The offer stays ready; the next idle boundary re-decides.
       if (deps.running !== undefined && deps.running(id) === true) {
