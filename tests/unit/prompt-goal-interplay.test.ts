@@ -63,34 +63,38 @@ test('#620: an armed goal driver does NOT own the next turn — an armed loop ta
   // A driver that is NOT armed is the same ordinary fire.
   assert.equal(l.maybeFire('S', offer({ turnSeq: 10, goalRevision: 3 }), { ...GOAL, activation: 'disarmed' }), false,
     'one turn per offer still holds (same turnSeq already fired)')
-  assert.equal(l.maybeFire('S', offer({ turnSeq: 11, goalRevision: 3 }), { ...GOAL, activation: 'disarmed' }), true,
-    'fresh boundary, still drives')
-  assert.equal(l.maybeFire('S', offer({ turnSeq: 12, goalRevision: 3 }), { phase: 'paused', activation: 'disarmed', revision: 3 }), true,
-    'a paused goal is not a competing turn-starter')
+  assert.equal(l.maybeFire('S', offer({ turnSeq: 11, goalRevision: 3 }), { ...GOAL, activation: 'disarmed' }), false,
+    // #691 FLIP: the old row here asserted 'fresh boundary, still drives' for active+disarmed.
+    // The maintainer's live loop fired 30 minutes of [auto] turns on exactly that shape.
+    '#691: a DISARMED goal authorizes nothing at a fresh boundary')
+  assert.equal(l.maybeFire('S', offer({ turnSeq: 12, goalRevision: 3 }), { phase: 'paused', activation: 'disarmed', revision: 3 }), false,
+    // #691: still true of the FENCE (a disarmed driver does not compete) — but the
+    // authorization gate refuses the fire itself, which is the point of this issue.
+    '#691: paused+disarmed refuses at the gate')
 })
 
 test('a goal edit is never auto-run — Run is the human\'s keystroke, and the only one the host authorises', () => {
   const { l, fired, logs } = loop()
   const cut = offer({ intent: 'goal-edit', text: 'Narrow the goal to the eight remaining defects.', goalRevision: 3 })
   assert.equal(l.maybeFire('S', cut, null), false, 'no goal active still does not auto-run a re-cut')
-  assert.equal(l.maybeFire('S', cut, { phase: 'paused', activation: 'disarmed', revision: 3 }), false)
+  assert.equal(l.maybeFire('S', cut, { phase: 'paused', activation: 'armed', revision: 3 }), false)
   assert.equal(fired.length, 0)
   assert.ok(logs.some((m) => /re-cuts the goal/.test(m) && /keystroke/.test(m)),
     `the reason must name the authority boundary, not just refuse: ${logs.join(' | ')}`)
   // The loop is NOT disarmed by holding one offer: the next worker step still runs on its own.
   assert.equal(l.statusOf('S').autorun, 'armed')
-  assert.equal(l.maybeFire('S', offer({ turnSeq: 12, goalRevision: 3 }), { phase: 'paused', activation: 'disarmed', revision: 3 }), true)
+  assert.equal(l.maybeFire('S', offer({ turnSeq: 12, goalRevision: 3 }), { phase: 'paused', activation: 'armed', revision: 3 }), true)
 })
 
 test('a goal re-cut invalidates the outstanding offer rather than executing last cycle\'s directive', () => {
   const { l, fired, logs } = loop()
   const stale = offer({ goalRevision: 3 })
-  assert.equal(l.maybeFire('S', stale, { phase: 'active', activation: 'disarmed', revision: 4 }), false,
+  assert.equal(l.maybeFire('S', stale, { phase: 'active', activation: 'armed', revision: 4 }), false,
     'revision moved 3 → 4: the objective the offer was written for no longer exists')
   assert.equal(fired.length, 0)
   assert.ok(logs.some((m) => /stale offer/.test(m) && /revision 3/.test(m) && /now 4/.test(m)),
     `the numbers are stated: ${logs.join(' | ')}`)
-  assert.equal(l.maybeFire('S', offer({ turnSeq: 13, goalRevision: 4 }), { phase: 'active', activation: 'disarmed', revision: 4 }), true,
+  assert.equal(l.maybeFire('S', offer({ turnSeq: 13, goalRevision: 4 }), { phase: 'active', activation: 'armed', revision: 4 }), true,
     'and the fresh offer, cut against the new revision, goes straight through')
   assert.equal(fired.length, 1)
 })
@@ -148,7 +152,7 @@ test('arming the director loop DISPLACES the goal\'s own continuation — it doe
   assert.deepEqual(disarmed, ['S'])
   // …and with the driver disarmed but the goal still ACTIVE as an objective, firing is allowed: the suggestion
   // carries the goal (it was generated from goal/change), it does not compete with it.
-  assert.equal(l.maybeFire('S', offer({ goalRevision: 3 }), { phase: 'active', activation: 'disarmed', revision: 3 }), true)
+  assert.equal(l.maybeFire('S', offer({ goalRevision: 3 }), { phase: 'active', activation: 'armed', revision: 3 }), true)
 })
 
 test('#620: without the disarm seam the loop still fires — the host\'s competing-prompt fence makes the queued suggestion win', () => {
@@ -166,9 +170,9 @@ test('displacement changes nothing durable: the goal stays the objective the nex
   // phase or revision". The offer stream must therefore still read the live objective after a handover.
   const { l, fired } = loop({ displace: () => true })
   l.setArmed('S', true)
-  assert.equal(l.maybeFire('S', offer({ goalRevision: 3 }), { phase: 'active', activation: 'disarmed', revision: 3 }), true)
+  assert.equal(l.maybeFire('S', offer({ goalRevision: 3 }), { phase: 'active', activation: 'armed', revision: 3 }), true)
   assert.equal(fired.length, 1)
-  assert.equal(l.maybeFire('S', offer({ turnSeq: 31, goalRevision: 4 }), { phase: 'active', activation: 'disarmed', revision: 4 }), true,
+  assert.equal(l.maybeFire('S', offer({ turnSeq: 31, goalRevision: 4 }), { phase: 'active', activation: 'armed', revision: 4 }), true,
     'and a human goal edit (revision 3 → 4) keeps the loop alive on the NEW objective')
   assert.equal(fired.length, 2)
 })
@@ -234,7 +238,7 @@ test('#626 TIMELINE: boundary-time displacement wins the race the ready-time bra
   assert.ok(order[0] === 'displace', 'displacement happened BEFORE any fire (the whole fix is ordering)')
 
   // t+4.7s: the offer lands; maybeFire sees the idle edge and drives.
-  const took = l.maybeFire('S', offer({ turnSeq: 41, goalRevision: 3 }), { ...goal })
+  const took = l.maybeFire('S', offer({ turnSeq: 41, goalRevision: 3 }), { ...goal, activation: 'armed' as const })
   order.push('offer-decision')
   assert.equal(took, true, 'the loop takes the idle edge it pre-claimed')
   assert.deepEqual(fired, ['Run the eight-leg replay and report.'])
@@ -324,6 +328,35 @@ test('#626 hand-back: a fired (non-goal-edit) offer clears the take — later ho
   assert.deepEqual(restores, [], 'the take was spent by the fire; the hold has nothing to undo')
 })
 
+test('#691 human stop AFTER re-arm: armed sighting stales our claim, the next disarmed halts the loop', () => {
+  // The full actor sequence against one slot, in service order:
+  //  1. arm the loop WITH a seam → the loop displaces the driver; it owns the disarmed state → fires.
+  //  2. service later reports ARMED (human pressed goal-play) → our claim goes stale — the code
+  //     comment promises 'a disarmed signal after this is a human stop'; without the clearing this
+  //     row fails (it caught the bug at writing time).
+  //  3. service reports DISARMED again, no displacement by us since → refuse, name it, self-disarm.
+  let activation: 'armed' | 'disarmed' = 'armed'
+  const fired: string[] = []
+  const logs: string[] = []
+  const l = makePromptLoop({
+    followup: (_id, t) => { fired.push(t) }, maxRounds: () => 10,
+    displaceGoal: () => { activation = 'disarmed'; return true },
+    log: (m) => { logs.push(m) }, warn: (m) => { logs.push(m) },
+  })
+  l.setArmed('S', true)
+  assert.equal(activation, 'disarmed', 'the arm displaced the driver')
+  assert.equal(l.maybeFire('S', offer({ turnSeq: 1, goalRevision: 1 }), { phase: 'active', activation, revision: 1 }), true,
+    'loop-owned disarm keeps the flow (the #620 ruling survives #691)')
+  activation = 'armed' // the human replays
+  assert.equal(l.maybeFire('S', offer({ turnSeq: 2, goalRevision: 1 }), { phase: 'active', activation, revision: 1 }), true,
+    'armed fires plainly')
+  activation = 'disarmed' // the human stops it
+  assert.equal(l.maybeFire('S', offer({ turnSeq: 3, goalRevision: 1 }), { phase: 'active', activation, revision: 1 }), false,
+    '#691: after a plain ARMED sighting, a disarmed signal is the HUMAN stopping — halt')
+  assert.ok(logs.some((m) => /DISARMED/.test(m) && /NOT firing/.test(m)), `names the switch: ${logs.join(' | ').slice(0, 200)}`)
+  assert.equal(l.statusOf('S').autorun, 'disarmed', 'and the slot goes with it')
+})
+
 // ─────────────── #684 (F12): the fire path consults the goal ───────────────
 
 test('#684: a BLOCKED goal refuses the fire, disarms the slot, and says why — the predicate finally has its caller', () => {
@@ -344,7 +377,7 @@ test('#684: a BLOCKED goal refuses the fire, disarms the slot, and says why — 
   assert.ok(logs.filter((m) => m.includes('NOT firing for S — the goal is blocked')).length === 1, 'the second boundary refuses silently-by-arms, not by re-gating — the slot is already disarmed')
 })
 
-test('#684: complete refuses like blocked; PAUSED fires (the reversible hold, matching #188); active fires; unknown phases refuse', () => {
+test('#684+#691: complete refuses like blocked; PAUSED+armed fires; armed active fires; disarmed refuses; unknown phases refuse', () => {
   const mk = () => {
     const fired: string[] = []
     const l = makePromptLoop({ followup: (_id, t) => { fired.push(t) }, maxRounds: () => 10, log: () => undefined, warn: () => undefined })
@@ -355,13 +388,30 @@ test('#684: complete refuses like blocked; PAUSED fires (the reversible hold, ma
     assert.equal(l.maybeFire('S', offer({ turnSeq: 5 }), { phase: 'complete', activation: 'disarmed', revision: 1 }), false)
     assert.equal(l.statusOf('S').autorun, 'disarmed', 'complete disarms too')
     assert.deepEqual(fired, []) }
+  { const { l: lA, fired: fA } = mk()
+    // #691: paused fires ONLY while armed (the #188 reversible hold survives); paused+DISARMED
+    // refuses and self-disarms — the old row here fired on it, same hole as the live case.
+    assert.equal(lA.maybeFire('S', offer({ turnSeq: 5 }), { phase: 'paused', activation: 'armed', revision: 1 }), true,
+      'paused+armed still fires')
+    assert.equal(fA.length, 1)
+    assert.equal(lA.statusOf('S').autorun, 'armed', 'paused+armed does NOT disarm') }
   { const { l, fired } = mk()
-    assert.equal(l.maybeFire('S', offer({ turnSeq: 5 }), { phase: 'paused', activation: 'disarmed', revision: 1 }), true, 'paused is the human\'s reversible hold — the loop keeps serving')
-    assert.equal(fired.length, 1)
-    assert.equal(l.statusOf('S').autorun, 'armed', 'paused does NOT disarm') }
+    assert.equal(l.maybeFire('S', offer({ turnSeq: 5 }), { phase: 'paused', activation: 'disarmed', revision: 1 }), false,
+      '#691: paused+disarmed authorizes nothing')
+    assert.deepEqual(fired, [])
+    assert.equal(l.statusOf('S').autorun, 'disarmed', 'the refusal self-disarms the slot') }
   { const { l, fired } = mk()
-    assert.equal(l.maybeFire('S', offer({ turnSeq: 5 }), { phase: 'active', activation: 'disarmed', revision: 1 }), true, 'active fires (the #620 takeover path is covered elsewhere)')
-    assert.equal(fired.length, 1) }
+    // #691 — THE regression this file exists for: the maintainer's live loop fired [auto]
+    // turns on 2026-12-01 at 18:57:08Z against exactly this signal shape (phase active,
+    // activation disarmed = GoalBar 'inactive'). The old row asserted true here; the
+    // maintainer symptom contradicted the design, so the design was the bug.
+    assert.equal(l.maybeFire('S', offer({ turnSeq: 5 }), { phase: 'active', activation: 'disarmed', revision: 1 }), false,
+      '#691: active+disarmed must NOT advance an inactive goal')
+    assert.deepEqual(fired, [], 'nothing reaches the wire')
+    assert.equal(l.statusOf('S').autorun, 'disarmed', 'refused AND self-disarmed, like blocked')
+    // and it STAYS disarmed — no re-fire without a human re-arm
+    assert.equal(l.maybeFire('S', offer({ turnSeq: 6 }), { phase: 'active', activation: 'disarmed', revision: 1 }), false)
+    assert.deepEqual(fired, []) }
   { const { l } = mk()
     assert.equal(l.maybeFire('S', offer({ turnSeq: 5 }), { phase: 'quantum', activation: 'armed', revision: 1 }), false, 'an unrecognized phase is NEVER a license to fire — unknown means stop, loudly')
     assert.equal(l.statusOf('S').autorun, 'disarmed') }
@@ -369,7 +419,12 @@ test('#684: complete refuses like blocked; PAUSED fires (the reversible hold, ma
 
 test('#684 byte-pin: the predicate has its fire-path caller (a predicate with zero callers is documentation, not a gate — F12)', () => {
   const loop = readFileSync(path.join(ROOT, 'src', 'prompt-loop.ts'), 'utf8')
-  assert.match(loop, /!goalAuthorizesAutorun\(goal\) && goal\.phase !== 'paused'/, 'maybeFire consults the predicate — pin fails if the call site is removed')
+  // #691: the paused-EXCEPTION at the call site is GONE — paused+armed passes the predicate
+  // itself; a call-site exception would sneak paused+disarmed past the human's stop.
+  // #691: the pin follows the real gate — two-field phase/activation authority with the
+  // actor exception, and NO paused- or take-based escape from a human stop.
+  assert.ok(loop.includes('const loopOwn = goal.activation') && loop.includes('if (!phaseOK || (goal.activation'), 'maybeFire consults the two-field predicate with the actor exception — pin fails if the call site is removed')
+  assert.ok(!loop.includes("goal.phase !== 'paused'"), '#691: the old paused-EXCEPTION at the call site must never come back')
   const state = readFileSync(path.join(ROOT, 'src', 'prompt-state.ts'), 'utf8')
-  assert.match(state, /goalAuthorizesAutorun\(goal: \{ phase: string \} \| null\)/, 'the predicate accepts both goal views — one rule, no second copy')
+  assert.match(state, /goalAuthorizesAutorun\(goal: \{ phase: string; activation\?: string \} \| null\)/, 'the predicate accepts both goal views — one rule, no second copy')
 })

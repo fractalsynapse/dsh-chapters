@@ -8,6 +8,34 @@ Releases publish automatically from a bare-semver tag. Since **#261** the publis
 
 **And one dead VERSION, distinct from the dead tags: 0.2.20** reached the registry via a manual `npm publish` from a stale working tree — manifest `0.2.20`, bundled `lib/version.js` still `0.2.18`. Versions, like tags, are forever; it is deprecated, and the release workflow now verifies every published tarball agrees with its tag before the run may pass, while `prepublishOnly: npm run build` makes the stale-tree failure mode unreachable locally. **Three dead tags, for the record: 0.2.17** (cut mid-migration; the old trusted-publisher binding 404'd it), **0.2.18** (token fix landed, the PUT became authorized — the transparency log then rejected its own earlier entry, which no re-run of the same commit escapes), and **0.2.19** (nothing reached the registry at all: a plain-scalar colon in the release workflow's own text poisoned GitHub's parse — zero jobs. The class is now gated: every CI run parses every workflow file as its first step, because a landmine that only explodes on a tag trigger costs one discovery per number). Pushed tags are immutable; each names its commit forever and the ship steps around them. 0.1.0, the one manual ship, predates attestation.
 
+### 0.2.75 — 2026-12-01 · the fire gate learns who flipped the switch: a human-stopped goal stops the loop
+
+**#691, from the maintainer's live session.** The goal bar read 'inactive'; the loop kept
+advancing anyway — thirty minutes of `[auto]` turns on a goal the human had stopped (durable
+evidence: last driver round 18:32:55Z, turn/end 18:57:02Z, `[auto]` fired 18:57:08Z, manual
+`autorun off` 19:26:51Z). The mechanism: the host's goal OFF-switch is *activation*, not phase —
+`GoalService.disarm` acts without touching durable phase or revision, and GoalBar renders
+active+disarmed as 'inactive' (upstream #663). #684's gate consulted the phase-only predicate,
+so it was blind to exactly the switch the human uses.
+
+But a naive fix would have broken the #620 ruling: **activation is one boolean shared by two
+hands** — the human's play button AND the plugin's own takeover displacement (`setArmed`/
+`takeoverAtBoundary` disarm the driver BY DESIGN, and the loop is meant to keep driving after
+its own take). The shipped gate is an actor model per slot: the loop drives through a disarmed
+signal only while it holds its own displacement claim, an ARMED sighting makes that claim stale
+(whoever re-played it, not us), and the next disarmed signal without our hand in it is a human
+STOP — refuse, name it (`the goal is active but DISARMED; autorun serves the goal, not the
+clock`), and self-disarm the slot. #684's phase rule stays absolute: blocked/complete/unknown
+outrank any actor bookkeeping. Tests-first rows: the live signal shape refuses, paused+disarmed
+refuses, paused+armed and active+armed keep firing, takeover flows survive their own displacement,
+and the armed→disarmed transition halts — that last row caught a real bug in the first cut of this
+very fix (the stale-claim clearing). The old rows that PINNED the buggy behavior as spec (firing
+on active/paused+disarmed) were flipped with a note naming why: the maintainer's symptom
+contradicted the design, so the design was the bug (failure review F14's rule applied in anger).
+
+Verification: unit 1681/0 on the exact candidate, corpus:check green un-re-distilled (no
+model-facing bytes moved), CI jobs on the shipped range.
+
 ### 0.2.74 — 2026-12-01 · pull mode does not exist: the deletion the maintainer ordered, plus the rc.5 re-anchor
 
 **The deletion (#658).** "I never want to hear pull mode mentioned again, because it doesn't

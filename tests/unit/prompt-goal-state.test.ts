@@ -20,12 +20,23 @@ test('the newest goal declaration wins, and a no-goal session reads as null', ()
   assert.equal(g.phase, 'paused', 'later operations replace the earlier one — the goal is not its first row')
   assert.equal(g.revision, 2)
   assert.equal(g.maxGoalRounds, 256)
-  assert.equal(goalAuthorizesAutorun(g), false, 'a paused goal is not a purpose the loop should keep serving')
+  // #691: the predicate is TWO-field now. A log-folded goal carries no activation (it is
+  // process-local, never durable) — the folded shape authorizes NOTHING by construction;
+  // only a live service signal can. Rows below pin both halves explicitly.
+  assert.equal(goalAuthorizesAutorun(g), false, 'a log-folded signal has no activation: unknown authorizes nothing')
+  assert.equal(goalAuthorizesAutorun({ ...g, activation: 'armed' }), true, 'paused+ARMED is the #188 reversible hold — it authorizes')
+  assert.equal(goalAuthorizesAutorun({ ...g, activation: 'disarmed' }), false, 'paused+DISARMED stops')
 })
 
 test('completion and removal end the loop; active authorizes it', () => {
   assert.equal(readActiveGoal([gc(1, 'create', GOAL), gc(2, 'complete', { ...GOAL, phase: 'complete' })]), null)
-  assert.equal(goalAuthorizesAutorun(readActiveGoal([gc(1, 'create', GOAL)])), true)
+  {
+    const g2 = readActiveGoal([gc(1, 'create', GOAL)])
+    assert.ok(g2)
+    assert.equal(goalAuthorizesAutorun(g2), false, 'folded shape: no activation, no authority')
+    assert.equal(goalAuthorizesAutorun({ ...g2, activation: 'armed' }), true, 'active+armed authorizes (the service signal)')
+    assert.equal(goalAuthorizesAutorun({ ...g2, activation: 'disarmed' }), false, '#691: active+disarmed — the GoalBar reads it INACTIVE — authorizes nothing')
+  }
   for (const op of ['clear', 'delete', 'remove'])
     assert.equal(readActiveGoal([gc(1, 'create', GOAL), gc(2, op, {})]), null,
       `removal spelling '${op}' ends the goal — 'clear' is the real one per dsh-goal's GoalOperation; delete/remove stay handled because a host rename must not resurrect a finished goal`)

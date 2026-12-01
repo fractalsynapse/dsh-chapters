@@ -69,9 +69,20 @@ export function readActiveGoal(events: readonly SessionEventLike[]): ActiveGoal 
   return current === null || current.phase === 'complete' ? null : current
 }
 
-/** Whether the autorun loop still has a purpose to serve: armed means run on, anything else means stand down. */
-export function goalAuthorizesAutorun(goal: { phase: string } | null): boolean {
-  return goal !== null && goal.phase === 'active'
+/**
+ * Whether the autorun loop still has a purpose to serve. #691: the host's OFF switch for a
+ * goal is ACTIVATION, not phase — `GoalService.disarm` acts "without changing durable goal
+ * phase or revision" (measured; the GoalBar renders active+disarmed as 'inactive'), so a
+ * phase-only gate advances goals the human switched off (live incident 2026-12-01: 30 minutes
+ * of [auto] turns). Authorization now requires BOTH fields, matching the host driver's own
+ * rule (`phase === 'active' && activation === 'armed'` — prompt-state goalDriverOwnsTheTurn)
+ * with ONE deliberate widening: a PAUSED phase keeps the loop while the driver stays armed
+ * (the #188 reversible hold, #684). An absent activation is UNKNOWN and unknown authorizes
+ * nothing: the log-derived ActiveGoal carries no activation (it is process-local, never
+ * durable), and a caller holding only that shape must not read as authorization.
+ */
+export function goalAuthorizesAutorun(goal: { phase: string; activation?: string } | null): boolean {
+  return goal !== null && (goal.phase === 'active' || goal.phase === 'paused') && goal.activation === 'armed'
 }
 
 /**
