@@ -17,7 +17,7 @@
  * goal-sourced message against the host's own template, so impersonating it is a loud failure by design.
  */
 import { assertKernelAcceptedUserMessage } from './notice.ts'
-import { goalDriverOwnsTheTurn, goalAuthorizesAutorun, type GoalSignal } from './prompt-state.ts'
+import { goalDriverOwnsTheTurn, goalAuthorizesAutorun, goalPhaseAlive, type GoalSignal } from './prompt-state.ts'
 import type { PromptSuggestionState } from './prompt-state.ts'
 
 export type AutorunFlag = 'armed' | 'disarmed'
@@ -201,12 +201,13 @@ export function makePromptLoop(deps: PromptLoopDeps): PromptLoop {
           s.sawArmed = true
           s.displacedByLoop = false
         }
-        const phaseOK = goal.phase === 'active' || goal.phase === 'paused'
-        const loopOwn = goal.activation !== 'armed' && s.displacedByLoop === true
-        if (!phaseOK || (goal.activation !== 'armed' && !loopOwn)) {
+        // #691b (F12): the decision delegates to the shared predicates — the zero-caller
+        // regression the 0.2.75 first cut reintroduced is pinned away by the byte-pin row.
+        const loopOwn = goalPhaseAlive(goal) && goal.activation !== 'armed' && s.displacedByLoop === true
+        if (!goalAuthorizesAutorun(goal) && !loopOwn) {
           s.armed = 'disarmed'
           s.displacedByLoop = false
-          const why = phaseOK ? goal.phase + ' but DISARMED' : goal.phase
+          const why = goalPhaseAlive(goal) ? goal.phase + ' but DISARMED' : goal.phase
           deps.log?.(`prompt: NOT firing for ${id} — the goal is ${why}; autorun serves the goal, not the clock`)
           return false
         }
