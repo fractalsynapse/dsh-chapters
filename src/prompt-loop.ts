@@ -101,11 +101,11 @@ export interface PromptLoop {
 }
 
 export function makePromptLoop(deps: PromptLoopDeps): PromptLoop {
-  interface Slot { armed: AutorunFlag; fired: number; firedFor: number | null; boundaryTaken: boolean }
+  interface Slot { armed: AutorunFlag; fired: number; firedFor: number | null; boundaryTaken: boolean; displacedByLoop: boolean; sawArmed: boolean }
   const slots = new Map<string, Slot>()
   const slot = (id: string): Slot => {
     let s = slots.get(id)
-    if (s === undefined) { s = { armed: 'disarmed', fired: 0, firedFor: null, boundaryTaken: false }; slots.set(id, s) }
+    if (s === undefined) { s = { armed: 'disarmed', fired: 0, firedFor: null, boundaryTaken: false, displacedByLoop: false, sawArmed: false }; slots.set(id, s) }
     return s
   }
   const note = (m: string): void => { deps.log?.(m) }
@@ -122,6 +122,12 @@ export function makePromptLoop(deps: PromptLoopDeps): PromptLoop {
         try { displaced = deps.displaceGoal(id) === true } catch (error) {
           deps.warn?.(`prompt: could not disarm the goal driver for ${id}: ${String((error as Error)?.message ?? error).slice(0, 120)}`)
         }
+        // #691: remember the ACTOR. 'inactive' on the GoalBar means activation-disarmed; that
+        // one boolean is shared by two hands — the human's play button and our own displacement
+        // here / at takeover. The loop drives through ITS OWN disarm (that is the #620 ruling);
+        // it stops when the HUMAN disarms: the observable form of a human stop is the
+        // armed→disarmed transition this slot did not cause.
+        if (displaced === true) { s.displacedByLoop = true; s.sawArmed = false }
       }
       // Arming mid-offer is allowed to fire for the offer already on screen: the human said "keep going
       // from here", and making them wait for the next turn boundary is the difference between a loop and a
@@ -155,6 +161,7 @@ export function makePromptLoop(deps: PromptLoopDeps): PromptLoop {
       // The take is RECORDED: if the offer born of this boundary turns out to be a
       // GOAL: edit (held for the keystroke), maybeFire hands the boundary back (#626).
       s.boundaryTaken = taken
+      if (taken === true) { s.displacedByLoop = true; s.sawArmed = false } // #691: same actor bookkeeping
       // Spoken at the boundary second, so the log answers "who owns this turn"
       // with a timestamp, not a guess (#61: deliver what you know).
       deps.log?.(`prompt: TAKING the boundary from the goal driver at turn end for ${id} — the fixed round stands down BEFORE it can queue; the fresh directive lands with the offer (${taken
@@ -173,10 +180,36 @@ export function makePromptLoop(deps: PromptLoopDeps): PromptLoop {
       // as the client reducer treats it. A loop firing offers at a dead objective is the autorun
       // that outlived its purpose; the maintainer's live loop did it for an hour. Never again from
       // this path.
-      if (goal !== null && !goalAuthorizesAutorun(goal) && goal.phase !== 'paused') {
-        s.armed = 'disarmed'
-        deps.log?.(`prompt: NOT firing for ${id} — the goal is ${goal.phase}; autorun serves the goal, not the clock — slot disarmed to match the bar (#684)`)
-        return false
+      // #684 (F12): the goal gate — the predicate that existed since #188 with ZERO callers is
+      // finally asked at the one place that acts. #691: the gate now covers ACTIVATION too — the
+      // host's disarm changes neither phase nor revision (the GoalBar's 'inactive' = active +
+      // disarmed), so the phase-only form advanced goals the human switched off (live: 30 min of
+      // [auto] turns, maintainer stopped it by hand). The paused-EXCEPTION here is GONE: paused
+      // rides the predicate (armed keeps firing, #188), and no call-site exception may ever again
+      // outrank the switch a human flipped.
+      // #691 boundary of the rule: activation has TWO actors. A human stop ('inactive') must
+      // halt the loop; OUR OWN takeover disarm (displaceGoal, #626) must not halt the flow it
+      // just started — s.boundaryTaken marks exactly that window, cleared when an offer fires.
+      if (goal !== null) {
+        // #691 actor model: an ARMED sighting disproves our displacement claim (the human
+        // re-played); the next disarmed sighting without our hand in it is a human STOP.
+        // #684's phase rule stays ABSOLUTE: blocked/complete/unknown refuse even when the loop
+        // displaced — a dead objective outranks any actor bookkeeping.
+        if (goal.activation === 'armed') {
+          // An ARMED sighting makes our displacement claim STALE — whoever re-played it, not us.
+          // A disarmed signal AFTER this one is a human stop, and the loop halts on it.
+          s.sawArmed = true
+          s.displacedByLoop = false
+        }
+        const phaseOK = goal.phase === 'active' || goal.phase === 'paused'
+        const loopOwn = goal.activation !== 'armed' && s.displacedByLoop === true
+        if (!phaseOK || (goal.activation !== 'armed' && !loopOwn)) {
+          s.armed = 'disarmed'
+          s.displacedByLoop = false
+          const why = phaseOK ? goal.phase + ' but DISARMED' : goal.phase
+          deps.log?.(`prompt: NOT firing for ${id} — the goal is ${why}; autorun serves the goal, not the clock`)
+          return false
+        }
       }
       // #609, the never-queue fence: a running turn would receive this as a QUEUED injection — the
       // loop does not do that. The offer stays ready; the next idle boundary re-decides.
@@ -259,7 +292,7 @@ export function makePromptLoop(deps: PromptLoopDeps): PromptLoop {
     goalSignal: (id) => (deps.goalSignal === undefined ? null : deps.goalSignal(id)),
 
     reset(id) {
-      slots.set(id, { armed: 'disarmed', fired: 0, firedFor: null, boundaryTaken: false })
+      slots.set(id, { armed: 'disarmed', fired: 0, firedFor: null, boundaryTaken: false, displacedByLoop: false, sawArmed: false })
     },
   }
 }
