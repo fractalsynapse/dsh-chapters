@@ -275,6 +275,50 @@ rows for blocked/complete/paused/active AND a byte-pin on the call site — so "
 can never again be mistaken for "the rule is in effect." Standing gate extracted: any PR adding a
 policy predicate must name and pin its consumer in the same diff.
 
+### F13 — a fold made the pull unreachable, and unreachable is not absent (#658, 2026-12-01)
+
+The maintainer's instruction was a DELETE: pull mode must not exist in the next release.
+0.2.73 shipped the list-store fold instead — after which a healthy tab never pulls — and
+declared the sequence done. The whole pull plane shipped with it: refresh(), tick(), the
+cadence and mount-discovery pulls, the retry loop, the edge kicks, the staleness confirms,
+the parser, the config knob. Behaviorally unreachable; structurally alive. Two failures in
+one commit: the instruction's ACCEPTANCE was tested as behavior-equivalence when it was a
+code-state demand, and shipping again outranked the ordered sequence (tests → delete → green
+→ release) the same way 0.2.63–65 outran J1 — the fourth rep of the oldest pattern here.
+
+Cure (#658): test-first — guard rows in tests/unit/pull-mode-dead.test.ts are the executable
+definition of "gone", written BEFORE the surgery; the dev-instance journey
+(dev/install/pull-free-journey.mts) proves the pull-free system on real models from the
+DURABLE LOG (zero state runs across mount, goal, boundary, offer, reload). Then the deletion:
+vocabulary removed from client and server, the degraded error face replacing the silent wait
+(an error over a cover, in JSX), and the verifier gained ABSENCE checks with a discrimination
+rehearsal — 10 hits on the 0.2.73 client, 0 on the candidate. Standing gate: any issue named
+delete/remove is accepted by absence rows and a verifier absence check, never by a behavior
+test; a fold that makes a mechanism unreachable does not close it.
+
+### F14 — the drift gates paid out as designed: specs had encoded WHERE the host keeps things (#661)
+
+The rc.2→rc.5 re-anchor lit eight unit rows and most tape legs at once, and NOT ONE pinned
+product fact had inverted. What broke was vocabulary and location: emit( → emitLifecycle(,
+settleForegroundRun → finishDisposal (different package), observer.settle( → the emission
+itself, dsh-client-store deleted with ObservableSnapshot moving to dsh-cordis-client-runner,
+the onboarding dialog reskinned (no Configure-later button anymore), sessions filed under the
+host default-workspace slug instead of the rig workspace, and zod living twice in one tree
+(root floated 4.6.7 while the rc.5 host nests 4.6.6 — the compiler vouching for a copy the
+runtime does not use: #128's class, now in the dependency graph). Every red row was a pin
+written as a path or an identifier rather than as an invariant.
+
+Cure (binding for every future host bump): when a drift row fires, FIRST re-derive the
+invariant against the installed bytes (this campaign: settle-before-dispose and
+dispose-before-end both SURVIVED rc.5, re-measured line by line), THEN re-pin the name in the
+row's comment with the version and the measurement; never weaken the invariant to pass. Specs
+that locate host artifacts locate by ID across the disposable home (allSessionDirs), never by
+a computed host path. And before touching ANY assertion on a red leg, discriminate
+spec-drift-vs-product-drift with one instrumented run or a dev-instance repro of the same
+prompt — the arrival leg's prunes=0 was a stale marker in its OWN verdict sibling
+(chip-witness still grepped 'square of 7' after #670 changed the objective) one cheap write
+away from being called a product failure.
+
 ## 2. Cross-cutting root causes
 
 1. **RC1 — Split fact ownership.** Every defect here is two components holding one truth:
@@ -381,6 +425,19 @@ carry a fix plan in the same message.
    0.2.66 installs.
 6. Outside this arc but owed: upstream scroll-anchor report (drafted, not filed), SAIP rule
    curation decision, #615 heartbeat-card noise.
+
+**Addendum 2026-12-01 — obligations current as of the 0.2.74 gate (supersedes the 0.2.66
+list above; items 1–2 shipped, 3 stands as practice, 4–6 carried):**
+1. **#658** — pull-mode deletion: unit rows green, tape legs re-distilled on 0.2.2-rc.5,
+   pull-free journey + chip witness green on the dev instance (done 2026-12-01), verifier
+   absence checks rehearsed (done) → then 0.2.74 ships. No release before ALL of it.
+2. **#661** — re-anchor: drift rows re-pinned (done), the twelve legs re-recorded, the
+   corpus-anchor record moved by DATA (host=0.2.2-rc.5 only when every leg re-distills green).
+3. Live acceptance for 0.2.73/74: blocked-goal refusal at a real boundary + pull count on
+   the maintainer's session (watcher armed 2026-12-01, /tmp/live73-accept.out).
+4. Upstream: #664 (EventSource reconnect) and #663 (GoalBar label) await the maintainer's
+   filing decision; SAIP rule curation stands.
+
 
 ## 5. The numbers (single source of timing facts used above)
 
