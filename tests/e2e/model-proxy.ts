@@ -258,7 +258,7 @@ const VOLATILE: Array<[RegExp, string]> = [
   // CI: got=<WORKSPACE>/var/e2e-book.md vs the stored /tmp/reanchor/… — the fold rewrote the
   // runner path but not the recording machine's /tmp root, so the same journey keyed apart).
   // /tmp/dsh-e2e (the homes' ancestor, E2E_HOME_ROOT) keeps its own family — exclude it here.
-  [/(?:\/home\/runner\/work\/[\w.-]+\/[\w.-]+|\/(?:home|Users)\/[\w.-]+\/(?:Projects\/)?[\w.-]+|\/tmp(?!\/dsh-e2e)\/[\w.-]+)/g, '<WORKSPACE>'],
+  [/(?:\/home\/runner\/work\/[\w.-]+\/[\w.-]+|\/(?:home|Users)\/[\w.-]+\/(?:Projects\/)?[\w.-]+|\/tmp(?!\/dsh-e2e)\/[\w-]+(?![\w.-]))/g, '<WORKSPACE>'],
 ]
 /** substitution pass over ALREADY-textual content.
  *

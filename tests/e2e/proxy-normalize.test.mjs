@@ -92,6 +92,7 @@ test('WORKSPACE-BLIND (rc.5 campaign): /tmp roots fold like runner paths (#661)'
   assert.equal(a, b, 'the /tmp checkout and the runner checkout must key identically')
   assert.equal(b, c, 'and both with the developer-home shape')
   assert.ok(!a.includes('reanchor') && !a.includes('runner') && !a.includes('adrian'), 'no machine path survives')
+  assert.ok(normalize({ role: 'user', content: 'open /tmp/other.txt please' }).includes('/tmp/other.txt'), 'a FILE path is not a checkout root — no general scrub (#89 contract)')
   const d = normalize({ role: 'user', content: 'store under /tmp/dsh-e2e/e2e-home-41731/chapters' })
   assert.ok(!d.includes('reanchor'), 'the e2e-home family keeps its own handling')
 })
