@@ -109,12 +109,12 @@ test('a parent fans out two subagent readers whose papers exceed their own windo
   // its mark — and the reports reached the parent's durable plane, in whatever shape THIS host
   // delivers them (tool/result or agent/inbox/spliced lines carrying the marks).
   const raw = deliveryLog
-  const childLogs: Record<string, string[]> = { A: [], B: [] }
+  const childLogs = { A: [] as string[], B: [] as string[] } // a plain object: indexed access stays non-undefined
   for (const dir of allSessionDirs()) {
     if (dir.name.includes(sid.replace(/^session-/, ''))) continue
     const text = sessionLogTextById(dir.name)
-    if (text.includes(A_MARK)) childLogs.A!.push(dir.name)
-    if (text.includes(B_MARK)) childLogs.B!.push(dir.name)
+    if (text.includes(A_MARK)) childLogs.A.push(dir.name)
+    if (text.includes(B_MARK)) childLogs.B.push(dir.name)
   }
   expect(childLogs.A.length, `paper-A child log with its mark must exist (found: ${String(childLogs.A)})`).toBeGreaterThanOrEqual(1)
   expect(childLogs.B.length, `paper-B child log with its mark must exist (found: ${String(childLogs.B)})`).toBeGreaterThanOrEqual(1)

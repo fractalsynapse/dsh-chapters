@@ -158,6 +158,12 @@ const VOLATILE: Array<[RegExp, string]> = [
   // artifact, masked like the AGENTS block; the surrounding product turns
   // still match exactly.
   [/Current runtime context\.[\s\S]*?(?=<\/system-reminder>|$)/gi, '<RUNTIME-BLIND>'],
+  // #661 (rc.5 reminder reskin, measured on the 2026-12-01 CI miss at suite msg2): the host
+  // reworded the environment snapshot — 'The following information describes your current
+  // session: Current working directory: "/tmp/reanchor". Current DSH file policy: …' — and the
+  // machine-bound absolute path now sits behind NEW wording, so the old family left it in the
+  // key. Same class, same fold: the whole snapshot drops.
+  [/The following information describes your current session[\s\S]*?(?=<\/system-reminder>|$)/gi, '<RUNTIME-BLIND>'],
   // EMBEDDED-RUNTIME-BLIND (#178, measured on the 2026-10-30 CI miss): when an injection is serialized
   // INSIDE another message — the plot-note aux call embeds the whole conversation as text — the mask above
   // fires but leaves its residue (`user: <RUNTIME-BLIND>`, optionally with the closing tag) inside the

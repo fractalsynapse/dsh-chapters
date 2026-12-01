@@ -69,6 +69,19 @@ test('RUNTIME-BLIND: harness environment snapshots mask identically across runs'
   assert.ok(a.includes('Actual user question'), 'the conversation itself survives')
 })
 
+test('RUNTIME-BLIND (rc.5 wording): the re-skinned session snapshot folds too (#661)', async () => {
+  // Measured on the 2026-12-01 CI tape-replay miss at suite msg2: rc.5 replaced 'Current
+  // runtime context.' with 'The following information describes your current session:
+  // Current working directory: "<absolute checkout path>"…' — machine-bound bytes behind
+  // NEW wording, invisible to the old family, so two machines' identical journeys keyed apart.
+  const { normalize } = await import('./model-proxy.ts')
+  const a = normalize({ role: 'user', content: '<system-reminder>The following information describes your current session: Current working directory: "/tmp/reanchor". Current DSH file policy: workspace-write. Anything else is a file.</system-reminder>\nActual user question: which file?' })
+  const b = normalize({ role: 'user', content: '<system-reminder>The following information describes your current session: Current working directory: "/home/runner/work/dsh-chapters/dsh-chapters". Current DSH file policy: workspace-write. Anything else is a file.</system-reminder>\nActual user question: which file?' })
+  assert.equal(a, b, 'the two machines\' re-skinned snapshots must converge')
+  assert.ok(a.includes('Actual user question'), 'and the conversation still survives')
+  assert.ok(!a.includes('reanchor') && !a.includes('runner'), 'no absolute path may remain in the key')
+})
+
 test('presence-volatile: pure-injection messages drop from matching; real text never drops', async () => {
   const { normalizeSingle } = await import('./model-proxy.ts')
   const catalogMsg = { role: 'user', content: '<system-reminder>\nThe available skill catalog changed. This complete catalog replaces every earlier available-skills list in this session:\n\n<available_skills>\n- `hf-cli`: whatever\n</available_skills>\nUse only names in this replacement catalog.\n</system-reminder>' }
