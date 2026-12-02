@@ -4,6 +4,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const main = async () => {
   const b = await chromium.launch({ headless: true })
   const p = await b.newPage()
+  await p.addInitScript(() => { (globalThis as { DSH700_DEBUG?: string }).DSH700_DEBUG = '1' })
+  p.on('console', (m) => { if (String(m.text()).includes('chipdbg')) console.log('PAGE:', m.text().slice(0, 1400)) })
   await p.goto(UI_URL, { waitUntil: 'domcontentloaded' })
   await sleep(6000)
   await p.evaluate(() => {
