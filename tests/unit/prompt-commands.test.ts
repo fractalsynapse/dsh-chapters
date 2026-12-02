@@ -247,8 +247,8 @@ test('`autorun` arms only with a model to generate from, and refuses by naming b
   assert.equal(armed.kind, 'success')
   assert.match(armed.text ?? '', /ARMED/)
   assert.match(armed.text ?? '', /until you stop it or send a prompt yourself/, 'the ending conditions are stated at the moment of opting in')
-  assert.match(armed.text ?? '', /goal continuation is disarmed|auto-continuation is disarmed/, 'and the message names WHO now owns the turn — arming a director loop with a goal armed is a handover, not a second engine')
-  assert.match(armed.text ?? '', /Re-arm it with \/goal resume/, 'and how to hand it back, matching the host rule that a model may not resume a paused goal')
+  assert.match(armed.text ?? '', /With a goal ACTIVE, its own driver runs the turns/, 'the reply states the yield rule, not a displacement (#697 bar truth)')
+  assert.match(armed.text ?? '', /halts at the next boundary by itself/, 'and the halt rule: no second press is ever needed')
   assert.deepEqual(calls, [true])
 
   const off = await mk('local/qwen').run('autorun off', AGENT)

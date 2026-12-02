@@ -144,20 +144,23 @@ surface; the text inside the input was never ours.
 
 ## How it composes with a goal
 
-**The goal chip (#665, actor-truth since #696).** While a goal exists, the bar carries a small
-pill: **loop-driven** (amber) while your autorun holds the boundaries, **loop off** (gray) once
-the human switch is off — including when the fire gate itself disarmed after seeing an inactive
-goal (#691). The host-side states keep their single word: **paused**, **blocked** (red),
-**completed** (green). One word, colored by the host's own state tokens, never the objective text
-(space-safe by design). Hover and the FULL objective appears with its revision, and — while a
-goal is live — the chip also says WHO drives: arming the loop displaces the goal driver's fixed
-rounds by design (#620), and the host's own goal bar cannot tell that takeover from your stop
-(one bit, two actors; the upstream fix is filed as #663). The chip can, because it owns one of
-the actors. The fact arrives on the channels the bar already listens to — the goal seat, the
-sessions list row, the push record — zero extra commands, and it renders only while a goal
-exists: no goal, no pill. When the gate refuses and self-disarms, the refusal mirrors to the
-record at the boundary second, so the pill flips **loop-driven → loop off** immediately, not
-at the next offer.
+**The goal chip (#665, bar truth since #697/#700).** The pill says, in one word, WHO owns the next
+turn boundary — and a goal's state always outranks the autorun switch: **goal-driven** (amber)
+while a goal is active and its own driver is armed (the chapters loop yields those boundaries and
+only offers); **goal stopped** (red) the moment a present goal is not driving — you pressed its
+stop, or it sits paused, blocked or completed — and autorun halts with it at the next boundary by
+itself, no keystroke needed; **loop-driven** (amber) with no goal and your autorun armed;
+**loop off** (gray) with no goal and the switch off. The dead phases keep their single word:
+**paused**, **blocked** (red), **completed** (green). One word, colored by the host's own state
+tokens, never the objective text (space-safe by design). Hover and the FULL objective appears with
+its revision and who drives. The plugin never writes the goal's activation — the old #620
+displacement of the goal driver's fixed rounds is DELETED — so 'inactive' on the host's goal bar
+has exactly one author: you. The activation bit is process-local on the host and never durable, so
+the pushed record carries it from the same live service read the fire gate consults: chip and gate
+agree by construction. The fact arrives on the channels the bar already listens to — the goal
+seat, the sessions list row, the push record — zero extra commands. A goal mutation (stop, pause,
+completion) mirrors into the record at once, so the pill flips **goal-driven → goal stopped** the
+second you press the goal's own control, not at the next offer.
 
 
 
@@ -170,14 +173,12 @@ different purpose, and they are built to run together:
   conversation slice, with the instruction that the recommended step must *advance* it — and
   that if the objective is already met, the right recommendation is to close the goal out
   rather than take another round;
-- arming the loop takes the boundaries from the goal's own auto-continuation and KEEPS them: the goal stays
-  the objective (durable, unchanged), every turn is driven by a fresh suggestion replacing the fixed round,
-  and re-pressing the goal's play only re-arms a continuation the loop displaces again — at the boundary EVENT,
-  the instant the turn ends (#626), not when the offer lands seconds later: the driver queues its fixed round in
-  the first ~200 ms after the boundary, so a decision made after the model call loses the race every time (measured
-  live, 06:25:07)
-  (#620 — autorun armed means autorun drives). Autorun **disarms itself when the goal completes**, because
-  the loop existed to serve that purpose;
+- with a goal ACTIVE and its own driver armed, the GOAL's continuation runs the boundaries — including
+  when the chapters loop is armed alongside it: the loop yields, keeps generating offers, and the chip
+  reads `goal-driven`. With the goal STOPPED (inactive, paused, blocked or complete) the loop HALTS with
+  it at the next boundary and disarms itself on the spot; with no goal the loop drives the boundaries at
+  all (#697/#700 supersede the earlier rule where the loop displaced the goal driver — see
+  "Who is allowed to start the next turn" below)
 - a **typed human prompt** disarms autorun immediately. Generation keeps going on later
   turn boundaries — suspending the loop is not disabling the feature — and re-arming is
   always your action. A prompt the loop fired itself (marked `[auto] ` in the lane) is not a
@@ -191,18 +192,18 @@ move, and a **worker** that executes it, potentially on different models.
 This is the part that has to be exact, because the host splits the authority and the feature has to live
 inside that split rather than around it:
 
-- **An armed loop owns the boundary — even against an armed goal (#620, maintainer ruling).** The old rule
-  here was "active *and* armed goal wins, the loop yields and keeps generating" — measured consequence:
-  autorun armed beside a running goal fired ZERO turns overnight, the feature mute by construction. New
-  rule: while autorun is armed, EVERY idle boundary belongs to the suggestion loop — it re-asserts the
-  displacement (the goal's fixed re-injection stands down, `GoalService.disarm`, the objective and revision
-  untouched) and runs its fresh directive instead. Pressing the goal's play button does not take turns
-  back: it re-arms the driver's continuation, which the loop displaces at the next boundary. The goal's
-  own fixed rounds return only when you disarm autorun (the toggle, a typed prompt, or `autorun off`).
-  This is race-safe by the host's own construction, not luck: the goal-round-driver skips its round when
-  any next-turn message is already queued (`competingQueued`), and its firing gate reads the activation the
-  displacement clears. Never-queue still holds absolutely: the loop takes the boundary when the session is
-  IDLE — a running turn is never joined, only waited out.
+- **A present goal owns the boundary (#697/#700, maintainer ruling — supersedes #620).** Two engines
+  must not race for one turn, and the old answer — the loop disarming the goal driver
+  (`GoalService.disarm`) to take it — fabricated a button press that never happened: the goal bar read
+  'inactive' while the loop advanced, and a goal the human had stopped kept advancing under 30 minutes
+  of `[auto]` turns (live evidence, 2026-12-01). The rule is BAR TRUTH: the plugin never writes the
+  goal's activation, and the goal's STATE decides every boundary — active+armed ⇒ the driver turns and
+  the loop yields (offers only, slot stays armed); present+stopped ⇒ the loop halts with it, loudly and
+  by itself; no goal ⇒ the loop fires. This is also race-honest by the host's own clock: the driver
+  queues its fixed round within ~200 ms of the boundary while a fresh offer resolves ~4.7 s later, so
+  any 'take it from the driver' scheme is the plugin racing the host — and yielding never needs to win
+  that race. Never-queue still holds absolutely: the loop fires only at an IDLE boundary — a running
+  turn is never joined, only waited out.
 - **A step that re-cuts the goal is never auto-run.** The gate is ours, and it is deliberate:
   since 0.2.51 a fired prompt rides the human lane, so the host WOULD grant it goal-edit authority —
   which is exactly why the loop withholds it. A `goal-edit` offer is held for a keystroke: you see it

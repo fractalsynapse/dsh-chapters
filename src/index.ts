@@ -669,36 +669,6 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
           return agents?.get?.(sessionId)?.status === 'running'
         } catch { return false }
       },
-      displaceGoal: (sessionId: string) => {
-        try {
-          const goals = (typeof ctx.get === 'function' ? ctx.get('goals') : undefined) as { disarm?: (agent: unknown) => unknown } | undefined
-          const agents = ctx.agents as unknown as { get?: (id: string) => unknown } | undefined
-          const agent = agents?.get?.(sessionId)
-          if (goals?.disarm === undefined || agent === undefined) return false
-          goals.disarm(agent)
-          return true
-        } catch { return false }
-      },
-      // #626 hand-back seam: resume arms an active-but-disarmed goal through the host's
-      // OWN door (GoalService.resume — legal for phase active when activation is
-      // disarmed; durable objective untouched, revision increments like any mutation).
-      // Used ONLY to undo a takeover the loop itself took, never to arm a goal the
-      // human stopped.
-      restoreGoal: (sessionId: string) => {
-        try {
-          const goals = (typeof ctx.get === 'function' ? ctx.get('goals') : undefined) as {
-            resume?: (agent: unknown, ref: { id: string; revision: number }) => unknown
-            get?: (agent: unknown) => { id?: string; revision?: number } | undefined
-          } | undefined
-          const agents = ctx.agents as unknown as { get?: (id: string) => unknown } | undefined
-          const agent = agents?.get?.(sessionId)
-          if (goals?.resume === undefined || agent === undefined || goals.get === undefined) return false
-          const view = goals.get(agent)
-          if (view === undefined || typeof view.id !== 'string' || typeof view.revision !== 'number') return false
-          goals.resume(agent, { id: view.id, revision: view.revision })
-          return true
-        } catch { return false }
-      },
       // #696: a refusal self-disarms the slot — push the bar record immediately so the goal
       // chip reads 'loop off' at the boundary second. The agents map carries the live session
       // object the mirror path needs (same extraction commands.ts uses for bar.setAutorun).
@@ -816,6 +786,16 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
           // for the directive — one source for the objective, the MUST-advance rule, and the chip.
           sessionGoal: (() => {
             const g665 = readActiveGoal([...((session as { snapshotEvents?: () => readonly unknown[] }).snapshotEvents?.() ?? [])] as never[])
+            // #697 (bar truth): activation lives ONLY in the service (process-local, never
+            // logged), so the service signal is the cell's phase-and-activation source — the
+            // SAME read maybeFire gates on, which makes the chip word and the gate decision
+            // equal by construction. The durable fold still owns the objective text; with no
+            // service view (cold/unknown), the fold answers phase-only and the cell carries
+            // no activation, which the chip renders as silence — never a guessed word.
+            const gSig = promptLoop.goalSignal(sessionId)
+            if (gSig !== null)
+              return { phase: gSig.phase, revision: gSig.revision, activation: gSig.activation,
+                objective: g665 !== null ? g665.objective : '' }
             return g665 === null ? null : { phase: g665.phase, revision: g665.revision, objective: g665.objective }
           })(),
         })
@@ -1231,26 +1211,11 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
           // fold; nothing about correctness is lost by never appending this.
           if (config.promptPushBirth && prompt.effective().spec !== '') pushBar(session, session.id)
         }
-        // #626: the boundary takeover runs SYNCHRONOUSLY on turn/end, before the
-        // runner even starts generating. The race is decided in milliseconds
-        // (driver injects ~+200 ms after the boundary; the offer lands ~+4.7 s
-        // later) — a ready-time decision loses every time it is tried (0.2.65,
-        // measured 06:25:07). Armed + owner ⇒ displace now and announce it at the
-        // boundary second; maybeFire then fires the fresh directive into the edge.
-        if (event?.type === 'turn/end') {
-          try {
-            const g626 = promptLoop.goalSignal(session.id)
-            if (process.env.DSH626_DEBUG === '1') {
-              console.error(`[chapters-prompt] 626dbg boundary session=${String(session.id)} goalSignal=${JSON.stringify(g626)}`)
-            }
-            if (g626 !== null) promptLoop.takeoverAtBoundary(session.id, g626)
-          } catch (error: unknown) {
-            // Loud degradation (failure-review: nothing decides silently). The
-            // ready-time takeover branch still decides at the offer, but the
-            // boundary skip itself must be visible in the log.
-            console.error(`[chapters-prompt] 626: boundary takeover could not evaluate the goal: ${String((error as Error)?.message ?? error)}`)
-          }
-        }
+        // #697: a goal mutation — the bar's Pause, /goal pause, completion — must reach the
+        // bar at ONCE, not at the next boundary: mirror it into the push plane. The goal cell
+        // is content in the dedup predicate, so a real flip appends and no-op churn stays a
+        // singleton.
+        if (event?.type === 'goal/change') pushBar(session, session.id)
         promptRunner(session as never, event as never)
       }) as never)
       console.error('[chapters-prompt] turn/end door armed')
