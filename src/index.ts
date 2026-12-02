@@ -1157,6 +1157,8 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
       // (60s/3m/9m, then one loud STALLED line). Unarmed stays single-attempt: an unarmed bar is the
       // human's, and background retries there would be model calls nobody asked for.
       armed: (id: string) => promptLoop.statusOf(id).autorun === 'armed',
+      // #709: start-vs-end generation trigger, from the ONE driving predicate.
+      goalDriving: (id: string) => promptLoop.driving(id),
       setTimer: (fn: () => void, ms: number) => { const t = setTimeout(fn, ms); return { cancel: () => { clearTimeout(t) } } },
       now: () => new Date().toISOString(),
       // THREE sinks, because every one of them has been the only surviving copy of an answer:

@@ -112,7 +112,7 @@ test('#282: a turn start clears the offer, collapses, and shows the running line
   assert.equal(r.running, true)
   assert.equal(r.text, null, 'the offer is gone — acting on a stale suggestion is how a bar lies')
   assert.equal(r.expanded, false, 'and collapsed')
-  assert.equal(barLabel(r), 'Agent is running — a fresh suggestion lands when the turn ends', 'the generic line, worded as §28 documents it')
+  assert.equal(barLabel(r), 'Agent is running — a fresh suggestion arrives shortly', 'the generic line, worded as §28 documents it')
   assert.equal(barVisible(r), true, 'the running line shows even with empty text')
   const back = promptBarReducer(r, { t: 'running', running: false })
   assert.equal(back.running, false)
@@ -263,7 +263,7 @@ test('#620: the WIRE running state renders the #282 sentence from the row, not o
   assert.equal(s.status, 'running', 'the polled fold carries it')
   assert.equal(s.text, null, 'no offer text on a running row')
   assert.equal(barVisible(s), true, 'visible — running is not off')
-  assert.equal(barLabel(s), 'Agent is running — a fresh suggestion lands when the turn ends', 'same words as the overlay — one sentence, two sources')
+  assert.equal(barLabel(s), 'Agent is running — a fresh suggestion arrives shortly', 'same words as the overlay — one sentence, two sources')
 })
 
 // ─────────────── #665 goal chip ───────────────

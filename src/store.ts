@@ -112,6 +112,11 @@ const sessionStateSchema = z.object({
     intent: z.enum(['worker-step', 'goal-edit']).default('worker-step'),
     goalRevision: z.number().int().nullable().default(null),
   }).default({ status: 'off', text: '', turnSeq: null, error: '', at: '', intent: 'worker-step', goalRevision: null }),
+  // #709: the turn ordinal already generation-claimed (start-vs-end trigger dedup). A
+  // stored row from before this field parses as null = never generated. NOT part of the
+  // promptSuggestion state on purpose: writes replace that whole value, and the claim
+  // must survive them; the row-root is the one place both triggers can meet.
+  promptGenTurn: z.number().int().nullable().default(null),
   plans: z.record(z.string(), z.object({
     number: z.number().int().positive(),
     path: z.string().min(1),

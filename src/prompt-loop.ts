@@ -72,6 +72,11 @@ export interface PromptLoop {
   reset(sessionId: string): void
   /** The live goal signal, exposed so the door can pass it at the moment of firing (never a cached copy). */
   goalSignal(sessionId: string): GoalSignal | null
+  /** #709: is a goal DRIVING right now — active AND armed, the one predicate the fire
+   *  gate uses. The runner's generation trigger (start vs end) reads THIS, never a
+   *  phase-only guess: a deactivated/paused goal must not enter the start-generate
+   *  path, and the halt branch in maybeFire stays the sole authority on stopping. */
+  driving(sessionId: string): boolean
 }
 
 export function makePromptLoop(deps: PromptLoopDeps): PromptLoop {
@@ -210,6 +215,11 @@ export function makePromptLoop(deps: PromptLoopDeps): PromptLoop {
     },
 
     goalSignal: (id) => (deps.goalSignal === undefined ? null : deps.goalSignal(id)),
+
+    driving(id) {
+      const g = deps.goalSignal === undefined ? null : deps.goalSignal(id)
+      return g !== null && goalDriverOwnsTheTurn(g)
+    },
 
     reset(id) {
       slots.set(id, { armed: 'disarmed', fired: 0, firedFor: null, steeredFor: null })

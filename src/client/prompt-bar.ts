@@ -139,10 +139,10 @@ function baseBarReducer(state: PromptBarState, ev: PromptBarEvent): PromptBarSta
 export function barLabel(s: PromptBarState): string | null {
   // #282: running outranks everything shown — while the agent works, the bar says so and nothing
   // else. The wording is the §28 states-table row, kept identical (one predicate per decision, #59).
-  if (s.running) return 'Agent is running — a fresh suggestion lands when the turn ends'
+  if (s.running) return 'Agent is running — a fresh suggestion arrives shortly'
   // #620: the same sentence, now from the WIRE — the server supersedes the offer at turn/start, so the
   // bar tells the truth for turns started anywhere (goal rounds, other tabs), not only its own clicks.
-  if (s.status === 'running') return 'Agent is running — a fresh suggestion lands when the turn ends'
+  if (s.status === 'running') return 'Agent is running — a fresh suggestion arrives shortly'
   if (s.status === 'analyzing') return 'Analyzing situation…'
   if (s.intent === 'goal-edit' && (s.status === 'ready' || s.status === 'failed')) return 'Goal edit — run it yourself'
   if (s.status === 'ready' || s.status === 'failed') return 'Recommended Next Step'
