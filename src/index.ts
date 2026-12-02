@@ -793,6 +793,8 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
             // service view (cold/unknown), the fold answers phase-only and the cell carries
             // no activation, which the chip renders as silence — never a guessed word.
             const gSig = promptLoop.goalSignal(sessionId)
+            if (gSig === null && process.env.DSH700_DEBUG === '1')
+              console.error(`[chapters-prompt] 700dbg pushCell goalSignal=NULL session=${sessionId} fold=${g665 === null ? 'none' : g665.phase}`)
             if (gSig !== null)
               return { phase: gSig.phase, revision: gSig.revision, activation: gSig.activation,
                 objective: g665 !== null ? g665.objective : '' }
