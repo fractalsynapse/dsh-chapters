@@ -46,7 +46,7 @@ const until = async (pred: () => boolean, ms = 2000): Promise<void> => {
   assert.ok(pred(), 'the async chain settled too late (or never)')
 }
 
-function world(opts: { enabled?: boolean, eligible?: boolean, outcome?: GenerateOutcome, throws?: boolean } = {}) {
+function world(opts: { enabled?: boolean, eligible?: boolean, outcome?: GenerateOutcome, throws?: boolean, goalDriving?: boolean } = {}) {
   const f = fakeStore(freshSession('S'))
   const seen: number[] = []
   const logs: string[] = []; const warns: string[] = []
@@ -58,6 +58,7 @@ function world(opts: { enabled?: boolean, eligible?: boolean, outcome?: Generate
     now: () => '2026-10-25T00:00:00.000Z',
     log: (m) => { logs.push(m) },
     warn: (m) => { warns.push(m) },
+    ...(opts.goalDriving === undefined ? {} : { goalDriving: () => opts.goalDriving }),
     generate: async (_s, turnSeq) => {
       calls++; seen.push(turnSeq)
       if (opts.throws === true) throw new Error('stream refused (503)')
@@ -336,4 +337,53 @@ test('#624: turn/start supersedes an in-flight analyzing epoch too — the runni
   assert.equal(sup.status, 'running', 'analyzing is a dead epoch at turn start — superseded like ready')
   assert.equal(sup.turnSeq, null)
   assert.ok(w.logs.some((m) => m.includes('superseded')))
+})
+
+// ─────────────── #709: the generation TRIGGER moves to turn/start while a goal drives ───────────────
+// No bare sleeps here (#456): 'nothing extra happened' is proven through the runner's own
+// serialized section chain — a later boundary only settles after the earlier event's chain
+// ran — so an unwanted second generation surfaces as an extra call, never as a timing guess.
+
+test('#709: goal driving — turn/START generates the fresh suggestion of the round', async () => {
+  const w = world({ goalDriving: true })
+  w.run({ id: 'S' }, { type: 'turn/start', seq: 71, data: { turn: 7 } } as never)
+  await until(() => w.writes() >= 2)
+  assert.equal(w.calls(), 1, 'the call is paid AT the round opening — the first round after a resume included')
+  assert.equal(w.seen[0], 71, 'claimed under the start event seq')
+  assert.equal(w.f.writes[1]!.status, 'ready', 'the offer lands while the round runs — the loop steers it (#709)')
+  assert.ok(w.logs.some((l) => l.includes('pairing generation begins at round start') && l.includes('#709')), 'the trigger is named')
+})
+
+test('#709: a start-claimed turn is not generated again at its end — proven through the chain', async () => {
+  const w = world({ goalDriving: true })
+  w.run({ id: 'S' }, { type: 'turn/start', seq: 71, data: { turn: 7 } } as never)
+  await until(() => w.writes() >= 2)
+  w.run({ id: 'S' }, { type: 'turn/end', seq: 78, data: { turn: 7 } } as never)
+  w.run({ id: 'S' }, { type: 'turn/end', seq: 79, data: { turn: 8 } } as never)
+  // both ends queue behind the start's section chain; when turn 8's generation lands,
+  // the turn-7 end has necessarily been processed too.
+  await until(() => w.calls() >= 2)
+  assert.equal(w.calls(), 2, 'start(71) + turn-8 end only — the turn-7 end paid NOTHING')
+  assert.ok(!w.seen.includes(78), 'the skipped boundary never even reached generate')
+  assert.ok(w.logs.some((l) => l.includes('generated at its start')), 'the skip is spoken, never silent')
+})
+
+test('#709: goal NOT driving — turn/start never generates; turn/end stays the trigger', async () => {
+  const w = world({ goalDriving: false })
+  w.run({ id: 'S' }, { type: 'turn/start', seq: 9, data: { turn: 3 } } as never)
+  w.run({ id: 'S' }, { type: 'turn/end', seq: 12, data: { turn: 3 } } as never)
+  await until(() => w.writes() >= 2)
+  assert.equal(w.calls(), 1, 'exactly the boundary call — a start with no driving claim costs zero')
+  assert.equal(w.seen[0], 12, 'and the claim belongs to the end event, the #113 contract unperturbed')
+})
+
+test('#709: race toward one answer — a turn whose start did not claim is generated at its end', async () => {
+  // Goal became active only AFTER the round started (the start saw not-driving), so no
+  // ordinal was claimed at start; the boundary must still generate. Never two, never zero.
+  const w = world({ goalDriving: false })
+  w.run({ id: 'S' }, { type: 'turn/start', seq: 31, data: { turn: 4 } } as never)
+  w.run({ id: 'S' }, { type: 'turn/end', seq: 44, data: { turn: 4 } } as never)
+  await until(() => w.writes() >= 2)
+  assert.equal(w.calls(), 1, 'the single generation for the turn lands at the boundary')
+  assert.equal(w.seen[0], 44, 'start contributed nothing to the plane')
 })
