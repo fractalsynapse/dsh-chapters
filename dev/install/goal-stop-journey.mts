@@ -215,7 +215,9 @@ const main = async () => {
     console.log('STAGE 2 PASS: goal-armed boundary is the driver\'s, yielded with a line, chip goal-driven →', r.join(','))
 
     // ── stage 3: the HUMAN stops the goal — the real button the complaint was about
-    const pause = page.locator('button[aria-label="Pause"]').first()
+    // The host's own stop control: rc.5 labels it 'Pause goal' (measured, goalbar-probe);
+    // older builds said 'Pause' — prefix-match so the leg follows the HUMAN control either way.
+    const pause = page.locator('button[aria-label^="Pause"]').first()
     await pause.waitFor({ timeout: 20_000 }).catch(() => fail('stage 3: GoalBar Pause control not found', {}))
     await pause.click()
     await sleep(4000)
@@ -234,7 +236,7 @@ const main = async () => {
     console.log('STAGE 4 PASS: halt spoken with NO press after the stop; rounds silent; chip:', JSON.stringify(chipWord))
 
     // ── stage 5 (#700 item d): the human PLAYS the goal again and re-arms the loop → yield, never race
-    const resume = page.locator('button[aria-label="Resume"]').first()
+    const resume = page.locator('button[aria-label^="Resume"], button[aria-label^="Play"], button[aria-label^="Start"]').first()
     await resume.waitFor({ timeout: 20_000 }).catch(() => fail('stage 5: GoalBar Resume control not found after the stop', {}))
     await resume.click()
     await sleep(3000)
