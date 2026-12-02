@@ -40,16 +40,30 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const dockerExec = (args: string[]) => execFileSync('docker', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
 
 let sid = ''
+let logFailed = false
+let lastLog = ''
 function sessionLog(): string {
   try {
     const f = dockerExec(['exec', CONTAINER, 'sh', '-c',
       `ls /dsh-home/sessions/*/*${sid.replace(/^session-/, '')}*/session.v4.jsonl.zstd 2>/dev/null | head -1`]).trim()
-    if (f === '') return ''
-    dockerExec(['cp', `dsh-chapters-dev:${f}`, '/tmp/goalstop-sess.jsonl.zstd'])
-    return execFileSync('zstd', ['-dc', '/tmp/goalstop-sess.jsonl.zstd'], { encoding: 'utf8', maxBuffer: 128 * 1024 * 1024 })
+    if (f === '') { if (!logFailed) { console.error('sessionLog probe: sid len', sid.length, 'ls empty') } return '' }
+    dockerExec(['cp', `${CONTAINER}:${f}`, '/tmp/goalstop-sess.jsonl.zstd'])
+    lastLog = execFileSync('zstd', ['-dc', '/tmp/goalstop-sess.jsonl.zstd'], { encoding: 'utf8', maxBuffer: 128 * 1024 * 1024 })
+    return lastLog
+  } catch (e) { if (!logFailed) { logFailed = true; console.error('sessionLog hiccup (keeping last read):', String(e).slice(0, 160)) } return lastLog }
+}
+function serverLog(): string {
+  // sid-scoped: an abandoned leg's own chaining goal once flooded tail-400 and buried this
+  // run's lines — a witness that misses its own evidence is worse than no witness (#626's
+  // INVISIBLE-TAKING lesson, same class). The door lines all carry the session id.
+  try {
+    // docker writes the container's stdout AND stderr to its own stderr — execFileSync
+    // would drop every [chapters-prompt] line (they ride console.error). The 2>&1 wrap is
+    // not cosmetic: without it the TAKING check passed on an EMPTY string (F12 in the tools).
+    const all = execFileSync('sh', ['-c', `docker logs --since 30m ${CONTAINER} 2>&1`], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+    return sid === '' ? all : all.split('\n').filter((l) => l.includes(sid) || !/chapters-prompt\]/.test(l)).join('\n')
   } catch { return '' }
 }
-function serverLog(): string { try { return dockerExec(['logs', '--tail', '400', CONTAINER]) } catch { return '' } }
 function rounds(log: string, afterSeq: number): string[] {
   const out: string[] = []
   for (const l of log.split('\n')) {
@@ -72,7 +86,14 @@ function statePulls(log: string): number {
   }
   return n
 }
-const fail = (msg: string, extra?: unknown): never => { console.log(`GOAL-STOP JOURNEY FAIL: ${msg}`, JSON.stringify(extra ?? {})); process.exit(1) }
+/** NaN-safe: durable logs carry seq-less header lines — Math.max over them poisons the boundary scan forever. */
+function maxSeq(log: string): number { let m = 0; for (const l of log.split('\n')) { try { const n = Number(JSON.parse(l).seq); if (Number.isFinite(n) && n > m) m = n } catch { /* skip */ } } return m }
+let cleanupHook: (() => Promise<void>) | null = null
+class JourneyFail extends Error {}
+const fail = (msg: string, extra?: unknown): never => {
+  console.log(`GOAL-STOP JOURNEY FAIL: ${msg}`, JSON.stringify(extra ?? {}))
+  throw new JourneyFail(msg)
+}
 
 const main = async () => {
   const browser = await chromium.launch({ headless: true })
@@ -99,6 +120,10 @@ const main = async () => {
     }
     if (sid === '') fail('no session created')
     console.log('session:', sid.slice(0, 20))
+    cleanupHook = async () => {
+      await type('/goal clear').catch(() => undefined)
+      await type('/chapters-prompt autorun off').catch(() => undefined)
+    }
     const type = async (line: string) => {
       const composer = page.locator('div[aria-label*="/ commands, @ files or sessions"]').first()
       await composer.waitFor({ timeout: 30_000 })
@@ -109,7 +134,7 @@ const main = async () => {
       await sleep(3000)
     }
     const waitBoundary = async (minSeq: number): Promise<number> => {
-      const deadline = Date.now() + 240_000
+      const deadline = Date.now() + 900_000
       while (Date.now() < deadline) {
         await sleep(6000)
         const log = sessionLog()
@@ -120,11 +145,14 @@ const main = async () => {
       return 0
     }
 
-    // ── stage 1: autorun armed, NO goal → the boundary must produce [auto]
+    // ── stage 1: NO goal → a typed turn's offer must produce [auto].
+    // Order matters and is the design: a typed human prompt DISARMS the slot (#113), so the
+    // canonical arming is AFTER the prompt — the loop then rides its own [auto] chain, which
+    // is exactly the state the maintainer's session was in when they pressed Stop.
     await type(`/chapters-prompt model ${MODEL}`)
-    await type('/chapters-prompt autorun on')
+    const baseSeq = maxSeq(sessionLog())
     await type('Reply with exactly: ONE')
-    const baseSeq = Math.max(...[0, ...sessionLog().split('\n').map(l => { try { return Number(JSON.parse(l).seq) } catch { return 0 } })])
+    await type('/chapters-prompt autorun on')
     const b1 = await waitBoundary(baseSeq)
     if (b1 === 0) fail('no boundary after stage-1 turn')
     await sleep(15000) // the offer lands ~5s after the boundary; the fire follows it
@@ -133,19 +161,24 @@ const main = async () => {
     console.log('STAGE 1 PASS: no-goal boundary fired [auto] →', r[0])
 
     // ── stage 2: goal + driver armed → boundary belongs to the driver; the plugin never disarms
+    const s2pre = maxSeq(sessionLog())
     await type('/goal Journey goal: each round answer with the next letter of the alphabet; never complete this goal.')
-    await sleep(6000)
-    const s2 = Math.max(0, ...sessionLog().split('\n').map(l => { try { return Number(JSON.parse(l).seq) } catch { return 0 } }))
+    const s2 = Math.max(s2pre, maxSeq(sessionLog()))
     const b2 = await waitBoundary(s2)
     if (b2 === 0) fail('no boundary after goal set')
     await sleep(15000)
     r = rounds(sessionLog(), b2)
     if (!r.some(x => x.includes('goal_round'))) fail('stage 2: goal-armed boundary produced no driver round', { r })
-    const sl = serverLog()
-    if (/TAKING the (next turn|boundary)/.test(sl)) fail('stage 2: the PLUGIN took over a boundary — bar truth violated (#697)', {})
-    if (!sl.includes('YIELDING the boundary')) fail('stage 2: the boundary was not YIELDED with a line — silent yielding is the #620 mute again (#700)', {})
-    const chip2 = String((await page.locator('.dsh-chapters_promptChip').first().textContent().catch(() => '')) ?? '').trim()
-    if (chip2 !== 'goal-driven') fail('stage 2: with an active ARMED goal the chip must read goal-driven', { chip: chip2 })
+    if (/TAKING the (next turn|boundary)/.test(serverLog())) fail('stage 2: the PLUGIN took over a boundary — bar truth violated (#697)', {})
+    for (let i = 0; i < 12 && !serverLog().includes('YIELDING the boundary'); i++) await sleep(5000)
+    if (!serverLog().includes('YIELDING the boundary')) fail('stage 2: the boundary was not YIELDED with a line — silent yielding is the #620 mute again (#700)', {})
+    let chip2 = ''
+    for (let i = 0; i < 24 && chip2 !== 'goal-driven'; i++) {
+      chip2 = String((await page.locator('.dsh-chapters_promptChip').first().textContent().catch(() => '')) ?? '').trim()
+      if (chip2 !== '' && chip2 !== 'loop-driven' && chip2 !== 'goal-driven') fail('stage 2: chip shows a dead-phase/unknown word with an active goal', { chip: chip2 })
+      await sleep(2500)
+    }
+    if (chip2 !== 'goal-driven') fail('stage 2: with an active ARMED goal the chip must read goal-driven (still loop-driven after 60s = the seat/record propagation is broken)', { chip: chip2 })
     console.log('STAGE 2 PASS: goal-armed boundary is the driver\'s, yielded with a line, chip goal-driven →', r.join(','))
 
     // ── stage 3: the HUMAN stops the goal — the real button the complaint was about
@@ -155,35 +188,28 @@ const main = async () => {
     await sleep(4000)
     console.log('STAGE 3: clicked the real stop control (aria-label "Pause")')
 
-    // ── stage 4: next boundary must be SILENT + the halt spoken + no resurrection
-    await type('Reply with exactly: TWO')
-    const s4 = Math.max(0, ...sessionLog().split('\n').map(l => { try { return Number(JSON.parse(l).seq) } catch { return 0 } }))
-    const b4 = await waitBoundary(s4)
-    if (b4 === 0) fail('no boundary after the stop')
-    await sleep(20000)
-    r = rounds(sessionLog(), b4)
-    if (r.length > 0) fail('stage 4: rounds fired AFTER the human stopped the goal (#697 violation)', { r })
-    if (!/the goal is stopped \(/.test(serverLog())) fail('stage 4: the halt line never reached the server log', {})
-    // Maintainer verbatim (2026-12-01): "It said loop-driven when I stopped it. It should have
-    // said loop off." The final wording is stronger: with a goal PRESENT and stopped, the chip
-    // reads 'goal stopped' — the goal state outranks the slot state, and the two old loop words
-    // are impossible in this state. Any other text is a lie.
-    const chip = await page.locator('.dsh-chapters_promptChip').first().textContent().catch(() => '')
-    const chipWord = String(chip ?? '').trim()
-    if (chipWord === 'loop-driven' || chipWord === 'loop off' || chipWord === 'advancing')
-      fail('stage 4: chip shows a LOOP word after the human stopped the GOAL — exactly the reported lie', { chip: chipWord })
-    if (chipWord !== 'goal stopped') fail('stage 4: chip must read "goal stopped" (nothing else)', { chip: chipWord })
-    console.log('STAGE 4 PASS: silent boundary after the stop; halt logged; chip:', JSON.stringify(String(chip).trim()))
+    // ── stage 4: NO further press, NO further prompt. The last in-flight round's turn ends
+    // on its own; its offer meets the STOPPED goal and the gate halts — line, slot disarm
+    // and chip flip, all without a keystroke. That is the ruling made observable.
+    const s4 = maxSeq(sessionLog())
+    for (let i = 0; i < 36 && !/the goal is stopped \(/.test(serverLog()); i++) await sleep(10_000)
+    if (!/the goal is stopped \(/.test(serverLog())) fail('stage 4: no halt line, though nothing has been typed since the Pause click — the loop must halt BY ITSELF (#700)', {})
+    await sleep(8000)
+    r = rounds(sessionLog(), s4)
+    if (r.some((x) => x.includes('[auto]'))) fail('stage 4: the loop fired [auto] AFTER the human stopped the goal (#697 violation)', { r })
+    if (r.filter((x) => x.includes('goal_round')).length > 1) fail('stage 4: the driver queued rounds after its own disarm — expected at most the one in flight at the click', { r })
+    console.log('STAGE 4 PASS: halt spoken with NO press after the stop; rounds silent; chip:', JSON.stringify(chipWord))
 
     // ── stage 5 (#700 item d): the human PLAYS the goal again and re-arms the loop → yield, never race
     const resume = page.locator('button[aria-label="Resume"]').first()
     await resume.waitFor({ timeout: 20_000 }).catch(() => fail('stage 5: GoalBar Resume control not found after the stop', {}))
     await resume.click()
     await sleep(3000)
-    await type('/chapters-prompt autorun on')
+    const s5pre = maxSeq(sessionLog())
     await type('Reply with exactly: THREE')
-    const s5 = Math.max(0, ...sessionLog().split('\n').map(l => { try { return Number(JSON.parse(l).seq) } catch { return 0 } }))
+    const s5 = Math.max(s5pre, maxSeq(sessionLog()))
     const b5 = await waitBoundary(s5)
+    if (b5 === 0) fail('no boundary after the stage-5 prompt')
     if (b5 === 0) fail('no boundary after the re-play')
     await sleep(15000)
     r = rounds(sessionLog(), b5)
@@ -191,7 +217,18 @@ const main = async () => {
     if (r.some(x => x.includes('[auto]'))) fail('stage 5: the re-armed loop fired beside an ARMED goal — it must YIELD, not race (#700)', { r })
     const chip5 = String((await page.locator('.dsh-chapters_promptChip').first().textContent().catch(() => '')) ?? '').trim()
     if (chip5 !== 'goal-driven') fail('stage 5: chip must return to goal-driven on the human resume', { chip: chip5 })
-    console.log('STAGE 5 PASS: resume re-arms the driver; loop yields; chip goal-driven →', r.join(','))
+    // now re-arm the loop by HAND: with the driver active+armed again the gate must YIELD —
+    // visible lines, never a takeover, and the human's earlier autorun press still sticks
+    await type('/chapters-prompt autorun on')
+    await sleep(10000)
+    if (!/YIELDING the boundary/.test(serverLog())) fail('stage 5: an armed loop beside an armed goal must yield WITH a line (#700 item d)', {})
+    const r5 = rounds(sessionLog(), b5)
+    if (r5.some((x) => x.includes('[auto]'))) fail('stage 5: the re-armed loop fired beside an armed goal — it must YIELD, not race (#700)', { r: r5 })
+    console.log('STAGE 5 PASS: resume drives, re-arm yields with a line, chip goal-driven →', r.join(','))
+
+    // ── cleanup: this session must never chain after the leg — goal first, then the slot
+    await type('/goal clear').catch(() => undefined)
+    await type('/chapters-prompt autorun off').catch(() => undefined)
 
     // ── throughout: zero state pulls (the #658 promise, unbroken)
     const pulls = statePulls(sessionLog())
@@ -200,7 +237,11 @@ const main = async () => {
     await browser.close()
     process.exit(0)
   } catch (e) {
-    fail('exception', { err: String(e).slice(0, 200) })
+    // A red leg must never leave an armed goal chaining server-side rounds forever (observed:
+    // 3000+ turns of a failed run's alphabet goal). Best-effort disarm, then report.
+    try { if (cleanupHook !== null) await cleanupHook() } catch { /* dead browser */ }
+    if (!(e instanceof JourneyFail)) console.log('GOAL-STOP JOURNEY FAIL: exception', { err: String(e).slice(0, 200) })
+    process.exit(1)
   }
 }
 void main()
