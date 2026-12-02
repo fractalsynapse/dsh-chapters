@@ -797,7 +797,7 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
             const g665 = readActiveGoal([...((session as { snapshotEvents?: () => readonly unknown[] }).snapshotEvents?.() ?? [])] as never[])
             const gSig = promptLoop.goalSignal(sessionId)
             if (gSig === null && process.env.DSH700_DEBUG === '1')
-              console.error(`[chapters-prompt] 700dbg pushCell goalSignal=NULL session=${sessionId} fold=${g665 === null ? 'none' : g665.phase}`)
+              console.error(`[chapters-prompt] 700dbg pushCell goalSignal=NULL session=${sessionId} fold=${g665 === null ? 'none' : g665.phase} snapFn=${typeof (session as { snapshotEvents?: unknown }).snapshotEvents} snapLen=${((session as { snapshotEvents?: () => readonly unknown[] }).snapshotEvents?.() ?? []).length}`)
             if (gSig !== null)
               return { sessionGoal: { phase: gSig.phase, revision: gSig.revision, activation: gSig.activation, objective: g665 !== null ? g665.objective : '' } }
             if (g665 !== null) return { sessionGoal: { phase: g665.phase, revision: g665.revision, objective: g665.objective } }
