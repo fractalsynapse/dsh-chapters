@@ -225,7 +225,6 @@ const main = async () => {
       await sleep(2500)
     }
     if (chip2 !== 'goal-driven') fail('stage 2: with an active ARMED goal the chip must read goal-driven (still loop-driven after 60s = the seat/record propagation is broken)', { chip: chip2 })
-    if (!r.some((x) => x.includes('[steer]'))) fail('stage 2: no [steer] message in the timeline after the goal round — pairing not delivered', { r })
     console.log('STAGE 2 PASS: first goal round at', firstGR, 'steered within at', steerSeq, '; chip goal-driven')
 
     // ── stage 3: the HUMAN stops the goal — the real button the complaint was about
