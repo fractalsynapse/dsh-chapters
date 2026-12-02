@@ -688,9 +688,15 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
           const goals = (typeof ctx.get === 'function' ? ctx.get('goals') : undefined) as { get?: (agent: unknown) => { phase?: string; activation?: string; revision?: number } | undefined } | undefined
           const agents = ctx.agents as unknown as { get?: (id: string) => unknown } | undefined
           const agent = agents?.get?.(sessionId)
-          if (goals === undefined || agent === undefined) return null
+          if (goals === undefined || agent === undefined) {
+            if (process.env.DSH700_DEBUG === '1') console.error(`[chapters-prompt] 700dbg signal MISS session=${sessionId} goals=${goals === undefined ? 'none' : 'ok'} agent=${agent === undefined ? 'none' : '??'}`)
+            return null
+          }
           const view = goals.get?.(agent)
-          if (view === undefined || typeof view.revision !== 'number') return null
+          if (view === undefined || typeof view.revision !== 'number') {
+            if (process.env.DSH700_DEBUG === '1') console.error(`[chapters-prompt] 700dbg signal NOVIEW session=${sessionId} view=${view === undefined ? 'none' : 'shape'} agentId=${String((agent as { id?: string })?.id ?? '?')}`)
+            return null
+          }
           const phase = view.phase === 'paused' ? 'paused' : view.phase === 'blocked' ? 'blocked' : view.phase === 'complete' ? 'complete' : 'active'
           return { phase, activation: view.activation === 'armed' ? 'armed' : 'disarmed', revision: view.revision }
         } catch { return null }
@@ -791,7 +797,7 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
             const g665 = readActiveGoal([...((session as { snapshotEvents?: () => readonly unknown[] }).snapshotEvents?.() ?? [])] as never[])
             const gSig = promptLoop.goalSignal(sessionId)
             if (gSig === null && process.env.DSH700_DEBUG === '1')
-              console.error(`[chapters-prompt] 700dbg pushCell goalSignal=NULL session=${sessionId} fold=${g665 === null ? 'none' : g665.phase}`)
+              console.error(`[chapters-prompt] 700dbg pushCell goalSignal=NULL session=${sessionId} fold=${g665 === null ? 'none' : g665.phase} snapFn=${typeof (session as { snapshotEvents?: unknown }).snapshotEvents} snapLen=${((session as { snapshotEvents?: () => readonly unknown[] }).snapshotEvents?.() ?? []).length}`)
             if (gSig !== null)
               return { sessionGoal: { phase: gSig.phase, revision: gSig.revision, activation: gSig.activation, objective: g665 !== null ? g665.objective : '' } }
             if (g665 !== null) return { sessionGoal: { phase: g665.phase, revision: g665.revision, objective: g665.objective } }

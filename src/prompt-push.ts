@@ -113,6 +113,18 @@ const promptPayloadSchema = z.object({
   goalRevision: z.number().nullable(),
   autorun: z.enum(['armed', 'disarmed']),
   at: z.string(),
+  // #697: THE field the chip needs. A zod object STRIPS unknown keys — the payload type and
+  // the writer carried sessionGoal, every record on disk kept it, and the wire schema quietly
+  // deleted it before the client fold ever saw it (dev sessions 03ea1a86/2dcf0cc4: records
+  // with `active/armed`, projection value with no key, chip frozen silent). Two sources of
+  // one shape (#59): the type AND the schema must be edited together. The byte-pin test rows
+  // keep that honest.
+  sessionGoal: z.object({
+    phase: z.string(),
+    revision: z.number(),
+    objective: z.string(),
+    activation: z.enum(['armed', 'disarmed']).optional(),
+  }).nullable().optional(),
 })
 
 /**
@@ -129,7 +141,7 @@ export function promptProjectionDefinition(): unknown {
     init: (): PromptPushPayload | null => null,
     apply: (state: PromptPushPayload | null, event: unknown) => foldPromptRecord(state, event as { type?: unknown; data?: unknown }),
     wire: { viewSchema: promptPayloadSchema.nullable(), view: (s: PromptPushPayload | null) => s },
-    stateVersion: 2,
+    stateVersion: 3, // #697: the value shape gained sessionGoal — bump so folds re-derive
   }
 }
 

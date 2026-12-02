@@ -636,6 +636,8 @@ export function PromptDock(props: DockProps): ReactElement | null {
           && foldedGoal.phase === baseGoal.phase
           ? { ...baseGoal, ...(foldedGoal.activation === undefined ? {} : { activation: foldedGoal.activation }) } : baseGoal
                 const chip = chipFor(goalKnown ?? null, state.autorun === 'armed')
+        if ((globalThis as { DSH700_DEBUG?: string }).DSH700_DEBUG === '1')
+          console.error(`chipdbg pushed=${JSON.stringify(pushed ?? 'UNDEF').slice(0, 180)} rowCell=${JSON.stringify(rowPromptCell ?? 'UNDEF').slice(0, 180)} seat=${JSON.stringify(seatGoal)?.slice(0, 60)} folded=${JSON.stringify(foldedGoal ?? 'unset').slice(0, 180)} word=${JSON.stringify(chip?.word ?? 'SILENT')}`)
         if (chip === null) return null
         const g = goalKnown ?? null
         // #697: the tooltip names WHO owns the next boundary in the SAME priority as the

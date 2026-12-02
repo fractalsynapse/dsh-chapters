@@ -36,7 +36,14 @@ test('the projection definition is shaped like the host exemplar and folds throu
   const folded = def.apply(null, { type: PROMPT_RECORD_TYPE, data: promptRecordPayload(facts) })
   assert.deepEqual(folded, promptRecordPayload(facts))
   assert.equal(def.wire.view(folded), folded, 'the client sees the payload whole')
-  assert.equal(def.stateVersion, 2)
+  assert.equal(def.stateVersion, 3, '#697: value shape gained sessionGoal — bumped so folds re-derive')
+  // #697 (the wire-schema lesson): the zod object STRIPS unlisted keys. If sessionGoal is
+  // ever missing from promptPayloadSchema, every record on disk stays right while the
+  // client fold goes blind — the exact chip-silent bug the dev legs chased for a day.
+  const cellProbe = def.stateSchema.safeParse({ ...promptRecordPayload({ ...facts,
+    sessionGoal: { phase: 'active', revision: 4, objective: 'o', activation: 'armed' } }), })
+  assert.equal(cellProbe.success, true, 'the schema accepts the goal cell')
+  assert.deepEqual(cellProbe.data.sessionGoal, { phase: 'active', revision: 4, objective: 'o', activation: 'armed' }, 'and CARRIES it to the wire')
   // #218: REAL zod schemas — the duck-typed `{parse}` shapes passed the server fold but were an
   // unverified risk on the client wire validation; assert the schemas are actual zod objects.
   const def2 = promptProjectionDefinition() as { stateSchema: { safeParse: (v: unknown) => { success: boolean } }; wire: { viewSchema: { safeParse: (v: unknown) => { success: boolean } } } }
