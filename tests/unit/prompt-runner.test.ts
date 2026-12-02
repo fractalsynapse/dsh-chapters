@@ -6,6 +6,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import type { PromptSuggestionState } from '../../src/prompt-state.ts'
 import { deliveredOffer, makePromptRoundRunner, type GenerateOutcome } from '../../src/prompt-runner.ts'
 import { freshSession, type SessionState } from '../../src/registry.ts'
 import { reconcilePromptRow } from '../../src/prompt-runner.ts'
@@ -49,7 +50,7 @@ const until = async (pred: () => boolean, ms = 2000): Promise<void> => {
 function world(opts: { enabled?: boolean, eligible?: boolean, outcome?: GenerateOutcome, throws?: boolean, goalDriving?: boolean } = {}) {
   const f = fakeStore(freshSession('S'))
   const seen: number[] = []
-  const logs: string[] = []; const warns: string[] = []
+  const logs: string[] = []; const warns: string[] = []; const readies: PromptSuggestionState[] = []
   let calls = 0
   const run = makePromptRoundRunner({
     enabled: () => opts.enabled ?? true,
@@ -59,13 +60,14 @@ function world(opts: { enabled?: boolean, eligible?: boolean, outcome?: Generate
     log: (m) => { logs.push(m) },
     warn: (m) => { warns.push(m) },
     ...(opts.goalDriving === undefined ? {} : { goalDriving: () => opts.goalDriving }),
+    onReady: (id, st) => { readies.push(st) },
     generate: async (_s, turnSeq) => {
       calls++; seen.push(turnSeq)
       if (opts.throws === true) throw new Error('stream refused (503)')
       return opts.outcome ?? { ok: true, text: 'Land #114, then cut 0.2.2.' }
     },
   })
-  return { f, run, seen, logs, warns, calls: () => calls, writes: () => f.writes.length }
+  return { f, run, seen, logs, warns, calls: () => calls, writes: () => f.writes.length, readies: () => readies }
 }
 const TURN_END = (seq: number): unknown => ({ type: 'turn/end', seq, data: { turn: 1 } })
 
@@ -386,4 +388,18 @@ test('#709: race toward one answer — a turn whose start did not claim is gener
   await until(() => w.writes() >= 2)
   assert.equal(w.calls(), 1, 'the single generation for the turn lands at the boundary')
   assert.equal(w.seen[0], 44, 'start contributed nothing to the plane')
+})
+
+test('#700/#709: a start-claimed turn still RE-DECIDES at its boundary — the halt keeps its voice', async () => {
+  // The pause-abort case that made stage 4 go silent once: the round was generation-claimed
+  // at START, so its turn/end pays no second CALL — but the boundary must still hand the
+  // live offer back to the loop's gate, or a goal stopped mid-round halts without speaking,
+  // without disarming, and without mirroring (#700's promise).
+  const w = world({ goalDriving: true })
+  w.run({ id: 'S' }, { type: 'turn/start', seq: 71, data: { turn: 7 } } as never)
+  await until(() => w.writes() >= 2)
+  w.run({ id: 'S' }, { type: 'turn/end', seq: 78, data: { turn: 7 } } as never)
+  await until(() => w.readies().length >= 1)
+  assert.equal(w.calls(), 1, 're-decide is the gate seeing the live offer, not a second model call')
+  assert.equal(w.readies()[0]!.status, 'ready', 'the offer rides the gate: stopped goal → halt speaks; driving goal → the steer dedup keeps it silent')
 })
