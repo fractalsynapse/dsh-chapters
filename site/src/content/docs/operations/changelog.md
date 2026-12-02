@@ -8,6 +8,19 @@ Releases publish automatically from a bare-semver tag. Since **#261** the publis
 
 **And one dead VERSION, distinct from the dead tags: 0.2.20** reached the registry via a manual `npm publish` from a stale working tree — manifest `0.2.20`, bundled `lib/version.js` still `0.2.18`. Versions, like tags, are forever; it is deprecated, and the release workflow now verifies every published tarball agrees with its tag before the run may pass, while `prepublishOnly: npm run build` makes the stale-tree failure mode unreachable locally. **Three dead tags, for the record: 0.2.17** (cut mid-migration; the old trusted-publisher binding 404'd it), **0.2.18** (token fix landed, the PUT became authorized — the transparency log then rejected its own earlier entry, which no re-run of the same commit escapes), and **0.2.19** (nothing reached the registry at all: a plain-scalar colon in the release workflow's own text poisoned GitHub's parse — zero jobs. The class is now gated: every CI run parses every workflow file as its first step, because a landmine that only explodes on a tag trigger costs one discovery per number). Pushed tags are immutable; each names its commit forever and the ship steps around them. 0.1.0, the one manual ship, predates attestation.
 
+### 0.2.79 — 2026-12-02 · the pairing restored as STEERING (#709)
+
+You lived the consequence of #700's yield-only trade: with a goal armed, the director went quiet —
+suggestions generated, never delivered, fixed rounds grinding alone. The maintainer's ruling replaced
+both historical answers (#620's displacement, which fabricated your stop, and #700's yield, which
+muted the pairing): **the goal round starts each turn, and the ready suggestion joins that same
+running round as a separate `[steer]` message** — through the host's own `Agent.steer` lane
+(`send(msg,'next-step')`, `agent-loop/src/agent.ts:183`). Two instructions, two lanes, one timeline;
+no race, no takeover, and still — never — any plugin write to the goal's activation. `GOAL:` re-cuts
+still wait for your keystroke, a revision-stale suggestion is dropped with a named line, a stopped
+goal still halts the loop by itself (#697/#700 absolutes untouched). The journey now fails the release
+unless the durable log shows `<goal_round>` first and `[steer]` inside the same round.
+
 ### 0.2.78 — 2026-12-02 · bar truth: the loop obeys the goal's STATE, the chip tells it, the plugin never writes activation (#697/#700)
 
 Three releases answered the same symptom with more bookkeeping; this one removes the second

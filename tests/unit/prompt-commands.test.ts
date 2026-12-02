@@ -247,7 +247,7 @@ test('`autorun` arms only with a model to generate from, and refuses by naming b
   assert.equal(armed.kind, 'success')
   assert.match(armed.text ?? '', /ARMED/)
   assert.match(armed.text ?? '', /until you stop it or send a prompt yourself/, 'the ending conditions are stated at the moment of opting in')
-  assert.match(armed.text ?? '', /With a goal ACTIVE, its own driver runs the turns/, 'the reply states the yield rule, not a displacement (#697 bar truth)')
+  assert.match(armed.text ?? '', /With a goal ACTIVE\+ARMED, its rounds start the turns and this loop steers/, 'the reply states the yield rule, not a displacement (#697 bar truth)')
   assert.match(armed.text ?? '', /halts at the next boundary by itself/, 'and the halt rule: no second press is ever needed')
   assert.deepEqual(calls, [true])
 
