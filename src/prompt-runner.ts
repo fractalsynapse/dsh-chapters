@@ -306,6 +306,7 @@ export function makePromptRoundRunner(deps: PromptRunnerDeps): (session: { id: s
         // be answered after a restart, and the decision must see the LIVE row, not a snapshot.
         let claimed = false
         let startClaimed = false
+        let offerAtSkip: PromptSuggestionState | undefined
         await deps.store.mutate(id, (row) => {
           // #709: this very turn was generation-claimed at its START (the goal was driving
           // then) — one generation per turn, no second model call for the same round,
@@ -313,6 +314,7 @@ export function makePromptRoundRunner(deps: PromptRunnerDeps): (session: { id: s
           if (endOrdinal !== null && row.promptGenTurn === endOrdinal) {
             claimed = false
             startClaimed = true
+            offerAtSkip = row.promptSuggestion
             return row
           }
           const cur = row.promptSuggestion ?? noSuggestion
@@ -326,7 +328,17 @@ export function makePromptRoundRunner(deps: PromptRunnerDeps): (session: { id: s
           // start-claimed and silently skip a generation that is owed.
           return { ...row, promptSuggestion: { ...noSuggestion, status: 'analyzing', turnSeq, at: deps.now() } }
         })
-        if (startClaimed) { deps.log?.(`prompt: turn ${String(endOrdinal ?? turnSeq)} was generated at its start (goal driving, #709) — no second call at the boundary`); return }
+        if (startClaimed) {
+          deps.log?.(`prompt: turn ${String(endOrdinal ?? turnSeq)} was generated at its start (goal driving, #709) — no second call at the boundary`)
+          // #700 keeps its voice HERE: a host-initiated pause ABORTS the running round, and
+          // this boundary of a start-claimed turn is the edge where the loop must re-see the
+          // goal. Skipping the CALL must not skip the DECISION — hand the live offer back to
+          // the loop's gate, which alone decides: goal still driving → nothing repeats (the
+          // steer dedup holds); goal stopped → the halt speaks, disarms and mirrors as the
+          // ruling demands. No new timing, no second model call, one predicate.
+          if (offerAtSkip !== undefined && offerAtSkip.status === 'ready' && offerAtSkip.text !== '') deps.onReady?.(id, offerAtSkip)
+          return
+        }
         if (!claimed) { deps.log?.(`prompt: turn ${String(turnSeq)} already claimed for ${id}`); return }
         // #583: a newer boundary owns the plane — cancel any re-decide chain from the old turn.
         const prior = retryState.get(id)
