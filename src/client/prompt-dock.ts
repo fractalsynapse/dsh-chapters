@@ -643,7 +643,7 @@ export function PromptDock(props: DockProps): ReactElement | null {
         // no wording left that can blame the goal bar for a displacement: the plugin never
         // writes the goal's activation any more, so 'inactive' has exactly one author.
         const who = chip.word === 'goal-driven'
-          ? 'the goal driver owns the turn boundaries; the chapters loop only offers (#697)'
+          ? 'the goal rounds start the turns; with autorun armed the chapters loop steers each running round with the fresh suggestion (#709); the driver stands on its own gates — nothing was displaced'
           : chip.word === 'goal stopped'
             ? 'the goal is stopped — autorun halts with it at the next boundary, no keystroke needed (#697)'
             : g === null

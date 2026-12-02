@@ -696,7 +696,7 @@ export function registerHostCommands(
             ?? (invocation.agent as { agent?: { session?: unknown } }).agent?.session
           const live = config.prompt.bar.setAutorun(sessId, on, sessObj)
           return { kind: 'success', text: on
-            ? `autorun ARMED for ${sessId} — each completed turn's offer runs for you while NO goal is armed — until you stop it or send a prompt yourself. With a goal ACTIVE, its own driver runs the turns and this loop only offers; with a goal STOPPED, the loop halts at the next boundary by itself (#697).`
+            ? `autorun ARMED for ${sessId} — each completed turn's offer runs for you while NO goal is armed — until you stop it or send a prompt yourself. With a goal ACTIVE+ARMED, its rounds start the turns and this loop steers each running round with the fresh suggestion (#709); with a goal STOPPED, the loop halts at the next boundary by itself (#697).`
             : `autorun disarmed for ${sessId} — offers still appear each turn; nothing runs itself (${String(live.fired)} round(s) were started this process)` }
         }
         if (verb === 'rounds') {

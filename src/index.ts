@@ -42,7 +42,7 @@ import { carryActivePlan, detectPlans } from './plans.ts'
 import { buildRulesSection } from './rules.ts'
 import { createPromptSurface, promptChaptersForLineage, PROMPT_SETTING_KEY } from './prompt.ts'
 import type { ModelsLlm } from './models-command.ts'
-import { makePromptLoop, suggestPromptMessage, SUGGESTED_ID_PREFIX } from './prompt-loop.ts'
+import { makePromptLoop, steeredPromptMessage, suggestPromptMessage, SUGGESTED_ID_PREFIX } from './prompt-loop.ts'
 import { formatRetrievalSummary } from './retrieval-stats.ts'
 import { deliveredOffer, makePromptRoundRunner, reconcilePromptRow } from './prompt-runner.ts'
 import { makeReloadSelfCheckListener, type ReloadCheckDeps } from './reload-check.ts'
@@ -654,8 +654,19 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
       if (agent?.followup === undefined) throw new Error(`no live agent for ${String(sessionId)}`)
       agent.followup(suggestPromptMessage(text, sessionId))
     }
+    // #709: the steering lane. The host's OWN primitive — Agent.steer inserts at the RUNNING
+    // turn's next step (agent-loop/src/agent.ts:183) — exactly the pairing the maintainer
+    // ruled: the goal round starts the turn, the ready suggestion joins it, separated in the
+    // timeline. A missing steer throws; the loop treats that dep as absent and warns ONCE.
+    const submitSteer = (sessionId: string, text: string): void => {
+      const agents = ctx.agents as unknown as { get?: (id: string) => { steer?: (message: unknown) => unknown } }
+      const agent = agents?.get?.(sessionId)
+      if (agent?.steer === undefined) throw new Error(`no steer lane for ${String(sessionId)}`)
+      agent.steer(steeredPromptMessage(text, sessionId))
+    }
     const promptLoop = makePromptLoop({
       followup: submitOffer,
+      steer: submitSteer,
       // #505: override > config, resolved by the ONE predicate the verb and status share.
       maxRounds: () => prompt.roundsCap().cap,
       // The host's cooperative brake: `GoalService.disarm` stops the driver re-injecting rounds and changes

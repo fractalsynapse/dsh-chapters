@@ -146,8 +146,9 @@ surface; the text inside the input was never ours.
 
 **The goal chip (#665, bar truth since #697/#700).** The pill says, in one word, WHO owns the next
 turn boundary — and a goal's state always outranks the autorun switch: **goal-driven** (amber)
-while a goal is active and its own driver is armed (the chapters loop yields those boundaries and
-only offers); **goal stopped** (red) the moment a present goal is not driving — you pressed its
+while a goal is active and its own driver is armed (the goal rounds start the turns; with autorun
+armed the loop STEERS each running round with the fresh suggestion, #709 — two lanes, one timeline);
+**goal stopped** (red) the moment a present goal is not driving — you pressed its
 stop, or it sits paused, blocked or completed — and autorun halts with it at the next boundary by
 itself, no keystroke needed; **loop-driven** (amber) with no goal and your autorun armed;
 **loop off** (gray) with no goal and the switch off. The dead phases keep their single word:
@@ -173,12 +174,16 @@ different purpose, and they are built to run together:
   conversation slice, with the instruction that the recommended step must *advance* it — and
   that if the objective is already met, the right recommendation is to close the goal out
   rather than take another round;
-- with a goal ACTIVE and its own driver armed, the GOAL's continuation runs the boundaries — including
-  when the chapters loop is armed alongside it: the loop yields, keeps generating offers, and the chip
-  reads `goal-driven`. With the goal STOPPED (inactive, paused, blocked or complete) the loop HALTS with
-  it at the next boundary and disarms itself on the spot; with no goal the loop drives the boundaries at
-  all (#697/#700 supersede the earlier rule where the loop displaced the goal driver — see
-  "Who is allowed to start the next turn" below)
+- with a goal ACTIVE and its own driver armed, the GOAL's continuation runs the boundaries — and the
+  chapters loop PAIRS with it rather than yielding to it (#709, superseding 0.2.78's offers-only
+  interim): when the loop's fresh suggestion becomes ready minutes into a running round, it is
+  delivered as a `[steer]` message INTO that round through the host's own steer lane
+  (`Agent.steer` — insert at the running turn's next step), so the timeline reads goal prompt first,
+  steering suggestion shortly after, separated and both guiding. The chip still reads `goal-driven`
+  — it names who STARTS the turns, which remains the goal's own rounds. With the goal STOPPED
+  (inactive, paused, blocked or complete) the loop HALTS with it at the next boundary and disarms
+  itself on the spot; with no goal the loop drives the boundaries itself
+  (#697/#700 absolutes stand — see "Who is allowed to start the next turn" below)
 - a **typed human prompt** disarms autorun immediately. Generation keeps going on later
   turn boundaries — suspending the loop is not disabling the feature — and re-arming is
   always your action. A prompt the loop fired itself (marked `[auto] ` in the lane) is not a
@@ -192,18 +197,22 @@ move, and a **worker** that executes it, potentially on different models.
 This is the part that has to be exact, because the host splits the authority and the feature has to live
 inside that split rather than around it:
 
-- **A present goal owns the boundary (#697/#700, maintainer ruling — supersedes #620).** Two engines
-  must not race for one turn, and the old answer — the loop disarming the goal driver
-  (`GoalService.disarm`) to take it — fabricated a button press that never happened: the goal bar read
-  'inactive' while the loop advanced, and a goal the human had stopped kept advancing under 30 minutes
-  of `[auto]` turns (live evidence, 2026-12-01). The rule is BAR TRUTH: the plugin never writes the
-  goal's activation, and the goal's STATE decides every boundary — active+armed ⇒ the driver turns and
-  the loop yields (offers only, slot stays armed); present+stopped ⇒ the loop halts with it, loudly and
-  by itself; no goal ⇒ the loop fires. This is also race-honest by the host's own clock: the driver
-  queues its fixed round within ~200 ms of the boundary while a fresh offer resolves ~4.7 s later, so
-  any 'take it from the driver' scheme is the plugin racing the host — and yielding never needs to win
-  that race. Never-queue still holds absolutely: the loop fires only at an IDLE boundary — a running
-  turn is never joined, only waited out.
+- **A present goal owns the boundary (#697/#700, maintainer ruling — supersedes #620; the pairing
+  is restored as steering, #709).** Two engines must not race for one turn, and the old answer — the
+  loop disarming the goal driver (`GoalService.disarm`) to take it — fabricated a button press that
+  never happened: the goal bar read 'inactive' while the loop advanced, and a goal the human had
+  stopped kept advancing under 30 minutes of `[auto]` turns (live evidence, 2026-12-01). The rule is
+  BAR TRUTH: the plugin never writes the goal's activation, and the goal's STATE decides every
+  boundary — active+armed ⇒ the driver STARTS the turns and the loop contributes through the host's
+  STEER lane (the ready suggestion joins the running round as a separate `[steer]` message, seconds
+  after the round's own prompt — separated in the timeline, both guiding, nothing displaced; #709
+  supersedes the 0.2.78 interim in which the loop merely yielded and offered); present+stopped ⇒ the
+  loop halts with it, loudly and by itself; no goal ⇒ the loop fires its offers as turns. This
+  needs no race: the driver queues ~200 ms after the boundary on its own, the suggestion resolves
+  ~4.7 s into the round and steers it. Never-queue (#609) keeps its letter for turns the goal does
+  NOT own — the loop never queues a suggestion into a future turn or joins an unrelated running
+  turn — and #709 carves exactly one maintainer-authorized exception from it: joining the RUNNING
+  goal ROUND through the host's own steer lane, which is the pairing, not a takeover.
 - **A step that re-cuts the goal is never auto-run.** The gate is ours, and it is deliberate:
   since 0.2.51 a fired prompt rides the human lane, so the host WOULD grant it goal-edit authority —
   which is exactly why the loop withholds it. A `goal-edit` offer is held for a keystroke: you see it

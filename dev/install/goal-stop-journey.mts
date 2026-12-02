@@ -25,7 +25,8 @@
  *   4. boundary after the stop       → NO '[auto]', NO '<goal_round>', and the #697 halt line
  *      in the server log; the chip reads 'goal stopped'. The loop cannot resurrect.
  *   5. human Resume + loop re-arm    → the driver owns boundaries again: '<goal_round>' lands,
- *      the loop YIELDS with a line (no '[auto]', no takeover), chip back to 'goal-driven'.
+ *      the loop STEERS the running rounds with '[steer]' messages (no '[auto]', no takeover),
+ *      chip back to 'goal-driven'.
  *   5. state pulls anywhere          → zero (unchanged promise, checked throughout).
  * Exit 0 PASS / 1 FAIL / 2 setup broken.
  */
@@ -72,7 +73,7 @@ function rounds(log: string, afterSeq: number): string[] {
       if (e.seq <= afterSeq || e.type !== 'user/message') continue
       const c = e.data?.content
       const t = String(Array.isArray(c) ? (c[0]?.text ?? '') : c ?? '')
-      if (/^\s*(\[auto\]|<goal_round>)/.test(t)) out.push(`${e.seq}:${t.slice(0, 14)}`)
+      if (/^\s*(\[auto\]|\[steer\]|<goal_round>)/.test(t)) out.push(`${e.seq}:${t.slice(0, 14)}`)
     } catch { /* skip */ }
   }
   return out
@@ -198,8 +199,8 @@ const main = async () => {
     r = rounds(sessionLog(), b2)
     if (!r.some(x => x.includes('goal_round'))) fail('stage 2: goal-armed boundary produced no driver round', { r })
     if (/TAKING the (next turn|boundary)/.test(serverLog())) fail('stage 2: the PLUGIN took over a boundary — bar truth violated (#697)', {})
-    for (let i = 0; i < 12 && !serverLog().includes('YIELDING the boundary'); i++) await sleep(5000)
-    if (!serverLog().includes('YIELDING the boundary')) fail('stage 2: the boundary was not YIELDED with a line — silent yielding is the #620 mute again (#700)', {})
+    for (let i = 0; i < 12 && !serverLog().includes('STEERED the running goal round'); i++) await sleep(5000)
+    if (!serverLog().includes('STEERED the running goal round')) fail('stage 2: the ready suggestion never steered the running round — the #709 pairing is not executing', {})
     let chip2 = ''
     // The goal/change mirror can legitimately carry no cell: activation is readable ONLY
     // through a live agent handle, and the mirror fires while the session is detached
@@ -212,7 +213,8 @@ const main = async () => {
       await sleep(2500)
     }
     if (chip2 !== 'goal-driven') fail('stage 2: with an active ARMED goal the chip must read goal-driven (still loop-driven after 60s = the seat/record propagation is broken)', { chip: chip2 })
-    console.log('STAGE 2 PASS: goal-armed boundary is the driver\'s, yielded with a line, chip goal-driven →', r.join(','))
+    if (!r.some((x) => x.includes('[steer]'))) fail('stage 2: no [steer] message in the timeline after the goal round — pairing not delivered', { r })
+    console.log('STAGE 2 PASS: goal round leads, suggestion steers it, chip goal-driven →', r.join(','))
 
     // ── stage 3: the HUMAN stops the goal — the real button the complaint was about
     // The host's own stop control: rc.5 labels it 'Pause goal' (measured, goalbar-probe);
@@ -261,16 +263,16 @@ const main = async () => {
     await sleep(15000)
     r = rounds(sessionLog(), b5)
     if (!r.some(x => x.includes('goal_round'))) fail('stage 5: a re-played goal must drive its own rounds', { r })
-    if (r.some(x => x.includes('[auto]'))) fail('stage 5: the re-armed loop fired beside an ARMED goal — it must YIELD, not race (#700)', { r })
+    if (r.some(x => x.includes('[auto]'))) fail('stage 5: the re-armed loop STARTED a turn beside an armed goal — steering must not turn into firing (#709)', { r })
     const chip5 = String((await page.locator('.dsh-chapters_promptChip').first().textContent().catch(() => '')) ?? '').trim()
     if (chip5 !== 'goal-driven') fail('stage 5: chip must return to goal-driven on the human resume', { chip: chip5 })
-    // now re-arm the loop by HAND: with the driver active+armed again the gate must YIELD —
-    // visible lines, never a takeover, and the human's earlier autorun press still sticks
+    // re-arm by HAND: with the goal active+armed again the loop STEERS the running rounds —
+    // steer lines, never a takeover, never an [auto] start (the human's press sticks).
     await type('/chapters-prompt autorun on')
     await sleep(10000)
-    if (!/YIELDING the boundary/.test(serverLog())) fail('stage 5: an armed loop beside an armed goal must yield WITH a line (#700 item d)', {})
+    if (!/STEERED the running goal round/.test(serverLog())) fail('stage 5: after resume + re-arm the loop must STEER the running rounds (#709 item d)', {})
     const r5 = rounds(sessionLog(), b5)
-    if (r5.some((x) => x.includes('[auto]'))) fail('stage 5: the re-armed loop fired beside an armed goal — it must YIELD, not race (#700)', { r: r5 })
+    if (r5.some((x) => x.includes('[auto]'))) fail('stage 5: the re-armed loop STARTED a turn beside an armed goal — steering must not turn into firing (#709)', { r: r5 })
     console.log('STAGE 5 PASS: resume drives, re-arm yields with a line, chip goal-driven →', r.join(','))
 
     // ── cleanup: this session must never chain after the leg — goal first, then the slot
