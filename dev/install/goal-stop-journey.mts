@@ -241,7 +241,11 @@ const main = async () => {
     const chipWord = String(chip ?? '').trim()
     if (chipWord === 'loop-driven' || chipWord === 'loop off' || chipWord === 'advancing')
       fail('stage 4: chip shows a LOOP word after the human stopped the GOAL — exactly the reported lie', { chip: chipWord })
-    if (chipWord !== 'goal stopped') fail('stage 4: chip must read goal stopped (nothing else)', { chip: chipWord })
+    // Which halt word depends on which switch the human threw: the goal bar's activation stop
+    // reads 'goal stopped' (active+disarmed), the 'Pause goal' button reads 'paused' (phase
+    // hold). BOTH are the goal's word, and the gate halts for both — the ruling bans the LOOP
+    // words, and the unit chip matrix pins each spelling. Anything else is a lie.
+    if (chipWord !== 'goal stopped' && chipWord !== 'paused') fail('stage 4: chip must read a GOAL halt word (goal stopped / paused) — never a loop word', { chip: chipWord })
     console.log('STAGE 4 PASS: halt spoken with NO press after the stop; rounds silent; chip:', JSON.stringify(chipWord))
 
     // ── stage 5 (#700 item d): the human PLAYS the goal again and re-arms the loop → yield, never race
