@@ -215,7 +215,9 @@ const main = async () => {
     console.log('STAGE 2 PASS: goal-armed boundary is the driver\'s, yielded with a line, chip goal-driven →', r.join(','))
 
     // ── stage 3: the HUMAN stops the goal — the real button the complaint was about
-    const pause = page.locator('button[aria-label="Pause"]').first()
+    // The host's own stop control: rc.5 labels it 'Pause goal' (measured, goalbar-probe);
+    // older builds said 'Pause' — prefix-match so the leg follows the HUMAN control either way.
+    const pause = page.locator('button[aria-label^="Pause"]').first()
     await pause.waitFor({ timeout: 20_000 }).catch(() => fail('stage 3: GoalBar Pause control not found', {}))
     await pause.click()
     await sleep(4000)
@@ -231,10 +233,23 @@ const main = async () => {
     r = rounds(sessionLog(), s4)
     if (r.some((x) => x.includes('[auto]'))) fail('stage 4: the loop fired [auto] AFTER the human stopped the goal (#697 violation)', { r })
     if (r.filter((x) => x.includes('goal_round')).length > 1) fail('stage 4: the driver queued rounds after its own disarm — expected at most the one in flight at the click', { r })
+    // Maintainer verbatim (2026-12-01): "It said loop-driven when I stopped it. It should have
+    // said loop off." The final wording is stronger: with a goal PRESENT and stopped the chip
+    // reads 'goal stopped' — goal state outranks slot state, and BOTH old loop words are
+    // impossible in this state. Any other text is a lie.
+    const chip = await page.locator('.dsh-chapters_promptChip').first().textContent().catch(() => '')
+    const chipWord = String(chip ?? '').trim()
+    if (chipWord === 'loop-driven' || chipWord === 'loop off' || chipWord === 'advancing')
+      fail('stage 4: chip shows a LOOP word after the human stopped the GOAL — exactly the reported lie', { chip: chipWord })
+    // Which halt word depends on which switch the human threw: the goal bar's activation stop
+    // reads 'goal stopped' (active+disarmed), the 'Pause goal' button reads 'paused' (phase
+    // hold). BOTH are the goal's word, and the gate halts for both — the ruling bans the LOOP
+    // words, and the unit chip matrix pins each spelling. Anything else is a lie.
+    if (chipWord !== 'goal stopped' && chipWord !== 'paused') fail('stage 4: chip must read a GOAL halt word (goal stopped / paused) — never a loop word', { chip: chipWord })
     console.log('STAGE 4 PASS: halt spoken with NO press after the stop; rounds silent; chip:', JSON.stringify(chipWord))
 
     // ── stage 5 (#700 item d): the human PLAYS the goal again and re-arms the loop → yield, never race
-    const resume = page.locator('button[aria-label="Resume"]').first()
+    const resume = page.locator('button[aria-label^="Resume"], button[aria-label^="Play"], button[aria-label^="Start"]').first()
     await resume.waitFor({ timeout: 20_000 }).catch(() => fail('stage 5: GoalBar Resume control not found after the stop', {}))
     await resume.click()
     await sleep(3000)
@@ -242,7 +257,6 @@ const main = async () => {
     await type('One-word replies only, as before. Reply with exactly: THREE')
     const s5 = Math.max(s5pre, maxSeq(sessionLog()))
     const b5 = await waitBoundary(s5)
-    if (b5 === 0) fail('no boundary after the stage-5 prompt')
     if (b5 === 0) fail('no boundary after the re-play')
     await sleep(15000)
     r = rounds(sessionLog(), b5)

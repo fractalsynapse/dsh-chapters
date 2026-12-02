@@ -79,7 +79,10 @@ const main = async () => {
     const pill = page.locator('.dsh-chapters_promptChip').first()
     await pill.waitFor({ timeout: 30_000 }).catch(() => fail('pill never rendered (channels dead)', {}))
     const word = await pill.textContent()
-    if (word !== 'loop-driven') fail('pill word wrong', { word })
+    // #700: a PRESENT goal owns the word — armed goal + armed loop shows the GOAL's word
+    // (the loop yields boundaries), never the slot's. (The old row demanded 'loop-driven',
+    // the actor framing the maintainer rejected.)
+    if (word !== 'goal-driven') fail('pill word wrong', { word })
 
     // drive a turn so a boundary lands and an offer is generated + pushed
     await typeComposer('Reply with exactly: TWO')
