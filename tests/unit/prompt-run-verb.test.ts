@@ -124,7 +124,7 @@ test('#697: the boundary listener TAKES nothing — takeover vocabulary is gone,
   const idx = readFileSync(path.join(ROOT, 'src', 'index.ts'), 'utf8')
   for (const word of ['takeoverAtBoundary', 'displaceGoal', 'restoreGoal', 'g626'])
     assert.ok(!idx.includes(word), `the deleted seam must not linger in the door: '${word}'`)
-  const mirror = idx.indexOf("if (event?.type === 'goal/change') pushBar(session, session.id)")
+  const mirror = s.indexOf('pushBar(session, sidG)', s.indexOf("if (event?.type === 'goal/change')"))
   const run = idx.indexOf('promptRunner(session as never, event as never)')
   assert.ok(mirror > 0 && run > mirror, 'the goal flip reaches the bar in the same listener pass, at once (#700)')
 })

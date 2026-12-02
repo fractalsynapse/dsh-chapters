@@ -1223,7 +1223,8 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
           // live, 700dbg: signal NULL + fold none at creation, dev session 5e2ae619). A
           // short deferred re-read lands AFTER the host has applied the change; the dedup
           // predicate keeps no-op churn from ever reaching the timeline.
-          setTimeout(() => { try { pushBar(session, session.id) } catch { /* the door re-pushes at the next boundary */ } }, 1500)
+          const sidG = session.id
+          setTimeout(() => { try { pushBar(session, sidG) } catch { /* the door re-pushes at the next boundary */ } }, 1500)
         }
         promptRunner(session as never, event as never)
       }) as never)
