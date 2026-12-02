@@ -1216,7 +1216,16 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
         // singleton.
         if (process.env.DSH700_DEBUG === '1' && String(event?.type ?? '').includes('goal'))
           console.error(`[chapters-prompt] 700dbg bus-event session=${String(session.id)} type=${String(event?.type)}`)
-        if (event?.type === 'goal/change') pushBar(session, session.id)
+        if (event?.type === 'goal/change') {
+          // The event OUTRUNS the bookkeeping: at this synchronous instant the GoalService
+          // view may not be updated yet and snapshotEvents may not carry the record — a
+          // mirror that reads too eagerly writes 'no goal' over a goal just created (found
+          // live, 700dbg: signal NULL + fold none at creation, dev session 5e2ae619). A
+          // short deferred re-read lands AFTER the host has applied the change; the dedup
+          // predicate keeps no-op churn from ever reaching the timeline.
+          const sidG = session.id
+          setTimeout(() => { try { pushBar(session, sidG) } catch { /* the door re-pushes at the next boundary */ } }, 1500)
+        }
         promptRunner(session as never, event as never)
       }) as never)
       console.error('[chapters-prompt] turn/end door armed')
