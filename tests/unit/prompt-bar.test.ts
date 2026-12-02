@@ -268,21 +268,23 @@ test('#620: the WIRE running state renders the #282 sentence from the row, not o
 
 // ─────────────── #665 goal chip ───────────────
 
-test('#665/#696 chipFor: the chip tells the ACTOR truth — who drives while the goal is alive', () => {
-  // #696 (maintainer ruling after the two-suitors analysis): goalBar's 'inactive' cannot
-  // distinguish the human's stop from the loop's own takeover displacement (#620). The chip —
-  // a surface the plugin owns — says exactly who drives: 'loop-driven' while autorun holds the
-  // boundary, 'loop off' when the slot is disarmed (human off OR the #691 refusal self-disarm).
-  assert.deepEqual(chipFor({ phase: 'active', revision: 24, objective: 'x' }, true), { word: 'loop-driven', tone: 'warn' })
-  assert.deepEqual(chipFor({ phase: 'active', revision: 24, objective: 'x' }, false), { word: 'loop off', tone: 'idle' })
-  assert.deepEqual(chipFor({ phase: 'paused', revision: 24, objective: 'x' }, true), { word: 'paused', tone: 'danger' })
-  assert.deepEqual(chipFor({ phase: 'blocked', revision: 24, objective: 'x' }, true), { word: 'blocked', tone: 'danger' })
-  assert.deepEqual(chipFor({ phase: 'complete', revision: 24, objective: 'x' }, false), { word: 'completed', tone: 'success' })
-  assert.equal(chipFor(null, true), null, 'no goal: no pill — silence, not a gray nothing')
-  assert.equal(chipFor({ phase: 'unknown-future', revision: 1, objective: '' }, true), null)
-  // phase words never lie about the actor: blocked/paused/complete keep their one-word forms
-  // regardless of the loop flag (the loop cannot drive a dead objective anyway — the gate refuses)
-  assert.deepEqual(chipFor({ phase: 'blocked', revision: 1, objective: '' }, false), { word: 'blocked', tone: 'danger' })
+test('#665/#697/#700 chipFor: BAR TRUTH — goal state outranks the slot; the loop words live only where no goal exists', () => {
+  // #700 (maintainer ruling, third escalation): \"It said loop-driven when I stopped it.\" The
+  // chip now renders the GOAL's word whenever a goal is present; the plugin never writes the
+  // goal's activation, so 'disarmed' has exactly one author — the human — and the word for it
+  // is 'goal stopped'. The split mirrors the server gate (goalDriverOwnsTheTurn) by name.
+  const G = (phase: string, activation?: 'armed' | 'disarmed') => ({ phase, revision: 24, objective: 'x', ...(activation === undefined ? {} : { activation }) })
+  assert.deepEqual(chipFor(G('active', 'armed'), true), { word: 'goal-driven', tone: 'warn' }, 'active+armed: the DRIVER turns; a slot armed alongside only offers — the goal word outranks it')
+  assert.deepEqual(chipFor(G('active', 'armed'), false), { word: 'goal-driven', tone: 'warn' }, 'the slot flag cannot demote an active armed goal')
+  assert.deepEqual(chipFor(G('active', 'disarmed'), true), { word: 'goal stopped', tone: 'danger' }, 'THE REPORTED LIE: a stopped goal with the slot still armed must NEVER read loop-driven')
+  assert.deepEqual(chipFor(G('active', 'disarmed'), false), { word: 'goal stopped', tone: 'danger' }, 'and never loop off — the goal is what is stopped here, not the loop')
+  assert.equal(chipFor(G('active'), true), null, 'activation unknown (old record, no service read): silence, never a guessed word')
+  assert.deepEqual(chipFor(G('paused'), true), { word: 'paused', tone: 'danger' }, 'paused keeps its own goal word — also halts the loop (#700 deletes the #684 paused exception)')
+  assert.deepEqual(chipFor(G('blocked'), true), { word: 'blocked', tone: 'danger' }, 'blocked keeps its word regardless of the loop flag')
+  assert.deepEqual(chipFor(G('complete'), false), { word: 'completed', tone: 'success' }, 'completed stays green')
+  assert.deepEqual(chipFor(null, true), { word: 'loop-driven', tone: 'warn' }, 'no goal: the slot IS the truth — #700 gives the no-goal pill its word back')
+  assert.deepEqual(chipFor(null, false), { word: 'loop off', tone: 'idle' }, 'no goal, disarmed: the honest gray')
+  assert.equal(chipFor(G('unknown-future'), true), null, 'a phase this version does not know renders silence')
 })
 
 

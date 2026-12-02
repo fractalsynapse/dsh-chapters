@@ -120,29 +120,30 @@ test('#613: no client-side auto-fire remains — the server loop is the single f
   assert.ok(bar.includes('export function shouldAutoFire'), 'the predicate survives as documented vocabulary (the #613 fold history lives in these rules)')
 })
 
-test('#626: the turn/end handler calls takeoverAtBoundary BEFORE promptRunner (the race is decided by ordering)', () => {
+test('#697: the boundary listener TAKES nothing — takeover vocabulary is gone, and goal/change mirrors before the runner call', () => {
   const idx = readFileSync(path.join(ROOT, 'src', 'index.ts'), 'utf8')
-  const take = idx.indexOf("promptLoop.takeoverAtBoundary(session.id, g626)")
+  for (const word of ['takeoverAtBoundary', 'displaceGoal', 'restoreGoal', 'g626'])
+    assert.ok(!idx.includes(word), `the deleted seam must not linger in the door: '${word}'`)
+  const mirror = idx.indexOf("pushBar(session, sidG)", idx.indexOf("if (event?.type === 'goal/change')"))
   const run = idx.indexOf('promptRunner(session as never, event as never)')
-  assert.ok(take > 0, 'the boundary takeover must exist in the listener')
-  assert.ok(run > take, 'and sit BEFORE the runner call — after it, the offer-latency problem returns')
-  assert.match(idx.slice(take - 800, take), /event\?\.type === 'turn\/end'/, 'the takeover fires on the turn/end event specifically')
+  assert.ok(mirror > 0 && run > mirror, 'the goal flip reaches the bar in the same listener pass, at once (#700)')
 })
 
-test('#626 boundary takeover is a LIVE GoalView read and degrades LOUDLY (J1 dev-run forensics 09:12Z: no TAKING, no warn — a silent skip)', () => {
+test('#697 goalSignal is a LIVE GoalView read — the chip and the gate share that one source', () => {
   const idx = readFileSync(path.join(ROOT, 'src', 'index.ts'), 'utf8')
-  const take = idx.indexOf('promptLoop.takeoverAtBoundary(session.id, g626)')
-  assert.ok(take > 0)
-  const seg = idx.slice(take, take + 700)
-  assert.match(seg, /catch \(error: unknown\)/, 'the seam try/catch must bind the error')
-  assert.match(seg, /boundary takeover could not evaluate the goal/, 'and log it — the dev run skipped the takeover in total silence, which is how F4 hid for a release')
+  const a = idx.indexOf('goalSignal: (sessionId: string) => {')
+  assert.ok(a > 0)
+  const seg = idx.slice(a, a + 2400)
+  assert.match(seg, /ctx\.get\('goals'\)/, 'the service, never a log fold — activation is process-local')
+  assert.match(seg, /view\.activation === 'armed' \? 'armed' : 'disarmed'/, 'the bit is read as the GoalBar shows it')
 })
 
-test('#626 channels and seams: the loop logs to the VISIBLE console.error channel and wires restoreGoal (dev-instance forensics)', () => {
+test('#697 channels and seams: the loop logs to the VISIBLE console.error channel and wires goalSignal+onRefuse (no displacement seams)', () => {
   const idx = readFileSync(path.join(ROOT, 'src', 'index.ts'), 'utf8')
-  const loopDeps = idx.slice(idx.indexOf("const promptLoop = makePromptLoop("), idx.indexOf('promptLoop = makePromptLoop(') + 9000)
-  assert.match(loopDeps, /log: \(m\) => \{ diagnosticNote\(ctx\.logger, 'prompt:loop', m\); console\.error\(`\[chapters-prompt\] \$\{m\}`\)/,
-    'the loop deps must log where the maintainer can READ them — ctx.logger.info was a dead channel and made a working takeover look broken (J1 run 2/3)')
-  assert.match(loopDeps, /restoreGoal: \(sessionId: string\)/, 'the hand-back seam is wired beside displaceGoal')
-  assert.match(loopDeps, /goals\.resume\(agent, \{ id: view\.id, revision: view\.revision \}\)/, 'through the host\'s own resume door — never a raw activation poke')
+  const loopDeps = idx.slice(idx.indexOf('const promptLoop = makePromptLoop('), idx.indexOf('promptRunner(session as never'))
+  assert.match(loopDeps, /log: \(m\) => \{ diagnosticNote\(ctx\.logger, 'prompt:loop', m\); console\.error/,
+    'the loop deps must log where the maintainer can READ them — ctx.logger.info was a dead channel (#626 forensics, still binding)')
+  assert.match(loopDeps, /goalSignal: \(sessionId: string\)/, 'the state gate seam is wired')
+  assert.match(loopDeps, /onRefuse:/, 'and the halt mirror seam beside it')
+  assert.ok(!loopDeps.includes('displaceGoal') && !loopDeps.includes('restoreGoal'), 'the displacement seams are deleted, not dormant')
 })

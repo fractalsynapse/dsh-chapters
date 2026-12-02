@@ -86,28 +86,30 @@ test("#522: fired prompts ride the human lane with an [auto] marker — the main
 })
 
 // #188 — the budget is a governor for open-ended iteration, not a guillotine for a goal.
-test('an ACTIVE goal suspends the round budget: the pursuit is bounded by the goal, never by promptMaxRounds', () => {
+test('#697: with a goal PRESENT the budget is never reached — the gate decides every boundary first (#700 supersedes the goal-bounded suspension)', () => {
   const fired: string[] = []
   const loop = makePromptLoop({
     followup: (id, text) => { fired.push(`${id}:${text}`) },
     maxRounds: () => 2,
-    goalSignal: () => null,
+    log: () => undefined, warn: () => undefined,
   })
   loop.setArmed('s1', true)
-  const offer = (n: number): PromptSuggestionState => ({ status: 'ready', text: `step ${n}`, turnSeq: n, error: '', at: '', intent: 'worker-step', goalRevision: 1 })
-  // #691: this test's subject is BUDGET suspension, not the actor; the signal is the
-  // ordinary service shape (armed). The disarmed variant that stood here is now refused
-  // by design unless the loop displaced it — a different test, in prompt-goal-interplay.
+  const offer = (n: number): PromptSuggestionState => ({ status: 'ready', text: `step ${n}`, turnSeq: n, error: '', at: 'now', intent: 'worker-step', goalRevision: 1 })
   const activeGoal = { phase: 'active' as const, activation: 'armed' as const, revision: 1 }
-  assert.equal(loop.maybeFire('s1', offer(1), activeGoal), true)
-  assert.equal(loop.maybeFire('s1', offer(2), activeGoal), true)
-  // budget spent (2 of 2) — but the goal is still being pursued, so round 3 FIRES:
-  assert.equal(loop.maybeFire('s1', offer(3), activeGoal), true, 'the budget must never cut off the pursuit of an active goal')
-  // a paused goal may resume: still goal-bounded
-  assert.equal(loop.maybeFire('s1', offer(4), { phase: 'paused', activation: 'armed', revision: 1 }), true)
-  // terminal phases hand control back to the budget — it was spent, so the loop stops now
-  assert.equal(loop.maybeFire('s1', offer(5), { phase: 'complete', activation: 'disarmed', revision: 1 }), false, 'a completed goal restores the budget, which is already spent')
-  assert.equal(fired.length, 4)
+  // #700: an armed goal is driven by ITS OWN driver; the loop yields and the cap never counts
+  // a yielded boundary — the old row fired two rounds and suspended the cap past them.
+  assert.equal(loop.maybeFire('s1', offer(1), activeGoal), false, 'yielded: the driver turns, the loop does not')
+  assert.equal(loop.maybeFire('s1', offer(2), activeGoal), false)
+  assert.equal(loop.maybeFire('s1', offer(3), activeGoal), false, 'three boundaries, zero of the two-round cap spent')
+  assert.equal(loop.statusOf('s1').autorun, 'armed', 'yielding never consumes or disarms the slot')
+  assert.deepEqual(fired, [], 'the goal is pursued — by the driver, with fixed rounds and its own max_goal_rounds bound')
+  assert.equal(loop.maybeFire('s1', offer(4), { phase: 'active', activation: 'disarmed', revision: 1 }), false, 'a stopped goal HALTS the slot outright')
+  assert.equal(loop.statusOf('s1').autorun, 'disarmed')
+  loop.setArmed('s1', true)
+  assert.equal(loop.maybeFire('s1', offer(5), null), true, 'no goal: the loop drives, and the cap governs THIS loop')
+  assert.equal(loop.maybeFire('s1', offer(6), null), true)
+  assert.equal(loop.maybeFire('s1', offer(7), null), false, 'cap spent (2 of 2): open-ended iteration stops, as before')
+  assert.equal(fired.length, 2)
 })
 
 test('with NO goal the budget governs exactly as before', () => {

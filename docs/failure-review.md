@@ -319,6 +319,27 @@ prompt — the arrival leg's prunes=0 was a stale marker in its OWN verdict sibl
 (chip-witness still grepped 'square of 7' after #670 changed the objective) one cheap write
 away from being called a product failure.
 
+### F16 — a fact with two writers cannot be patched by bookkeeping (#697/#700, 2026-12-01)
+
+Three consecutive releases answered the same maintainer symptom — *the loop advanced while the
+GoalBar read 'inactive'* — by adding intelligence beside the bug: 0.2.75 tracked the goal's phase,
+0.2.76 added an ACTOR ledger (who flipped the bit last), 0.2.77 moved the truth into the chip's
+wording. Each passed its own tests; each still lost the maintainer's session, because all three
+kept the plugin's `GoalService.disarm` (the #620 displacement) alive. One boolean, two hands: the
+actor model was not a fix for the two-writers pattern, it WAS the two-writers pattern — a second
+component reasoning about a fact the first component kept overwriting. The maintainer's ruling cut
+it at the root: *the plugin never writes the goal's activation* — displacement, takeover and
+hand-back deleted outright (#700), the fire gate reduced to the goal's STATE (`goalDriverOwnsTheTurn`,
+the measured host rule: active+armed yields, present-else halts, none drives), and the chip word
+follows the same single predicate so bar and gate agree by construction. Two bindings came with it:
+a chip that can render a loop word while a goal exists is a bug regardless of who is right (the
+maintainer's 'it should have said loop off' settled the priority: goal state outranks slot state),
+and NO RELEASE without the button-journey transcript — `dev/install/goal-stop-journey.mts` clicks
+the REAL Pause on the dev instance and judges the durable log, because mocked rows had now
+defended this seam three times in a row. Speed was the other accomplice: three same-day releases
+each shipped before running the maintainer's own journey — correctness gates first, per the rule
+this ledger exists to enforce.
+
 ### F15 — the gate that consulted the right object but the wrong dimension: phase said 'active', the human said 'stop' (#691, 2026-12-01)
 
 Three days after #684 closed the blocked-goal hole, the maintainer came back to a session that had

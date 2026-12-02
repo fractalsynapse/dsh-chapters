@@ -605,8 +605,9 @@ export function PromptDock(props: DockProps): ReactElement | null {
       h('span', { className: 'dsh-chapters_promptGlyph' }, h(Glyph)),
       // #665: the goal chip — one word, one tone, the objective on hover. It renders from
       // state.sessionGoal (seat payload or state line — both fold channels feed it), so the
-      // loop's leash is visible exactly while the loop drives. No goal, no chip: silence, not
-      // a gray pill of nothing.
+      // loop's leash is visible exactly while the loop drives. #700 made the pill TOTAL: a
+      // goal present shows the goal's word, no goal shows the slot's — silence remains only
+      // where the truth is genuinely unknown (active goal, activation unreadable).
       (() => {
         const parseGoalCell = (cell: unknown): PromptSessionGoalShaped | null | undefined => {
           if (cell === undefined) return undefined
@@ -615,25 +616,45 @@ export function PromptDock(props: DockProps): ReactElement | null {
           const phase = String((inner as { phase?: unknown }).phase ?? '')
           const revision = Number((inner as { revision?: unknown }).revision ?? -1)
           if (phase === '' || !Number.isFinite(revision) || revision < 0) return undefined
-          return { phase, revision, objective: String((inner as { objective?: unknown }).objective ?? '') }
+          const activation = (inner as { activation?: unknown }).activation
+          return { phase, revision, objective: String((inner as { objective?: unknown }).objective ?? ''),
+            ...(activation === 'armed' || activation === 'disarmed' ? { activation } : {}) }
         }
         // #682 precedence: goal SEAT (SSE healthy) -> LIST ROW cell (SSE dead, transcript channel)
         // -> folded field (pull replies). undefined at a step means THAT channel knows nothing.
         const seatGoal = parseGoalCell(goalSeat)
         const rowGoal = parseGoalCell(rowGoalCell)
-        const goalKnown = seatGoal !== undefined ? seatGoal : rowGoal !== undefined ? rowGoal : state.sessionGoal
+        const foldedGoal = state.sessionGoal
+        const baseGoal = seatGoal !== undefined ? seatGoal : rowGoal !== undefined ? rowGoal : foldedGoal
+        // #697: seats and row cells OMIT activation by design — the host keeps it
+        // process-local, never projected — so when the chosen source lacks the bit it is
+        // borrowed from the pushed record, but ONLY while both describe the same goal
+        // (phase+revision guard: a stale cell must never lend its activation across a
+        // re-cut). Still unknown → the chip falls silent; a guessed word is the lie.
+        const goalKnown = baseGoal !== null && baseGoal !== undefined && baseGoal.activation === undefined
+          && foldedGoal !== null && foldedGoal !== undefined && foldedGoal.revision === baseGoal.revision
+          && foldedGoal.phase === baseGoal.phase
+          ? { ...baseGoal, ...(foldedGoal.activation === undefined ? {} : { activation: foldedGoal.activation }) } : baseGoal
                 const chip = chipFor(goalKnown ?? null, state.autorun === 'armed')
         if (chip === null) return null
         const g = goalKnown ?? null
-        const who = g !== null && g.phase === 'active'
-          ? (chip.word === 'loop-driven'
-              ? 'the chapters loop drives the boundaries (#620); a goal-stop at the bar that this loop observes halts it at the next boundary (#691)'
-              : 'autorun is off — nothing here fires on its own; the goal bar may still read inactive from an earlier takeover')
-          : ''
-        const title = (g !== null && g.objective !== '' ? `Session goal (rev ${String(g.revision)}):\n${g.objective}` : `Session goal (rev ${String(g?.revision ?? 0)})`) + (who !== '' ? ` — ${who}` : '')
+        // #697: the tooltip names WHO owns the next boundary in the SAME priority as the
+        // word — goal state first, the slot only when there is no goal to speak of. There is
+        // no wording left that can blame the goal bar for a displacement: the plugin never
+        // writes the goal's activation any more, so 'inactive' has exactly one author.
+        const who = chip.word === 'goal-driven'
+          ? 'the goal driver owns the turn boundaries; the chapters loop only offers (#697)'
+          : chip.word === 'goal stopped'
+            ? 'the goal is stopped — autorun halts with it at the next boundary, no keystroke needed (#697)'
+            : g === null
+              ? chip.word === 'loop-driven'
+                ? 'no goal: the chapters loop runs each completed turn\'s offer; arming a goal driver makes this loop yield to it (#697)'
+                : 'no goal and the loop is disarmed — nothing fires on its own'
+              : 'the goal needs you — paused, blocked or complete: nothing auto-runs'
+        const title = (g !== null && g.objective !== '' ? `Session goal (rev ${String(g.revision)}):\n${g.objective}` : g !== null ? `Session goal (rev ${String(g.revision)})` : 'Chapters autorun') + ` — ${who}`
         return h('span', {
           className: `dsh-chapters_promptChip dsh-chapters_promptChip--${chip.tone}`,
-          title, 'aria-label': `goal ${chip.word} — hover for the objective`,
+          title, 'aria-label': chip.word,
         }, chip.word)
       })(),
       h('span', { className: 'dsh-chapters_promptLabel' }, barLabel(state as PromptBarState) ?? ''),
