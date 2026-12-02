@@ -43,7 +43,10 @@ export interface PromptBarState {
 
 /** #665: the session goal as the bar knows it — phase/revision always (state line), objective
  * when the push payload carries it (pull-mode tooltips fall back to phase+rev). */
-export interface PromptSessionGoal { phase: string; revision: number; objective: string }
+export interface PromptSessionGoal { phase: string; revision: number; objective: string;
+  /** #697: process-local on the host — it rides ONLY the pushed record (server service read).
+   *  Absent = this channel does not know, which the chip renders as silence, never a guess. */
+  activation?: 'armed' | 'disarmed' }
 
 export type PromptBarEvent =
   | { t: 'polled', status: PromptBarStatus, text?: string | null, turnSeq?: number | null, error?: string | null, intent?: 'worker-step' | 'goal-edit' , sessionGoal?: PromptSessionGoal | null }
@@ -210,30 +213,26 @@ export function parseBarAutorun(text: string): 'armed' | 'disarmed' | null {
 }
 
 /**
- * Does the host say this session is busy right now?
- *
- * The dock's props are HOOKS (`useSessionStatus`, `useChat`, `useInput`, …) — documented in
- * docs/contract.md § "What a dock component is handed" — so a component that waits for a scalar
- * `props.running` waits forever, which is precisely why Autorun declared itself unavailable while the host
- * was publishing the signal one field away. Shapes differ across hosts and versions, so every form is folded
- * here, in one pure function, with `undefined` (unknown) kept distinct from `false` (idle): the loop refuses
- * to start a turn on an unknown, and that distinction is the whole safety property.
- */
-/**
- * #665: the goal chip's display rule — ONE word, one tone, no layout risk (maintainer spec:
- * "advancing (yellow), paused (red), completed (green)"). The objective never enters the pill;
- * it lives in the hover title. blocked rides the danger tone with its own word — honesty over
- * vocabulary economy.
+ * #665 → #696 → #697/#700 (bar truth FINAL): the goal chip's one word, and the ruling that
+ * settled it — "It said loop-driven when I stopped it." With a goal PRESENT the word belongs
+ * to the GOAL, never to the slot: goal state outranks slot state, and neither loop word is
+ * renderable while a goal exists. The active-phase split mirrors the server's gate predicate
+ * (`goalDriverOwnsTheTurn`: active+armed) so chip and gate agree by construction — the same
+ * fact, one rule, two surfaces (#59). The loop words ride the no-goal case only, where the
+ * slot IS the whole truth. Unknown activation (old record, no service read) renders silence:
+ * never a guessed word. Tone follows meaning, not actor: driving=warn, stopped/danger-side=danger,
+ * completed=success, disarmed-and-idle=idle.
  */
 export function chipFor(goal: PromptSessionGoal | null, loopArmed: boolean): { word: string; tone: 'warn' | 'danger' | 'success' | 'idle' } | null {
-  if (goal === null) return null
+  if (goal === null) return loopArmed ? { word: 'loop-driven', tone: 'warn' } : { word: 'loop off', tone: 'idle' }
   switch (goal.phase) {
-    // #696: the ACTIVE phase word names the ACTOR, because the host GoalBar cannot — its
-    // 'inactive' conflates the human's stop with the loop's own #620 displacement. The chip is
-    // the surface we own; it says 'loop-driven' while the slot is armed and 'loop off' once the
-    // human turned the loop off or the #691 refusal self-disarmed it. Dead phases keep one word:
-    // the loop cannot drive them, the gate says so at the boundary.
-    case 'active': return loopArmed ? { word: 'loop-driven', tone: 'warn' } : { word: 'loop off', tone: 'idle' }
+    // #697: armed+active → the DRIVER turns the boundaries (the loop only offers; the slot's
+    // own bit cannot upgrade this word — that upgrade was the lie). disarmed → the human
+    // stopped the goal and the loop halted with it at the next boundary.
+    case 'active':
+      if (goal.activation === 'armed') return { word: 'goal-driven', tone: 'warn' }
+      if (goal.activation === 'disarmed') return { word: 'goal stopped', tone: 'danger' }
+      return null
     case 'paused': return { word: 'paused', tone: 'danger' }
     case 'blocked': return { word: 'blocked', tone: 'danger' }
     case 'complete': return { word: 'completed', tone: 'success' }

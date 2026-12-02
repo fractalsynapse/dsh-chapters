@@ -81,16 +81,14 @@ export function readActiveGoal(events: readonly SessionEventLike[]): ActiveGoal 
  * nothing: the log-derived ActiveGoal carries no activation (it is process-local, never
  * durable), and a caller holding only that shape must not read as authorization.
  */
-/** The goal is ALIVE in the sense that advancing it still means something: active or the
- *  #188 reversible hold. One predicate, one place — the fire gate and the client fold read
- *  this rule, never re-type it (#59). */
-export function goalPhaseAlive(goal: { phase: string } | null): boolean {
-  return goal !== null && (goal.phase === 'active' || goal.phase === 'paused')
-}
-
-export function goalAuthorizesAutorun(goal: { phase: string; activation?: string } | null): boolean {
-  return goalPhaseAlive(goal) && goal!.activation === 'armed'
-}
+/**
+ * #697/#700 (bar truth): the goal/loop authorization decision has ONE predicate —
+ * `goalDriverOwnsTheTurn` below, the measured host rule (dsh-goal queues its round only
+ * at `phase === 'active' && activation === 'armed'`). The #684 pair (goalPhaseAlive /
+ * goalAuthorizesAutorun with its paused exception) is DELETED: it let the loop fire at
+ * a goal the bar showed paused/inactive — the maintainer's off-the-rails symptom. The
+ * chip on the client mirrors THIS rule, so bar word and gate agree by construction.
+ */
 
 /**
  * The goal block folded into the suggestion input. Written as a constraint on the NEXT step, not a restated
@@ -195,9 +193,8 @@ export interface PromptBarAccess {
    *  surface (no writer) simply does not implement it, and the caller's feature check makes that a
    *  no-op rather than an error. */
   mirror?: (sessionId: string, session: unknown) => void
-  /** `displaced` is the answer to "who starts the next turn": true when arming this loop also disarmed the
-   * goal driver's continuation, so the human is told which engine they just opted into. */
-  setAutorun(sessionId: string, on: boolean, session?: unknown): { autorun: 'armed' | 'disarmed'; fired: number; displaced: boolean }
+  /** #697: arming never displaces — the return shape loses `displaced` with it. */
+  setAutorun(sessionId: string, on: boolean, session?: unknown): { autorun: 'armed' | 'disarmed'; fired: number }
   /** #113: the bar's Run. Submits the offer on screen as a HUMAN-authored user turn, through the same
    * follow-up path autorun uses — one behavior for "run it", whether a keystroke or the loop came first. */
   runNow(sessionId: string, session?: unknown): Promise<{ ok: boolean; text?: string; reason?: string }>

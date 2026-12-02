@@ -38,7 +38,7 @@ export interface PromptPushPayload {
    * from this so the loop's leash is VISIBLE while it drives (the host GoalBar reads the driver's
    * activation as 'inactive' at exactly that moment — upstream #663). Absent on old records:
    * the fold treats undefined as NO CHANGE, never as 'no goal'. */
-  sessionGoal?: { phase: string; revision: number; objective: string } | null
+  sessionGoal?: { phase: string; revision: number; objective: string; activation?: 'armed' | 'disarmed' } | null
 }
 
 export function promptRecordPayload(facts: Omit<PromptPushPayload, 'v'>): PromptPushPayload {
@@ -57,7 +57,7 @@ export function promptRecordPayload(facts: Omit<PromptPushPayload, 'v'>): Prompt
  * not harmless there). The birth comment's 'a log write for nothing' IS the bug, seen from
  * the wrong side of the glass.
  *
- * Compared: status, text, intent, autorun, goalRevision, error — the fields that change what
+ * Compared: status, text, intent, autorun, goalRevision, error, sessionGoal (#697) — the fields that change what
  * the offer MEANS. Ignored: turnSeq and at — restating the same suggestion at a newer turn is
  * exactly the pile-up the contract forbids; a genuinely different next step differs by text.
  * Never redundant against: nothing (null prev — the first record always rides) and unknown
@@ -72,6 +72,21 @@ export function offerRecordIsRedundant(prev: PromptPushPayload | null | undefine
     && prev.autorun === next.autorun
     && prev.goalRevision === next.goalRevision
     && prev.error === next.error
+    // #697: the goal CELL became content the moment the chip started telling bar truth — a
+    // Pause click changes only it. Suppressing that append would keep the bar lying
+    // 'goal-driven' after the human stopped the goal: the exact reported defect, from the
+    // dedup side. A legacy record (cell undefined) vs a record that carries one is NOT a
+    // restatement either — the first cell is new information.
+    && sameGoalCell(prev.sessionGoal, next.sessionGoal)
+}
+
+/** One goal cell equals another, field by field, `undefined` (channel knows nothing) kept
+ *  distinct from `null` (authoritatively no goal) — the #682 three-state rule. */
+function sameGoalCell(a: PromptPushPayload['sessionGoal'], b: PromptPushPayload['sessionGoal']): boolean {
+  if (a === undefined && b === undefined) return true
+  if (a === undefined || b === undefined) return false
+  if (a === null || b === null) return a === b
+  return a.phase === b.phase && a.activation === b.activation && a.revision === b.revision && a.objective === b.objective
 }
 
 /** Projection fold: ours last-wins (each record carries the WHOLE state), anything else is not ours. */

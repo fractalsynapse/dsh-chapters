@@ -5,7 +5,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readActiveGoal, goalAuthorizesAutorun, goalDirectiveOf } from '../../src/prompt-state.ts'
+import { readActiveGoal, goalDriverOwnsTheTurn, goalDirectiveOf } from '../../src/prompt-state.ts'
 import type { SessionEventLike } from '../../src/types.ts'
 
 const gc = (seq: number, operation: string, goal: Record<string, unknown>): SessionEventLike =>
@@ -20,12 +20,14 @@ test('the newest goal declaration wins, and a no-goal session reads as null', ()
   assert.equal(g.phase, 'paused', 'later operations replace the earlier one — the goal is not its first row')
   assert.equal(g.revision, 2)
   assert.equal(g.maxGoalRounds, 256)
-  // #691: the predicate is TWO-field now. A log-folded goal carries no activation (it is
-  // process-local, never durable) — the folded shape authorizes NOTHING by construction;
-  // only a live service signal can. Rows below pin both halves explicitly.
-  assert.equal(goalAuthorizesAutorun(g), false, 'a log-folded signal has no activation: unknown authorizes nothing')
-  assert.equal(goalAuthorizesAutorun({ ...g, activation: 'armed' }), true, 'paused+ARMED is the #188 reversible hold — it authorizes')
-  assert.equal(goalAuthorizesAutorun({ ...g, activation: 'disarmed' }), false, 'paused+DISARMED stops')
+  // #697/#700 (bar truth): the decision has ONE predicate — goalDriverOwnsTheTurn, the
+  // measured host rule (dsh-goal queues a round only at active+armed). A log-folded goal
+  // carries no activation (process-local, never durable), so the rows pin the SIGNAL
+  // shape directly. The paused+armed row is the #700 deletion of the #684 exception: a
+  // paused goal HALTS the loop — the bar shows paused, the loop stops. No second authority.
+  assert.equal(goalDriverOwnsTheTurn({ phase: 'paused', revision: 2, activation: 'armed' }), false, 'paused+armed authorizes NOTHING — #700 supersedes the #684 exception')
+  assert.equal(goalDriverOwnsTheTurn({ phase: 'active', revision: 2, activation: 'armed' }), true, 'active+armed: the driver owns the boundary, the loop yields')
+  assert.equal(goalDriverOwnsTheTurn({ phase: 'active', revision: 2, activation: 'disarmed' }), false, 'the human stop is a stop — no actor bookkeeping behind it')
 })
 
 test('completion and removal end the loop; active authorizes it', () => {
@@ -33,9 +35,8 @@ test('completion and removal end the loop; active authorizes it', () => {
   {
     const g2 = readActiveGoal([gc(1, 'create', GOAL)])
     assert.ok(g2)
-    assert.equal(goalAuthorizesAutorun(g2), false, 'folded shape: no activation, no authority')
-    assert.equal(goalAuthorizesAutorun({ ...g2, activation: 'armed' }), true, 'active+armed authorizes (the service signal)')
-    assert.equal(goalAuthorizesAutorun({ ...g2, activation: 'disarmed' }), false, '#691: active+disarmed — the GoalBar reads it INACTIVE — authorizes nothing')
+    assert.equal(goalDriverOwnsTheTurn({ phase: 'active', revision: g2.revision, activation: 'armed' }), true, 'active+armed authorizes')
+    assert.equal(goalDriverOwnsTheTurn({ phase: 'active', revision: g2.revision, activation: 'disarmed' }), false, '#697: a stopped goal authorizes nothing — one state, no history')
   }
   for (const op of ['clear', 'delete', 'remove'])
     assert.equal(readActiveGoal([gc(1, 'create', GOAL), gc(2, op, {})]), null,
