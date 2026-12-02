@@ -784,20 +784,19 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
           intent: row.intent, goalRevision: row.goalRevision, autorun: live.autorun, at: row.at,
           // #665: the goal the bar must be SEEN advancing. Same durable fold the generation uses
           // for the directive — one source for the objective, the MUST-advance rule, and the chip.
-          sessionGoal: (() => {
+          // #697: the cell rides ONLY when a reader actually knows; key-missing is the three-
+          // state UNKNOWN (the fold treats it as NO CHANGE), explicit null is the assertion
+          // 'this session has no goal' and may only come from a reader that can see it.
+          ...((() => {
             const g665 = readActiveGoal([...((session as { snapshotEvents?: () => readonly unknown[] }).snapshotEvents?.() ?? [])] as never[])
-            // #697 (bar truth): activation lives ONLY in the service (process-local, never
-            // logged), so the service signal is the cell's phase-and-activation source — the
-            // SAME read maybeFire gates on, which makes the chip word and the gate decision
-            // equal by construction. The durable fold still owns the objective text; with no
-            // service view (cold/unknown), the fold answers phase-only and the cell carries
-            // no activation, which the chip renders as silence — never a guessed word.
             const gSig = promptLoop.goalSignal(sessionId)
+            if (gSig === null && process.env.DSH700_DEBUG === '1')
+              console.error(`[chapters-prompt] 700dbg pushCell goalSignal=NULL session=${sessionId} fold=${g665 === null ? 'none' : g665.phase}`)
             if (gSig !== null)
-              return { phase: gSig.phase, revision: gSig.revision, activation: gSig.activation,
-                objective: g665 !== null ? g665.objective : '' }
-            return g665 === null ? null : { phase: g665.phase, revision: g665.revision, objective: g665.objective }
-          })(),
+              return { sessionGoal: { phase: gSig.phase, revision: gSig.revision, activation: gSig.activation, objective: g665 !== null ? g665.objective : '' } }
+            if (g665 !== null) return { sessionGoal: { phase: g665.phase, revision: g665.revision, objective: g665.objective } }
+            return {}
+          })()),
         })
         // #482: an unchanged, unconsumed offer is a singleton on the human timeline. The
         // projection's CURRENT fold is the last record that ever rode — content-equal to it
@@ -1215,6 +1214,8 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
         // bar at ONCE, not at the next boundary: mirror it into the push plane. The goal cell
         // is content in the dedup predicate, so a real flip appends and no-op churn stays a
         // singleton.
+        if (process.env.DSH700_DEBUG === '1' && String(event?.type ?? '').includes('goal'))
+          console.error(`[chapters-prompt] 700dbg bus-event session=${String(session.id)} type=${String(event?.type)}`)
         if (event?.type === 'goal/change') pushBar(session, session.id)
         promptRunner(session as never, event as never)
       }) as never)
