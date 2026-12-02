@@ -23,6 +23,8 @@ import type { PromptSuggestionState } from './prompt-state.ts'
 export type AutorunFlag = 'armed' | 'disarmed'
 
 export interface PromptLoopDeps {
+  /** #709: join the RUNNING turn's next step via the host's own `Agent.steer` lane. */
+  steer?: (sessionId: string, text: string) => void
   /** live-session authoring: the runner supplies the agent handle it was given at the turn boundary. */
   followup: (sessionId: string, text: string) => void
   /** counts only FIRED rounds, so a suggestion nobody armed never spends the budget. */
@@ -73,14 +75,15 @@ export interface PromptLoop {
 }
 
 export function makePromptLoop(deps: PromptLoopDeps): PromptLoop {
-  interface Slot { armed: AutorunFlag; fired: number; firedFor: number | null }
+  interface Slot { armed: AutorunFlag; fired: number; firedFor: number | null; steeredFor: number | null }
   const slots = new Map<string, Slot>()
   const slot = (id: string): Slot => {
     let s = slots.get(id)
-    if (s === undefined) { s = { armed: 'disarmed', fired: 0, firedFor: null }; slots.set(id, s) }
+    if (s === undefined) { s = { armed: 'disarmed', fired: 0, firedFor: null, steeredFor: null }; slots.set(id, s) }
     return s
   }
   const note = (m: string): void => { deps.log?.(m) }
+  let steerWarned = false
 
   return {
     statusOf: (id) => { const s = slot(id); return { autorun: s.armed, fired: s.fired } },
@@ -93,7 +96,7 @@ export function makePromptLoop(deps: PromptLoopDeps): PromptLoop {
       // from here", and making them wait for the next turn boundary is the difference between a loop and a
       // poller. Re-arming does NOT reset the budget — that is what stops it being an infinite bypass.
       note(on
-        ? `prompt: autorun armed for ${id} — with a goal ACTIVE the driver owns boundaries and this loop offers; with no goal it starts the turns; a stopped goal halts it at the next boundary (#697)`
+        ? `prompt: autorun armed for ${id} — with a goal ACTIVE+ARMED the goal rounds start the turns and this loop STEERS each running round with the fresh suggestion (#709); with no goal it starts the turns itself; a stopped goal halts it at the next boundary (#697)`
         : `prompt: autorun disarmed for ${id} (${String(s.fired)} round(s) spent of ${(() => { const c = deps.maxRounds(); return c > 0 ? String(c) : '∞' })()})`)
       return { autorun: s.armed, fired: s.fired }
     },
@@ -110,23 +113,52 @@ export function makePromptLoop(deps: PromptLoopDeps): PromptLoop {
     maybeFire(id, state, goal = null) {
       const s = slot(id)
       if (s.armed !== 'armed' || state.status !== 'ready' || state.text === '') return false
-      // #697/#700 (BAR TRUTH FINAL — maintainer ruling 2026-12-01, third escalation): a
-      // PRESENT goal owns the loop ABSOLUTELY, by STATE, never by history. No actor
-      // bookkeeping, no transition tracking, no exceptions — the maintainer must never have
-      // to press anything to make the rails real:
-      //   goal active + armed → the goal driver owns boundaries; the loop YIELDS (offers only)
+      // #697/#700 (BAR TRUTH — maintainer ruling 2026-12-01) plus #709 (PAIRING BY STEERING,
+      // maintainer ruling 2026-12-02): a PRESENT goal governs the loop ABSOLUTELY, by STATE,
+      // never by history, and the plugin NEVER writes the goal's activation:
+      //   goal active + armed → the driver STARTS the turns (its own rounds, untouched); the
+      //                          loop's ready suggestion JOINS the running round through the
+      //                          host's steer lane — two messages, two lanes, one timeline
       //   goal present, else  → the loop HALTS: refuse, self-disarm, mirror the flip at once
-      //   no goal             → the #113 suggestion loop below
-      // The predicate is `goalDriverOwnsTheTurn` — the MEASURED host rule (dsh-goal queues a
-      // round only when active+armed), so paused, blocked and complete all halt. The #684
-      // paused-exception pair (goalAuthorizesAutorun/goalPhaseAlive) is DELETED: it let the
-      // loop fire at a goal the bar showed paused — a second writer of the one truth.
-      // The plugin NEVER writes the goal's activation (the #620 displacement machinery is
-      // deleted): 'inactive' on the bar can neither be fabricated by the plugin nor ignored
-      // by it. Supersedes #620 (recorded reversal), #684, #691 and the #696 chip framing.
+      //   no goal             → the #113 suggestion loop below (the loop starts the turns)
+      // `goalDriverOwnsTheTurn` stays the ONE predicate (the measured host rule: dsh-goal
+      // queues a round only at active+armed), so paused/blocked/complete all halt. The #620
+      // displacement and the brief 0.2.78 yield-only interim are both superseded here: the
+      // first fabricated a human stop, the second muted the director the pairing exists for.
       if (goal !== null) {
         if (goalDriverOwnsTheTurn(goal)) {
-          deps.log?.(`prompt: YIELDING the boundary for ${id} to the goal driver — goal active+armed; the loop offers, the driver turns (#697)`)
+          // #709: the goal round leads the turn — that is the driver's own doing at the
+          // boundary, and nothing here changes it. When OUR suggestion becomes ready minutes
+          // into that round, the maintainer's design is not silence and not a queued
+          // next-turn message: it is delivered as a STEER into the SAME running round, via
+          // the host's primitive (Agent.steer = insert at the running turn's next step,
+          // agent-loop/src/agent.ts:183). The round's agent sees the objective AND the
+          // fresh, session-read next step, as separate messages, in order.
+          if (state.intent === 'goal-edit') {
+            deps.log?.(`prompt: NOT steering for ${id} — this step re-cuts the goal, which needs your keystroke (Run); a re-cut never rides the steer lane (#113 stands, #709)`)
+            return false
+          }
+          if (state.goalRevision !== null && state.goalRevision !== goal.revision) {
+            deps.log?.(`prompt: dropping a stale offer for ${id} (generated against goal revision ${String(state.goalRevision)}, the goal is now ${String(goal.revision)}) — a stale directive does not steer (#709)`)
+            return false
+          }
+          if (state.turnSeq !== null && s.steeredFor !== state.turnSeq && deps.running !== undefined && deps.running(id) === true) {
+            // mark AFTER delivery: a steer that throws (agent handle gone) must leave the offer
+            // re-deliverable, not consumed-without-effect.
+            try {
+              deps.steer?.(id, state.text)
+            } catch (error: unknown) {
+              deps.warn?.(`prompt: steer failed for ${id}: ${String((error as Error)?.message ?? error).slice(0, 120)} — the offer stays on the bar (#709)`)
+              return false
+            }
+            s.steeredFor = state.turnSeq
+            deps.log?.(`prompt: STEERED the running goal round for ${id} — the suggestion from turn ${String(state.turnSeq)} joins this round through the host's steer lane; the goal round started this turn, nothing was displaced (#709)`)
+            return false
+          }
+          if (deps.steer === undefined && !steerWarned) {
+            steerWarned = true
+            deps.warn?.(`prompt: the host exposes no steer lane — the loop offers only for this goal round (degraded, #709)`)
+          }
           return false
         }
         s.armed = 'disarmed'
@@ -180,7 +212,7 @@ export function makePromptLoop(deps: PromptLoopDeps): PromptLoop {
     goalSignal: (id) => (deps.goalSignal === undefined ? null : deps.goalSignal(id)),
 
     reset(id) {
-      slots.set(id, { armed: 'disarmed', fired: 0, firedFor: null })
+      slots.set(id, { armed: 'disarmed', fired: 0, firedFor: null, steeredFor: null })
     },
   }
 }
@@ -218,6 +250,26 @@ export const AUTO_PREFIX = '[auto] '
 // this prefix; #522 moved the kind to 'user' for visibility, and this constant is what keeps the
 // authority semantics honest: visible as conversation, invisible as authorization.
 export const SUGGESTED_ID_PREFIX = 'suggested-'
+
+export const STEER_PREFIX = '[steer] '
+
+/**
+ * #709: the message the loop places into the RUNNING goal round. Same kernel-accepted
+ * human-lane shape as suggestPromptMessage, a different marker: `[steer]` reads as what it
+ * is — guidance joining a turn someone else started — while `[auto]` remains the marker of
+ * a turn the loop started itself. Provenance is the id prefix, exactly as #532 drew it.
+ */
+export function steeredPromptMessage(text: string, id: string): Record<string, unknown> {
+  const marked = text.startsWith(STEER_PREFIX) ? text : `${STEER_PREFIX}${text}`
+  const data = {
+    id: `${SUGGESTED_ID_PREFIX}${id}`,
+    role: 'user',
+    source: { kind: 'user' },
+    content: [{ type: 'text', text: marked }],
+  }
+  assertKernelAcceptedUserMessage({ type: 'user/message', seq: 0, data } as never)
+  return data
+}
 
 export function suggestPromptMessage(text: string, id: string): Record<string, unknown> {
   // The marker is applied HERE and only here: the offer text stays clean in the bar, the records,
