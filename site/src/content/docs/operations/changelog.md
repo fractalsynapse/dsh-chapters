@@ -8,6 +8,27 @@ Releases publish automatically from a bare-semver tag. Since **#261** the publis
 
 **And one dead VERSION, distinct from the dead tags: 0.2.20** reached the registry via a manual `npm publish` from a stale working tree — manifest `0.2.20`, bundled `lib/version.js` still `0.2.18`. Versions, like tags, are forever; it is deprecated, and the release workflow now verifies every published tarball agrees with its tag before the run may pass, while `prepublishOnly: npm run build` makes the stale-tree failure mode unreachable locally. **Three dead tags, for the record: 0.2.17** (cut mid-migration; the old trusted-publisher binding 404'd it), **0.2.18** (token fix landed, the PUT became authorized — the transparency log then rejected its own earlier entry, which no re-run of the same commit escapes), and **0.2.19** (nothing reached the registry at all: a plain-scalar colon in the release workflow's own text poisoned GitHub's parse — zero jobs. The class is now gated: every CI run parses every workflow file as its first step, because a landmine that only explodes on a tag trigger costs one discovery per number). Pushed tags are immutable; each names its commit forever and the ship steps around them. 0.1.0, the one manual ship, predates attestation.
 
+### 0.2.78 — 2026-12-02 · bar truth: the loop obeys the goal's STATE, the chip tells it, the plugin never writes activation (#697/#700)
+
+Three releases answered the same symptom with more bookkeeping; this one removes the second
+writer instead. The plugin NEVER touches the goal's activation — the #620 displacement
+machinery (arm-time `GoalService.disarm`, boundary takeover, hand-back) is DELETED, superseding
+#620, #684, #691 and #696 on this seam. The fire gate is now the goal's STATE at the boundary,
+the measured host rule and nothing else: **active+armed → the loop YIELDS** (the goal driver
+runs fixed rounds; the loop only offers; a yield line names every boundary), **goal present and
+stopped → the loop HALTS by itself** (refuses loudly, disarms its own slot, mirrors the flip — no
+human keystroke, ever), **no goal → the loop fires** as #113 designed. The chip follows the same
+single predicate, and goal state outranks the slot's word: **goal-driven / goal stopped /
+loop-driven (no goal) / loop off** — while a goal exists no loop word is renderable at all, the
+exact lie from the maintainer's report ("It said loop-driven when I stopped it"). Activation now
+rides the pushed record from the SAME live service read the gate consults — wire schema included
+(the zod object had been silently stripping the cell; records right, pipe blind, found only by
+clicking the real Pause button on the dev instance). A goal mutation mirrors into the bar at
+once; the goal cell is content in the dedup predicate, so a Stop flip can never be deduped into
+silence. Release-gated by a five-stage real-model journey that clicks the GoalBar's own controls
+and judges the durable log — its transcript lives on #700. The failure-review entry is F16: a
+fact with two writers cannot be patched by bookkeeping.
+
 ### 0.2.77 — 2026-12-01 · the chip tells the actor truth: 'loop-driven' vs 'loop off'
 
 The maintainer's report after 0.2.76: the loop STILL advanced while the GoalBar read 'inactive' —
