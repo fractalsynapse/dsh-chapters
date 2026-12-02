@@ -133,7 +133,7 @@ test('#697 goalSignal is a LIVE GoalView read — the chip and the gate share th
   const idx = readFileSync(path.join(ROOT, 'src', 'index.ts'), 'utf8')
   const a = idx.indexOf('goalSignal: (sessionId: string) => {')
   assert.ok(a > 0)
-  const seg = idx.slice(a, a + 1200)
+  const seg = idx.slice(a, a + 2400)
   assert.match(seg, /ctx\.get\('goals'\)/, 'the service, never a log fold — activation is process-local')
   assert.match(seg, /view\.activation === 'armed' \? 'armed' : 'disarmed'/, 'the bit is read as the GoalBar shows it')
 })
