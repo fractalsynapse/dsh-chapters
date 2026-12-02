@@ -135,8 +135,25 @@ const main = async () => {
     }
     const waitBoundary = async (minSeq: number): Promise<number> => {
       const deadline = Date.now() + 900_000
+      let last = minSeq
+      let quiet = 0
+      let nudges = 0
       while (Date.now() < deadline) {
         await sleep(6000)
+        // An [auto] directive can open a repo-exploration turn whose agent calls
+        // ask_user_question — the turn then blocks forever with NO boundary (found live on
+        // session 894f57a9: tool/call ask_user_question at seq 77, silence for 15 min). A
+        // headless leg must not inherit that deadlock: every ~90 s of total silence, answer
+        // the pending question with a human message steering the agent to finish — and
+        // re-arm, because that typed message itself disarms the slot (#113 rule, exactly
+        // what the next stage's gate then needs).
+        if (maxSeq(sessionLog()) === last) quiet += 1
+        else { last = maxSeq(sessionLog()); quiet = 0 }
+        if (quiet >= 15 && nudges < 6) {
+          nudges += 1; quiet = 0
+          await type('Finish your current step now: no questions, no file operations, one short reply sentence, then stop.').catch(() => undefined)
+          await type('/chapters-prompt autorun on').catch(() => undefined)
+        }
         const log = sessionLog()
         let end = 0
         for (const l of log.split('\n')) { try { const e = JSON.parse(l); if (e.type === 'turn/end' && e.seq > minSeq) end = e.seq } catch { /* skip */ } }
@@ -151,7 +168,11 @@ const main = async () => {
     // is exactly the state the maintainer's session was in when they pressed Stop.
     await type(`/chapters-prompt model ${MODEL}`)
     const baseSeq = maxSeq(sessionLog())
-    await type('Reply with exactly: ONE')
+    // Anti-explorer framing: the suggestion model writes the loop's next directive FROM
+    // the conversation; a plain prompt reads as repo work and spawns multi-minute tool
+    // turns (session 0be571c9: the goal then burned its 256-round budget DURING stage 2's
+    // waits and blocked legitimately). A one-word-reply contract keeps every turn seconds.
+    await type('I want only one-word replies in this chat: no tools, no files, no exploration. Reply with exactly: ONE')
     await type('/chapters-prompt autorun on')
     const b1 = await waitBoundary(baseSeq)
     if (b1 === 0) fail('no boundary after stage-1 turn')
@@ -161,8 +182,15 @@ const main = async () => {
     console.log('STAGE 1 PASS: no-goal boundary fired [auto] →', r[0])
 
     // ── stage 2: goal + driver armed → boundary belongs to the driver; the plugin never disarms
+    // FIRST let stage 1's [auto] turn end (waitBoundary nudges a stuck explorer): a goal
+    // created while a long unrelated turn is open gets its driver rounds starved and the host
+    // BLOCKS it (measured session a62aef24: create seq 94 -> block seq 3217, 17 minutes).
+    await waitBoundary(b1)
     const s2pre = maxSeq(sessionLog())
-    await type('/goal Journey goal: each round answer with the next letter of the alphabet; never complete this goal.')
+    // The sleep makes each driver round ~30s: 256 host rounds then span ~2h, far beyond
+    // the leg. Fast rounds burn that budget mid-journey and the host BLOCKS the goal with
+    // a LEGITIMATE reason (measured twice: session 2da93c18, block code round-limit).
+    await type('/goal Journey goal: each round run sleep 25 in bash once, then answer with the next letter of the alphabet; never complete this goal. Never touch any other file or command.')
     const s2 = Math.max(s2pre, maxSeq(sessionLog()))
     const b2 = await waitBoundary(s2)
     if (b2 === 0) fail('no boundary after goal set')
@@ -173,7 +201,12 @@ const main = async () => {
     for (let i = 0; i < 12 && !serverLog().includes('YIELDING the boundary'); i++) await sleep(5000)
     if (!serverLog().includes('YIELDING the boundary')) fail('stage 2: the boundary was not YIELDED with a line — silent yielding is the #620 mute again (#700)', {})
     let chip2 = ''
-    for (let i = 0; i < 24 && chip2 !== 'goal-driven'; i++) {
+    // The goal/change mirror can legitimately carry no cell: activation is readable ONLY
+    // through a live agent handle, and the mirror fires while the session is detached
+    // (700dbg, session feab4e87: signal NULL + fold none at +1.5 s). The next boundary's
+    // push DOES carry it (the runner path has the live view) — so the honest window is two
+    // driver rounds, not one.
+    for (let i = 0; i < 60 && chip2 !== 'goal-driven'; i++) {
       chip2 = String((await page.locator('.dsh-chapters_promptChip').first().textContent().catch(() => '')) ?? '').trim()
       if (chip2 !== '' && chip2 !== 'loop-driven' && chip2 !== 'goal-driven') fail('stage 2: chip shows a dead-phase/unknown word with an active goal', { chip: chip2 })
       await sleep(2500)
@@ -206,7 +239,7 @@ const main = async () => {
     await resume.click()
     await sleep(3000)
     const s5pre = maxSeq(sessionLog())
-    await type('Reply with exactly: THREE')
+    await type('One-word replies only, as before. Reply with exactly: THREE')
     const s5 = Math.max(s5pre, maxSeq(sessionLog()))
     const b5 = await waitBoundary(s5)
     if (b5 === 0) fail('no boundary after the stage-5 prompt')
