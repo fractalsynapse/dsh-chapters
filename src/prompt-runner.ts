@@ -90,6 +90,10 @@ export interface PromptRunnerDeps {
    *  loop is armed — an unarmed plane never pays a call nobody asked for. Read live, never snapshotted:
    *  disarming mid-backoff must stop the chain (one predicate per decision, #59). */
   armed?: ((sessionId: string) => boolean) | undefined
+  /** #709: is a goal DRIVING right now (active AND armed) — the runner's generation
+   *  trigger (turn-start while driving, turn-end otherwise) reads this single
+   *  predicate, wired to the loop's `driving`, never a phase-only re-typing. */
+  goalDriving?: ((sessionId: string) => boolean) | undefined
   /** #583: injectable timer for the re-decide backoff (tests arm a fake queue; the wiring uses setTimeout). */
   setTimer?: ((fn: () => void, ms: number) => { cancel(): void }) | undefined
 }
@@ -231,7 +235,7 @@ export function makePromptRoundRunner(deps: PromptRunnerDeps): (session: { id: s
 
   return (session, event) => {
     try {
-      const ev = event as { type?: string; seq?: number } | undefined
+      const ev = event as { type?: string; seq?: number; data?: unknown } | undefined
       // #620: SUPERSEDE at turn start. A ready offer is a directive for the NEXT turn; the moment any
       // turn starts — goal round, human keystroke, another tab — it is last cycle's advice. The row
       // flips to the wire `running` state (offer cleared), the bar shows the sentence the human
@@ -242,7 +246,37 @@ export function makePromptRoundRunner(deps: PromptRunnerDeps): (session: { id: s
         if (!deps.enabled()) return
         if (!deps.eligible(session)) return
         const sid = session.id
+        const ordinal = typeof (ev.data as { turn?: unknown } | undefined)?.turn === 'number' ? (ev.data as { turn: number }).turn : null
+        // #709 (maintainer ruling 2026-12-02): WHILE A GOAL IS DRIVING, the generation
+        // belongs to the round's START, not its end — every round must get a fresh steer
+        // a few seconds in, the first round after a resume included. "Driving" is
+        // goalSignal + goalDriverOwnsTheTurn (phase active AND armed) — a goal that is
+        // paused, deactivated, blocked or complete is NOT driving: no start-generation,
+        // and the halt gate in the loop stays the only authority. The claim lives in the
+        // row (promptGenTurn === ordinal), so start and end can never both answer a turn,
+        // whichever way the goal flips in between.
+        const driving = deps.goalDriving?.(sid) === true
         section(sid, async () => {
+          if (driving && ordinal !== null) {
+            if (typeof ev.seq !== 'number') return
+            const startSeq = ev.seq
+            let claim = false
+            await deps.store.mutate(sid, (row) => {
+              if (row.promptGenTurn === ordinal) return row // this turn is answered already
+              claim = true
+              return {
+                ...row,
+                promptGenTurn: ordinal,
+                promptSuggestion: { ...noSuggestion, status: 'analyzing', turnSeq: startSeq, at: deps.now() },
+              }
+            })
+            if (claim) {
+              deps.log?.(`prompt: pairing generation begins at round start for ${sid} (turn ${String(ordinal)}) — fresh as of the round opening, it will steer this round (#709)`)
+              deps.pushRow?.(session, sid)
+              await runAttempt(session, startSeq)
+            }
+            return
+          }
           let superseded = false
           await deps.store.mutate(sid, (row) => {
             const cur = row.promptSuggestion ?? noSuggestion
@@ -266,17 +300,45 @@ export function makePromptRoundRunner(deps: PromptRunnerDeps): (session: { id: s
       if (!deps.eligible(session)) { deps.log?.(`prompt: session ${String(session.id)} not eligible — round skipped`); return }
       const id = session.id
       const turnSeq = ev.seq
+      const endOrdinal = typeof (ev.data as { turn?: unknown } | undefined)?.turn === 'number' ? (ev.data as { turn: number }).turn : null
       section(id, async () => {
         // Claim the turn inside the mutate: the row is the only place "have I already done this turn?" can
         // be answered after a restart, and the decision must see the LIVE row, not a snapshot.
         let claimed = false
+        let startClaimed = false
+        let offerAtSkip: PromptSuggestionState | undefined
         await deps.store.mutate(id, (row) => {
+          // #709: this very turn was generation-claimed at its START (the goal was driving
+          // then) — one generation per turn, no second model call for the same round,
+          // however the goal state moved in between.
+          if (endOrdinal !== null && row.promptGenTurn === endOrdinal) {
+            claimed = false
+            startClaimed = true
+            offerAtSkip = row.promptSuggestion
+            return row
+          }
           const cur = row.promptSuggestion ?? noSuggestion
           const inFlightForThisTurn = cur.turnSeq === turnSeq && (cur.status === 'analyzing' || cur.status === 'ready' || cur.status === 'failed')
           if (inFlightForThisTurn) { claimed = false; return row }
           claimed = true
+          // #709: the end path does NOT write promptGenTurn — only the driving START claims
+          // an ordinal. End reads it (above) to skip a turn start already generated, and
+          // otherwise dedups by turnSeq exactly as before. Writing it here would make a
+          // repeated ordinal (two turns both reading turn 1, or a re-delivered boundary) look
+          // start-claimed and silently skip a generation that is owed.
           return { ...row, promptSuggestion: { ...noSuggestion, status: 'analyzing', turnSeq, at: deps.now() } }
         })
+        if (startClaimed) {
+          deps.log?.(`prompt: turn ${String(endOrdinal ?? turnSeq)} was generated at its start (goal driving, #709) — no second call at the boundary`)
+          // #700 keeps its voice HERE: a host-initiated pause ABORTS the running round, and
+          // this boundary of a start-claimed turn is the edge where the loop must re-see the
+          // goal. Skipping the CALL must not skip the DECISION — hand the live offer back to
+          // the loop's gate, which alone decides: goal still driving → nothing repeats (the
+          // steer dedup holds); goal stopped → the halt speaks, disarms and mirrors as the
+          // ruling demands. No new timing, no second model call, one predicate.
+          if (offerAtSkip !== undefined && offerAtSkip.status === 'ready' && offerAtSkip.text !== '') deps.onReady?.(id, offerAtSkip)
+          return
+        }
         if (!claimed) { deps.log?.(`prompt: turn ${String(turnSeq)} already claimed for ${id}`); return }
         // #583: a newer boundary owns the plane — cancel any re-decide chain from the old turn.
         const prior = retryState.get(id)

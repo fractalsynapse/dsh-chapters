@@ -193,14 +193,26 @@ const main = async () => {
     // a LEGITIMATE reason (measured twice: session 2da93c18, block code round-limit).
     await type('/goal Journey goal: each round run sleep 25 in bash once, then answer with the next letter of the alphabet; never complete this goal. Never touch any other file or command.')
     const s2 = Math.max(s2pre, maxSeq(sessionLog()))
-    const b2 = await waitBoundary(s2)
-    if (b2 === 0) fail('no boundary after goal set')
-    await sleep(15000)
-    r = rounds(sessionLog(), b2)
-    if (!r.some(x => x.includes('goal_round'))) fail('stage 2: goal-armed boundary produced no driver round', { r })
+    // #709 ALWAYS-ON: the FIRST goal round — opened by the goal itself, with no prior
+    // turn/end in this process (exactly the resume case that made 0.2.79 not enough) —
+    // must receive its steer inside itself. Watch the timeline directly: first
+    // <goal_round>, then a [steer] after it. No boundary-wait stands between them.
+    let firstGR = 0
+    for (let i = 0; i < 24 && firstGR === 0; i++) {
+      await sleep(5000)
+      const rr = rounds(sessionLog(), s2).filter((x) => x.includes('goal_round'))
+      if (rr.length > 0) firstGR = Number(rr[0].split(':')[0])
+    }
+    if (firstGR === 0) fail('stage 2: the goal driver never started a round after /goal', {})
+    let steerSeq = 0
+    for (let i = 0; i < 18 && steerSeq === 0; i++) {
+      await sleep(5000)
+      const ss = rounds(sessionLog(), firstGR).filter((x) => x.includes('[steer]'))
+      if (ss.length > 0) steerSeq = Number(ss[0].split(':')[0])
+    }
+    if (steerSeq === 0) fail('stage 2: the FIRST goal round ran unsteered — the always-on pairing (#709) is not executing', {})
     if (/TAKING the (next turn|boundary)/.test(serverLog())) fail('stage 2: the PLUGIN took over a boundary — bar truth violated (#697)', {})
-    for (let i = 0; i < 12 && !serverLog().includes('STEERED the running goal round'); i++) await sleep(5000)
-    if (!serverLog().includes('STEERED the running goal round')) fail('stage 2: the ready suggestion never steered the running round — the #709 pairing is not executing', {})
+    if (!serverLog().includes('STEERED the running goal round')) fail('stage 2: no STEERED line, though the timeline shows the steer message', {})
     let chip2 = ''
     // The goal/change mirror can legitimately carry no cell: activation is readable ONLY
     // through a live agent handle, and the mirror fires while the session is detached
@@ -213,8 +225,7 @@ const main = async () => {
       await sleep(2500)
     }
     if (chip2 !== 'goal-driven') fail('stage 2: with an active ARMED goal the chip must read goal-driven (still loop-driven after 60s = the seat/record propagation is broken)', { chip: chip2 })
-    if (!r.some((x) => x.includes('[steer]'))) fail('stage 2: no [steer] message in the timeline after the goal round — pairing not delivered', { r })
-    console.log('STAGE 2 PASS: goal round leads, suggestion steers it, chip goal-driven →', r.join(','))
+    console.log('STAGE 2 PASS: first goal round at', firstGR, 'steered within at', steerSeq, '; chip goal-driven')
 
     // ── stage 3: the HUMAN stops the goal — the real button the complaint was about
     // The host's own stop control: rc.5 labels it 'Pause goal' (measured, goalbar-probe);
