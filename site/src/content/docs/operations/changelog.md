@@ -8,6 +8,19 @@ Releases publish automatically from a bare-semver tag. Since **#261** the publis
 
 **And one dead VERSION, distinct from the dead tags: 0.2.20** reached the registry via a manual `npm publish` from a stale working tree — manifest `0.2.20`, bundled `lib/version.js` still `0.2.18`. Versions, like tags, are forever; it is deprecated, and the release workflow now verifies every published tarball agrees with its tag before the run may pass, while `prepublishOnly: npm run build` makes the stale-tree failure mode unreachable locally. **Three dead tags, for the record: 0.2.17** (cut mid-migration; the old trusted-publisher binding 404'd it), **0.2.18** (token fix landed, the PUT became authorized — the transparency log then rejected its own earlier entry, which no re-run of the same commit escapes), and **0.2.19** (nothing reached the registry at all: a plain-scalar colon in the release workflow's own text poisoned GitHub's parse — zero jobs. The class is now gated: every CI run parses every workflow file as its first step, because a landmine that only explodes on a tag trigger costs one discovery per number). Pushed tags are immutable; each names its commit forever and the ship steps around them. 0.1.0, the one manual ship, predates attestation.
 
+### 0.2.81 — 2026-12-03 · steered messages become normal timeline citizens (#718)
+
+The pairing shipped live and worked — the maintainer's steering message was consumed at a step
+boundary and the agent pivoted to the steered task within 20 seconds — but the row VANISHED from
+the live timeline (and the bar kept the steered offer clickable). Both causes were ours, both
+measured: every message the loop authors shared ONE id (`suggested-<sessionId>`, twelve rows under
+it in the live log), and the host's live fold is id-keyed, so new messages relocated old nodes
+instead of appearing; and a steer — unlike a fired offer — never triggered the supersede that
+retires a row. Now: unique ids (`suggested-<session>-t<round>`, the #532 prefix untouched), and a
+delivered steer retires its row through the same running state the fire path uses — never a failed
+one. No new bar states, no special surfaces: steering is just a user message that stays put, which
+was the entire ask. The journey now fails the release if any two authored rows share an id.
+
 ### 0.2.80 — 2026-12-02 · the pairing is ALWAYS on (#709): goal rounds get steered from their first breath
 
 0.2.79 delivered the steering but bound it to the turn-END trigger — so the first round after
