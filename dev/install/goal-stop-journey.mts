@@ -96,6 +96,7 @@ const fail = (msg: string, extra?: unknown): never => {
   throw new JourneyFail(msg)
 }
 
+const ANCHOR_MIN = 0 // every authored row of THIS leg counts
 const main = async () => {
   const browser = await chromium.launch({ headless: true })
   const page = await browser.newPage()
@@ -211,6 +212,20 @@ const main = async () => {
       if (ss.length > 0) steerSeq = Number(ss[0].split(':')[0])
     }
     if (steerSeq === 0) fail('stage 2: the FIRST goal round ran unsteered — the always-on pairing (#709) is not executing', {})
+    // #718 THE MAINTAINER'S SYMPTOM, checked in the live surface he watches: the steer row must
+    // BE VISIBLE in the running page (not after a reload) and STAY visible. The old shared-id
+    // fold relocated the node the moment a new message arrived with the same id — appeared, then
+    // vanished. Same host build as his (0.2.2-rc.5), so this leg reproduces his exact view.
+    let domSeen = 0
+    for (let i = 0; i < 24 && domSeen === 0; i++) {
+      domSeen = await page.getByText('[steer]', { exact: false }).count().catch(() => 0)
+      if (domSeen === 0) await sleep(5000)
+    }
+    if (domSeen === 0) fail('stage 2: the steer row never appeared in the LIVE timeline (the reported vanish, part 1)', {})
+    await sleep(20000)
+    const stillThere = await page.getByText('[steer]', { exact: false }).count().catch(() => 0)
+    if (stillThere === 0) fail('stage 2: the steer row VANISHED from the live timeline after appearing — exactly the maintainer\'s report', {})
+    console.log('LIVE TIMELINE: steer row visible and STAYED visible (' + String(stillThere) + ' node(s))')
     if (/TAKING the (next turn|boundary)/.test(serverLog())) fail('stage 2: the PLUGIN took over a boundary — bar truth violated (#697)', {})
     if (!serverLog().includes('STEERED the running goal round')) fail('stage 2: no STEERED line, though the timeline shows the steer message', {})
     let chip2 = ''
@@ -289,6 +304,20 @@ const main = async () => {
     // ── cleanup: this session must never chain after the leg — goal first, then the slot
     await type('/goal clear').catch(() => undefined)
     await type('/chapters-prompt autorun off').catch(() => undefined)
+
+    // ── #718: every row the loop authored must be a UNIQUE message — twelve rows under one
+    // id is exactly what made steers vanish from the live timeline on the maintainer's box.
+    const ids = new Map<string, number>()
+    for (const l of sessionLog().split('\n')) {
+      try {
+        const e = JSON.parse(l)
+        if (e.seq > ANCHOR_MIN && e.type === 'user/message' && String(e.data?.id ?? '').startsWith('suggested-'))
+          ids.set(String(e.data?.id), (ids.get(String(e.data?.id)) ?? 0) + 1)
+      } catch { /* skip */ }
+    }
+    const shared = [...ids].filter(([, n]) => n > 1)
+    if (shared.length > 0) fail('an authored message id carries multiple rows — the id-keyed live fold will hide rows (#718)', { shared: shared.slice(0, 3) })
+    console.log('UNIQUE IDS:', ids.size, 'authored rows, all distinct — ok')
 
     // ── throughout: zero state pulls (the #658 promise, unbroken)
     const pulls = statePulls(sessionLog())

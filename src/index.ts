@@ -648,25 +648,37 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
     // ONE path from "run this suggestion" to a human-authored turn. Autorun calls it from the idle edge; the
     // bar's Run calls it from the command plane. Two implementations of "run it" would be two behaviors, and
     // only one of them is the one the human clicks.
-    const submitOffer = (sessionId: string, text: string): void => {
+    const submitOffer = (sessionId: string, text: string, turnSeq: number | null): void => {
       const agents = ctx.agents as unknown as { get?: (id: string) => { followup?: (message: unknown) => unknown } }
       const agent = agents?.get?.(sessionId)
       if (agent?.followup === undefined) throw new Error(`no live agent for ${String(sessionId)}`)
-      agent.followup(suggestPromptMessage(text, sessionId))
+      agent.followup(suggestPromptMessage(text, sessionId, turnSeq))
     }
     // #709: the steering lane. The host's OWN primitive — Agent.steer inserts at the RUNNING
     // turn's next step (agent-loop/src/agent.ts:183) — exactly the pairing the maintainer
     // ruled: the goal round starts the turn, the ready suggestion joins it, separated in the
     // timeline. A missing steer throws; the loop treats that dep as absent and warns ONCE.
-    const submitSteer = (sessionId: string, text: string): void => {
+    const submitSteer = (sessionId: string, text: string, turnSeq: number | null): void => {
       const agents = ctx.agents as unknown as { get?: (id: string) => { steer?: (message: unknown) => unknown } }
       const agent = agents?.get?.(sessionId)
       if (agent?.steer === undefined) throw new Error(`no steer lane for ${String(sessionId)}`)
-      agent.steer(steeredPromptMessage(text, sessionId))
+      agent.steer(steeredPromptMessage(text, sessionId, turnSeq))
+    }
+    // #718: a delivered steer retires the row exactly like a supersede — the fired path never
+    // needed this because its message STARTS a turn and turn/START clears the row; a steer
+    // joins a running round, so no such event comes. Guarded on the same claim the steer used.
+    const markOfferDelivered = (sessionId: string, turnSeq: number | null): void => {
+      const prev = (ctx.agents as unknown as { get?: (id: string) => { session?: unknown } } | undefined)?.get?.(sessionId)?.session
+      void store.mutate(sessionId, (row) => {
+        const cur = row.promptSuggestion
+        if (cur.status !== 'ready' || (turnSeq !== null && cur.turnSeq !== turnSeq)) return row
+        return { ...row, promptSuggestion: { ...row.promptSuggestion, status: 'running' as const, turnSeq: null, text: '' } }
+      }).then(() => { if (prev !== undefined) pushBar(prev, sessionId) }, () => undefined)
     }
     const promptLoop = makePromptLoop({
       followup: submitOffer,
       steer: submitSteer,
+      offerDelivered: markOfferDelivered,
       // #505: override > config, resolved by the ONE predicate the verb and status share.
       maxRounds: () => prompt.roundsCap().cap,
       // The host's cooperative brake: `GoalService.disarm` stops the driver re-injecting rounds and changes
@@ -858,7 +870,7 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
           await promptRow.mutate(sessionId, ((row: Record<string, unknown>) => ({ ...row, promptSuggestion: { ...noSuggestion, status: 'idle' as const } })) as never)
           return { ok: false, reason: 'that offer was already sent as your own turn — the next completed turn brings a fresh one' }
         }
-        submitOffer(sessionId, st.text)
+        submitOffer(sessionId, st.text, st.turnSeq)
         // #285: a successful run CONSUMES its offer, server-side, before anything else can re-read
         // it. `noSuggestion` is the runner's own resting vocabulary — and the `state` verb's resting
         // mapping (#113: off + configured model ⇒ idle) turns it into "enabled, next offer at the

@@ -65,9 +65,16 @@ test('a human prompt disarms the loop; the budget survives re-arming (#113)', ()
 })
 
 test("#522: fired prompts ride the human lane with an [auto] marker — the maintainer's delegation, superseding #113 (policy flip recorded, not deleted)", () => {
-  const data = suggestPromptMessage('Land #114.', 'turn-41')
+  const data = suggestPromptMessage('Land #114.', 'session-41', 41)
   assert.equal(data.role, 'user')
-  assert.equal(data.id, 'suggested-turn-41', 'an identified message, or the kernel refuses the row')
+  // #718: the id is UNIQUE per message — `suggested-<session>-t<turnSeq>` — because the live
+  // conversation fold is id-keyed and twelve rows under one id made new messages relocate old
+  // nodes instead of appearing (the maintainer's disappeared steers). Producer identity stays
+  // the PREFIX every listener checks with startsWith.
+  assert.equal(data.id, 'suggested-session-41-t41', 'identified AND unique per round')
+  assert.ok(data.id.startsWith('suggested-'), 'the #532 prefix rule holds')
+  assert.notEqual(suggestPromptMessage('Land #114.', 'session-41', 42).id, data.id, 'the next round is a different message')
+  assert.ok(String(suggestPromptMessage('x', 'session-41', null).id).startsWith('suggested-session-41-t'), 'a null seq still mints a prefixed unique id')
   // #113's old policy was kind 'plugin:dsh-chapters' + form 'notice' — legal, and invisible on every
   // host surface, which produced three UI defects in one day (#518/#520/#521). #522: the principal's
   // own lane, provenance in the text. The trade (goal-edit authority inside fired turns) is accepted
@@ -78,7 +85,7 @@ test("#522: fired prompts ride the human lane with an [auto] marker — the main
   assert.notEqual((data.source as Record<string, string>).kind, 'goal', 'nor impersonate the goal driver — that line did not move')
 
   // NOTE, kept because it records a correction: an earlier version of this row asserted that an empty id
-  // throws. It cannot — the id is composed as `suggested-${id}`, so it is never empty whatever the caller
+  // throws. It cannot — the id is composed as `suggested-${id}-t${turnSeq}`, so it is never empty the caller
   // passes. That is a fabricated failing case, the exact habit this repo keeps having to root out, so the
   // real protection here is that `assertKernelAcceptedUserMessage` runs at all: it refused my invented
   // `form: 'prompt-suggestion'` and forces any future variant to fail at the authorship boundary instead of
