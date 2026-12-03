@@ -212,6 +212,20 @@ const main = async () => {
       if (ss.length > 0) steerSeq = Number(ss[0].split(':')[0])
     }
     if (steerSeq === 0) fail('stage 2: the FIRST goal round ran unsteered — the always-on pairing (#709) is not executing', {})
+    // #718 THE MAINTAINER'S SYMPTOM, checked in the live surface he watches: the steer row must
+    // BE VISIBLE in the running page (not after a reload) and STAY visible. The old shared-id
+    // fold relocated the node the moment a new message arrived with the same id — appeared, then
+    // vanished. Same host build as his (0.2.2-rc.5), so this leg reproduces his exact view.
+    let domSeen = 0
+    for (let i = 0; i < 24 && domSeen === 0; i++) {
+      domSeen = await page.getByText('[steer]', { exact: false }).count().catch(() => 0)
+      if (domSeen === 0) await sleep(5000)
+    }
+    if (domSeen === 0) fail('stage 2: the steer row never appeared in the LIVE timeline (the reported vanish, part 1)', {})
+    await sleep(20000)
+    const stillThere = await page.getByText('[steer]', { exact: false }).count().catch(() => 0)
+    if (stillThere === 0) fail('stage 2: the steer row VANISHED from the live timeline after appearing — exactly the maintainer\'s report', {})
+    console.log('LIVE TIMELINE: steer row visible and STAYED visible (' + String(stillThere) + ' node(s))')
     if (/TAKING the (next turn|boundary)/.test(serverLog())) fail('stage 2: the PLUGIN took over a boundary — bar truth violated (#697)', {})
     if (!serverLog().includes('STEERED the running goal round')) fail('stage 2: no STEERED line, though the timeline shows the steer message', {})
     let chip2 = ''
