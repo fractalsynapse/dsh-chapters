@@ -149,7 +149,7 @@ test("#522: a director re-cut survives authorship — clean bytes to the worker,
   const classified = classifyOffer('GOAL: narrow the objective to the replay failures')
   assert.equal(classified.intent, 'goal-edit')
   assert.equal(classified.text, 'narrow the objective to the replay failures', 'the worker never sees the protocol prefix')
-  const message = suggestPromptMessage(classified.text, 'turn-9') as { source: { kind: string; form?: string }; content: Array<{ text: string }> }
+  const message = suggestPromptMessage(classified.text, 'turn-9', 9) as { source: { kind: string; form?: string }; content: Array<{ text: string }> }
   // #113's kind-based gate was superseded by maintainer decision in #522; the authority that remains
   // lives in the OFFER gate (goal-edit offers with no goal are never auto-fired — row above holds
   // that unchanged), not in a hidden kind field.
@@ -222,6 +222,31 @@ test('#709 the flip sequence: state decides at each boundary — steer while arm
   assert.equal(l.maybeFire('S', offer({ turnSeq: 3, goalRevision: 1 }), { phase: 'active', activation, revision: 1 }), false)
   assert.equal(steered.length, 2, 'steer again under the replayed goal — the pairing resumes, still no takeover')
   assert.deepEqual(fired, [], 'across the whole sequence the loop never STARTED a turn while a goal was present')
+})
+
+test('#718: a delivered steer retires the row through the wiring — and only AFTER delivery', () => {
+  const delivered: Array<{ id: string; turnSeq: number | null }> = []
+  const mk = (fail: boolean) => {
+    const l = makePromptLoop({
+      followup: () => undefined, maxRounds: () => 10,
+      steer: () => { if (fail) throw new Error('no steer lane for session') },
+      offerDelivered: (id, turnSeq) => { delivered.push({ id, turnSeq }) },
+      running: () => true, log: () => undefined, warn: () => undefined,
+    })
+    l.setArmed('S', true)
+    return l
+    }
+  mk(false).maybeFire('S', offer({ turnSeq: 12, goalRevision: 3 }), GOAL)
+  assert.deepEqual(delivered, [{ id: 'S', turnSeq: 12 }], 'delivery reports the exact claim it landed')
+  delivered.length = 0
+  mk(true).maybeFire('S', offer({ turnSeq: 13, goalRevision: 3 }), GOAL)
+  assert.deepEqual(delivered, [], 'a steer that threw RETIRES NOTHING — the offer stays deliverable')
+  // the index side: the retire must exist and be wired, guarded on the same claim
+  const idx = readFileSync(path.join(ROOT, 'src', 'index.ts'), 'utf8')
+  assert.ok(idx.includes('offerDelivered: markOfferDelivered'), 'wired')
+  const m = idx.slice(idx.indexOf('const markOfferDelivered'), idx.indexOf('const markOfferDelivered') + 900)
+  assert.ok(m.includes("cur.status !== 'ready'") && m.includes('cur.turnSeq !== turnSeq'), 'guarded: only the delivered claim retires')
+  assert.ok(m.includes("status: 'running' as const"), 'retire mirrors supersede vocabulary')
 })
 
 test('#696: yields never notify the mirror; halts do — the seam speaks when the bar truth CHANGES', () => {
