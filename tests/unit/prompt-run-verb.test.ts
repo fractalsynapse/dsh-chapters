@@ -49,9 +49,9 @@ test('the interface declares runNow so no caller can invent its own shape', () =
 
 test('one submission path serves both autorun and the human keystroke', () => {
   const idx = read('src/index.ts')
-  assert.match(idx, /const submitOffer = \(sessionId: string, text: string\): void => \{/, 'the shared body exists once')
+  assert.match(idx, /const submitOffer = \(sessionId: string, text: string, turnSeq: number \| null\): void => \{/, 'the shared body exists once')
   assert.match(idx, /followup: submitOffer,/, 'autorun uses it')
-  assert.match(idx, /submitOffer\(sessionId, st\.text\)/, 'Run uses it')
+  assert.match(idx, /submitOffer\(sessionId, st\.text, st\.turnSeq\)/, 'Run uses it')
   assert.ok(!/agent\.followup\(suggestPromptMessage/.test(idx.split('const submitOffer')[1].slice(600)),
     'and there is no second copy of the follow-up call hidden in another arm')
 })
@@ -59,7 +59,7 @@ test('one submission path serves both autorun and the human keystroke', () => {
 test('#285: a successful run consumes its offer in the same breath it submits it', () => {
   const idx = read('src/index.ts')
   const block = idx.slice(idx.indexOf('runNow: async'), idx.indexOf('setAutorun:'))
-  assert.ok(block.includes('submitOffer(sessionId, st.text)'), 'submit first — never consume an offer the submit never fired')
+  assert.ok(block.includes('submitOffer(sessionId, st.text, st.turnSeq)'), 'submit first — never consume an offer the submit never fired')
   assert.match(block, /promptSuggestion: \{ \.\.\.noSuggestion, status: 'idle'/, /* #609 */ 'then mutate the row to the resting vocabulary (state verb renders it idle: enabled, next offer at the next completed turn)')
   assert.match(block, /promptRow\.mutate\(sessionId/, 'through the shared-row mutate, never a snapshot')
   // #289 added a REFUSE-and-retire mutate BEFORE submit (a delivered offer); the success-path order

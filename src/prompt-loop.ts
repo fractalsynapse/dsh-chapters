@@ -24,9 +24,14 @@ export type AutorunFlag = 'armed' | 'disarmed'
 
 export interface PromptLoopDeps {
   /** #709: join the RUNNING turn's next step via the host's own `Agent.steer` lane. */
-  steer?: (sessionId: string, text: string) => void
-  /** live-session authoring: the runner supplies the agent handle it was given at the turn boundary. */
-  followup: (sessionId: string, text: string) => void
+  steer?: (sessionId: string, text: string, turnSeq: number | null) => void
+  /** #718: a steer DELIVERED — the wiring retires the row (ready → running), because unlike a
+   *  fired offer no turn/START will ever supersede it: it joined a round already underway. */
+  offerDelivered?: (sessionId: string, turnSeq: number | null) => void
+  /** live-session authoring: the runner supplies the agent handle it was given at the turn boundary.
+   *  #718: the third argument is the boundary seq the offer was claimed under — it makes the
+   *  authored message UNIQUE per round (id-keyed live folds need that; see steeredPromptMessage). */
+  followup: (sessionId: string, text: string, turnSeq: number | null) => void
   /** counts only FIRED rounds, so a suggestion nobody armed never spends the budget. */
   maxRounds: () => number
   /** The LIVE goal signal for a session, from the goal service. Optional: absent means "no goal read", and
@@ -151,12 +156,15 @@ export function makePromptLoop(deps: PromptLoopDeps): PromptLoop {
             // mark AFTER delivery: a steer that throws (agent handle gone) must leave the offer
             // re-deliverable, not consumed-without-effect.
             try {
-              deps.steer?.(id, state.text)
+              deps.steer?.(id, state.text, state.turnSeq)
             } catch (error: unknown) {
               deps.warn?.(`prompt: steer failed for ${id}: ${String((error as Error)?.message ?? error).slice(0, 120)} — the offer stays on the bar (#709)`)
               return false
             }
             s.steeredFor = state.turnSeq
+            // #718: delivery happened — retire the row through the wiring (the runner owns row
+            // writes; the loop only reports). A failed steer never reaches this line.
+            deps.offerDelivered?.(id, state.turnSeq)
             deps.log?.(`prompt: STEERED the running goal round for ${id} — the suggestion from turn ${String(state.turnSeq)} joins this round through the host's steer lane; the goal round started this turn, nothing was displaced (#709)`)
             return false
           }
@@ -209,7 +217,7 @@ export function makePromptLoop(deps: PromptLoopDeps): PromptLoop {
       s.fired += 1
       s.firedFor = state.turnSeq
       // #697: no takeover state to clear
-      deps.followup(id, state.text)
+      deps.followup(id, state.text, state.turnSeq)
       note(`prompt: autorun fired round ${String(s.fired)} of ${cap > 0 ? String(cap) : '∞'} for ${id} (turn ${String(state.turnSeq)})`)
       return true
     },
@@ -269,10 +277,14 @@ export const STEER_PREFIX = '[steer] '
  * is — guidance joining a turn someone else started — while `[auto]` remains the marker of
  * a turn the loop started itself. Provenance is the id prefix, exactly as #532 drew it.
  */
-export function steeredPromptMessage(text: string, id: string): Record<string, unknown> {
+export function steeredPromptMessage(text: string, id: string, turnSeq: number | null): Record<string, unknown> {
   const marked = text.startsWith(STEER_PREFIX) ? text : `${STEER_PREFIX}${text}`
   const data = {
-    id: `${SUGGESTED_ID_PREFIX}${id}`,
+    // #718: UNIQUE per message — the live conversation fold is id-keyed, and twelve rows
+    // sharing one id made each new steering row relocate the old node instead of
+    // appearing as a fresh message (the maintainer's appeared-then-disappeared).
+    // Producer identity is the PREFIX (#532); the suffix is per-round evidence.
+    id: `${SUGGESTED_ID_PREFIX}${id}-t${String(turnSeq ?? Date.now())}`,
     role: 'user',
     source: { kind: 'user' },
     content: [{ type: 'text', text: marked }],
@@ -281,13 +293,14 @@ export function steeredPromptMessage(text: string, id: string): Record<string, u
   return data
 }
 
-export function suggestPromptMessage(text: string, id: string): Record<string, unknown> {
+export function suggestPromptMessage(text: string, id: string, turnSeq: number | null): Record<string, unknown> {
   // The marker is applied HERE and only here: the offer text stays clean in the bar, the records,
   // and dedup — the timeline is the only surface that learns it was machine-authored. Idempotent:
   // a row that somehow carries the marker already never doubles it.
   const marked = text.startsWith(AUTO_PREFIX) ? text : `${AUTO_PREFIX}${text}`
   const data = {
-    id: `${SUGGESTED_ID_PREFIX}${id}`,
+    // #718: unique per message; see steeredPromptMessage.
+    id: `${SUGGESTED_ID_PREFIX}${id}-t${String(turnSeq ?? Date.now())}`,
     role: 'user',
     source: { kind: 'user' },
     content: [{ type: 'text', text: marked }],
