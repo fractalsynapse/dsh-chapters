@@ -7,23 +7,23 @@
   "legs": [
     {
       "leg": "unit",
-      "ok": true,
-      "ms": 88134,
-      "detail": "pass 1621 / fail 0 / todo 1"
+      "ok": false,
+      "ms": 87988,
+      "detail": "pass 1663 / fail 1 / todo 1 — failing: SKIP — the teardown path settles the result BEFORE disposing | SKIP — the teardown path settles the result BEFORE disposing"
     },
     {
       "leg": "integration",
       "ok": true,
-      "ms": 9083,
+      "ms": 9151,
       "detail": "pass 198 / fail 0 / todo 0"
     },
     {
       "leg": "compose",
       "ok": true,
-      "ms": 41949,
+      "ms": 44875,
       "detail": "pass — composed with no loud preset failure — the healthy registration line is logger.info on the host log stream, not this pipe"
     }
   ],
-  "verdict": "pass",
-  "ts": "2026-11-28T13:06:52.700Z"
+  "verdict": "fail",
+  "ts": "2026-12-03T03:55:19.000Z"
 }
