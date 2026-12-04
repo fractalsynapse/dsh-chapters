@@ -2,28 +2,28 @@
   "version": "0.2.2-alpha.2",
   "swap": {
     "ok": true,
-    "detail": "re-resolved 14 direct entries to 0.2.2-alpha.2 (legacy-peer-deps fallback, closed in 1 pass; aligned root zod 4.6.7 -> 4.4.3 (every host exact pin agrees — one instance, the version's own resolution))"
+    "detail": "re-resolved 14 direct entries to 0.2.2-alpha.2 (legacy-peer-deps fallback, closed in 1 pass; aligned root zod 4.6.6 -> 4.4.3 (every host exact pin agrees — one instance, the version's own resolution))"
   },
   "legs": [
     {
       "leg": "unit",
       "ok": true,
-      "ms": 80928,
-      "detail": "pass 1621 / fail 0 / todo 1"
+      "ms": 87627,
+      "detail": "pass 1669 / fail 0 / todo 1"
     },
     {
       "leg": "integration",
       "ok": true,
-      "ms": 6226,
+      "ms": 9084,
       "detail": "pass 198 / fail 0 / todo 0"
     },
     {
       "leg": "compose",
       "ok": false,
-      "ms": 50644,
+      "ms": 63749,
       "detail": "known-host-broken (fail-broken-preset) — DECLARED BUT BROKEN — host-internal crash during preset mount (fires for ANY preset on this build, standard included — probed 2026-11-23): Cannot read properties of undefined (reading 'parent') — declared broken, https://github.com/fractalsynapse/dsh-chapters/issues/553"
     }
   ],
   "verdict": "fail",
-  "ts": "2026-11-28T13:10:35.530Z"
+  "ts": "2026-12-04T23:50:53.643Z"
 }
