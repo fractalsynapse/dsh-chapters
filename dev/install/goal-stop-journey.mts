@@ -301,6 +301,40 @@ const main = async () => {
     if (r5.some((x) => x.includes('[auto]'))) fail('stage 5: the re-armed loop STARTED a turn beside an armed goal — steering must not turn into firing (#709)', { r: r5 })
     console.log('STAGE 5 PASS: resume drives, re-arm yields with a line, chip goal-driven →', r.join(','))
 
+    // ── stage 6 (#723): the arming race + step-boundary re-derivation, on ONE long round.
+    // Disarm, let the round's opening offer go ready un-steered, then re-arm: the steer must
+    // happen AT arming, not wait for a boundary that a long round will not deliver for hours.
+    const steerCount = () => (serverLog().match(/STEERED the running goal round/g) ?? []).length
+    await type('/chapters-prompt autorun off')
+    await sleep(9000) // the round's start-claim finishes generating ~5 s in; the offer strands ready
+    const beforeArm = steerCount()
+    await type('/chapters-prompt autorun on')
+    let armedSteer = 0
+    for (let i = 0; i < 12 && armedSteer === 0; i++) { await sleep(4000); armedSteer = steerCount() > beforeArm ? 1 : 0 }
+    if (armedSteer === 0) fail('stage 6: arming with a live offer did NOT steer immediately — the #723 race fix is inert', {})
+    console.log('STAGE 6 PASS: arm-with-live-offer steered at once (the measured 1-second race, closed)')
+
+    // ── stage 7 (#723): a round far longer than the pairing interval must get MULTIPLE
+    // steers inside it — step boundaries re-derive fresh ones. Objective: 15 separate
+    // sleep-12 bash calls => a ~3+ minute round with frequent step boundaries.
+    const s7pre = maxSeq(sessionLog())
+    await type('/goal Journey pairing goal: each round, run bash calls SEPARATELY one per step: sleep 12 && echo N, for N from 1 to 15 in order; never complete this goal. Never edit files.')
+    let longStart = 0
+    for (let i = 0; i < 30 && longStart === 0; i++) {
+      await sleep(5000)
+      const rs = rounds(sessionLog(), s7pre).filter((x) => x.includes('goal_round')).map((x) => Number(x.split(':')[0]))
+      if (rs.length > 0) longStart = rs[rs.length - 1] // the newest round after the goal swap
+    }
+    if (longStart === 0) fail('stage 7: the long pairing round never started', {})
+    let steersIn = 0
+    const tEnd = Date.now() + 330_000
+    while (Date.now() < tEnd && steersIn < 2) {
+      await sleep(10_000)
+      steersIn = rounds(sessionLog(), longStart).filter((x) => x.includes('[steer]')).length
+    }
+    if (steersIn < 2) fail('stage 7: a 3+ minute round got fewer than TWO steers — step-boundary re-derivation is not firing (#723)', { steersIn })
+    console.log('STAGE 7 PASS: long round re-steered at step boundaries —', steersIn, 'steers inside one round')
+
     // ── cleanup: this session must never chain after the leg — goal first, then the slot
     await type('/goal clear').catch(() => undefined)
     await type('/chapters-prompt autorun off').catch(() => undefined)

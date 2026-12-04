@@ -206,6 +206,9 @@ export interface Config {
   /** #113: how many turns an armed autorun may start before it stops and says so. Re-arming does NOT
    * refresh it, so arming cannot become an infinite loop; the budget is per process, like the flag. */
   promptMaxRounds: number
+  /** #723: minimum seconds between PAIRING generations inside one running goal round
+   *  (step-boundary re-derivation). Floor 30; the round's start always claims its own. */
+  promptPairingMinIntervalSec: number
   /** #497: push the birth 'idle' record at a session's first event? Default false — loads never write. */
   promptPushBirth: boolean
   /** #117: cap on the printed `/chapters-repair` report, so one dry-run cannot emit 300 KB into a 32K window. */
@@ -338,6 +341,9 @@ export const Config = Schema.object({
   // raise at runtime. /chapters-prompt rounds <n|unlimited> overrides live; a positive config
   // value still means an operator asked for one.
   promptMaxRounds: Schema.number().default(0),
+  // #723: step-boundary pairing cadence inside a long goal round. Default 120 s; a
+  // smaller value is floored to 30 s by the reader so the knob cannot become a hammer.
+  promptPairingMinIntervalSec: Schema.number().default(120),
   // #497: the birth push (the #218 first-event 'idle' record) is OFF by default, because it
   // runs on every session LOAD in a fresh process and its dedup depends on reading the host
   // projection at boot — a path that fails exactly when generations shift, appending another
@@ -675,6 +681,14 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
         return { ...row, promptSuggestion: { ...row.promptSuggestion, status: 'running' as const, turnSeq: null, text: '' } }
       }).then(() => { if (prev !== undefined) pushBar(prev, sessionId) }, () => undefined)
     }
+    // #723: one helper for the live-agent running fact (the never-queue gate AND the
+    // arming-race retry read it — two predicates for one fact was how seams drifted before).
+    const agentRunning = (sessionId: string): boolean => {
+      try {
+        const agents = ctx.agents as unknown as { get?: (id: string) => { status?: string } } | undefined
+        return agents?.get?.(sessionId)?.status === 'running'
+      } catch { return false }
+    }
     const promptLoop = makePromptLoop({
       followup: submitOffer,
       steer: submitSteer,
@@ -686,12 +700,7 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
       // authoritative while exactly one loop — the one the human armed last — starts the next turn.
       // #609: the never-queue fence's fact, from the same live handle the host's own goal driver
       // uses (`agent.status`). No handle reads as NOT running: degraded, never falsely blocked.
-      running: (sessionId: string) => {
-        try {
-          const agents = ctx.agents as unknown as { get?: (id: string) => { status?: string } | undefined } | undefined
-          return agents?.get?.(sessionId)?.status === 'running'
-        } catch { return false }
-      },
+      running: agentRunning,
       // #696: a refusal self-disarms the slot — push the bar record immediately so the goal
       // chip reads 'loop off' at the boundary second. The agents map carries the live session
       // object the mirror path needs (same extraction commands.ts uses for bar.setAutorun).
@@ -888,6 +897,19 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
       },
       setAutorun: (sessionId: string, on: boolean, session?: unknown) => {
         const r = promptLoop.setArmed(sessionId, on)
+        // #723 (arming-race fix, maintainer ruling): arming WITH a live offer is an order,
+        // not a wish. In the no-goal path this already fires the on-screen offer; with a
+        // goal driving, the ready-time steer can race arming by a second (measured live:
+        // ready 01:22:17.377, armed 01:22:18.426 — the steer lost, the bar stranded).
+        // Re-present the live row to the SAME gate immediately; its own guards (armed,
+        // ready, revision, one-per-turnSeq steeredFor, never-queue) decide. No second
+        // predicate, no direct steer here.
+        if (on) void promptRow.get(sessionId).then((row) => {
+          const st = row.promptSuggestion
+          if (st === undefined || st.status !== 'ready' || st.text === '') return
+          if (st.intent === 'goal-edit') return
+          promptLoop.maybeFire(sessionId, st, promptLoop.goalSignal(sessionId))
+        }, () => undefined)
         pushBar(session, sessionId)
         return r
       },
@@ -1171,6 +1193,9 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
       armed: (id: string) => promptLoop.statusOf(id).autorun === 'armed',
       // #709: start-vs-end generation trigger, from the ONE driving predicate.
       goalDriving: (id: string) => promptLoop.driving(id),
+      // #723: step-boundary pairing cadence, floored at 30 s by the reader (a knob set to
+      // 1 cannot turn the auxiliary plane into a hammer against the suggestion model).
+      pairingIntervalMs: () => Math.max(30, config.promptPairingMinIntervalSec) * 1000,
       setTimer: (fn: () => void, ms: number) => { const t = setTimeout(fn, ms); return { cancel: () => { clearTimeout(t) } } },
       now: () => new Date().toISOString(),
       // THREE sinks, because every one of them has been the only surviving copy of an answer:

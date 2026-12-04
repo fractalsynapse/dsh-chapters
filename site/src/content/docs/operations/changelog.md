@@ -8,6 +8,19 @@ Releases publish automatically from a bare-semver tag. Since **#261** the publis
 
 **And one dead VERSION, distinct from the dead tags: 0.2.20** reached the registry via a manual `npm publish` from a stale working tree — manifest `0.2.20`, bundled `lib/version.js` still `0.2.18`. Versions, like tags, are forever; it is deprecated, and the release workflow now verifies every published tarball agrees with its tag before the run may pass, while `prepublishOnly: npm run build` makes the stale-tree failure mode unreachable locally. **Three dead tags, for the record: 0.2.17** (cut mid-migration; the old trusted-publisher binding 404'd it), **0.2.18** (token fix landed, the PUT became authorized — the transparency log then rejected its own earlier entry, which no re-run of the same commit escapes), and **0.2.19** (nothing reached the registry at all: a plain-scalar colon in the release workflow's own text poisoned GitHub's parse — zero jobs. The class is now gated: every CI run parses every workflow file as its first step, because a landmine that only explodes on a tag trigger costs one discovery per number). Pushed tags are immutable; each names its commit forever and the ship steps around them. 0.1.0, the one manual ship, predates attestation.
 
+### 0.2.82 — 2026-12-04 · long rounds stay paired: repeated fresh steers at step boundaries (#723)
+
+Your live SAIP session exposed the pairing's blind spot with brutal precision: a round started,
+its suggestion landed ready at 01:22:17.377, autorun armed one second later at 01:22:18.426 — the
+steer lost the race, and the round then ran THIRTEEN HOURS in which step boundaries generated
+nothing. One shot at the opening seconds was never the design you asked for. Now: while a goal
+drives, every step boundary past a debounce interval (`promptPairingMinIntervalSec`, default 120,
+floored to 30) re-derives a FRESH suggestion and steers it into the same running round — a
+thirteen-hour round is thirteen hours of pairing — and arming the loop while an offer is waiting
+acts on it through the same gate immediately, closing the one-second race. The #700 absolutes and
+the boundary contract for goal-less turns are untouched; the journey now fails any release whose
+three-minute round cannot show at least two steers inside it.
+
 ### 0.2.81 — 2026-12-03 · steered messages become normal timeline citizens (#718)
 
 The pairing shipped live and worked — the maintainer's steering message was consumed at a step
