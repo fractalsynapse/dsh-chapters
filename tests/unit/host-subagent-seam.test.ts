@@ -73,7 +73,7 @@ test(`${subagent.text !== undefined ? 'RUN' : 'SKIP'} — childSessionMeta still
   assert.match(body, /origin:\s*"subagent"/, 'F2: header.origin marker is gone — the gate predicate needs re-deriving')
 })
 
-test(`${subagent.text !== undefined ? 'RUN' : 'SKIP'} — the teardown path settles the result BEFORE disposing`, async () => {
+test(`${subagent.text !== undefined ? 'RUN' : 'SKIP'} — the teardown path settles the result BEFORE disposing`, { skip: skip(subagent) }, async () => {
   assert.ok(subagent.text !== undefined)
   // #661 re-anchor: settleForegroundRun moved out of dsh-tool-subagent into dsh-subagent's
   // finishDisposal (the tool bundle no longer holds any dispose site). Same fact, new house:
