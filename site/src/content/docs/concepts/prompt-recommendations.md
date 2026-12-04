@@ -179,7 +179,11 @@ different purpose, and they are built to run together:
   interim): when the loop's fresh suggestion becomes ready minutes into a running round, it is
   delivered as a `[steer]` message INTO that round through the host's own steer lane
   (`Agent.steer` — insert at the running turn's next step), so the timeline reads goal prompt first,
-  steering suggestion shortly after, separated and both guiding. The chip still reads `goal-driven`
+  steering suggestion shortly after, separated and both guiding. **Long rounds keep getting steered**
+  (#723): while the same round runs, each step boundary re-derives a FRESH suggestion once a minimum
+  interval has passed (`promptPairingMinIntervalSec`, default 120 s, floored to 30 s) and steers it into
+  that round — a thirteen-hour round is thirteen hours of pairing, not one shot at the opening seconds.
+  Arming the loop while an offer is already waiting acts on it immediately, through the same gate. The chip still reads `goal-driven`
   — it names who STARTS the turns, which remains the goal's own rounds. With the goal STOPPED
   (inactive, paused, blocked or complete) the loop HALTS with it at the next boundary and disarms
   itself on the spot; with no goal the loop drives the boundaries itself
