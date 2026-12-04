@@ -94,6 +94,11 @@ export interface PromptRunnerDeps {
    *  trigger (turn-start while driving, turn-end otherwise) reads this single
    *  predicate, wired to the loop's `driving`, never a phase-only re-typing. */
   goalDriving?: ((sessionId: string) => boolean) | undefined
+  /** #723: minimum ms between PAIRING generations inside one running round (step
+   *  boundaries re-derive fresh steers for rounds that outlive their first suggestion). */
+  pairingIntervalMs?: (() => number) | undefined
+  /** #723: injectable epoch clock for the pairing interval (tests); defaults to Date.now. */
+  clock?: (() => number) | undefined
   /** #583: injectable timer for the re-decide backoff (tests arm a fake queue; the wiring uses setTimeout). */
   setTimer?: ((fn: () => void, ms: number) => { cancel(): void }) | undefined
 }
@@ -147,6 +152,9 @@ export function makePromptRoundRunner(deps: PromptRunnerDeps): (session: { id: s
   // an unarmed bar, and retries there would be model calls nobody asked for.
   const RETRY_DELAYS_MS = [60_000, 180_000, 540_000]
   const retryState = new Map<string, { turnSeq: number; attempt: number; timer?: { cancel(): void } }>()
+  // #723: last pairing-claim instant per session (turn/start AND step boundaries share
+  // one cadence clock, so a round's opening claim naturally defers the first re-derive).
+  const lastPairingAt = new Map<string, number>()
   const scheduleRetry = (session: { id: string; header?: Record<string, unknown> }, turnSeq: number): void => {
     const id = session.id
     if (deps.setTimer === undefined) return
@@ -271,6 +279,7 @@ export function makePromptRoundRunner(deps: PromptRunnerDeps): (session: { id: s
               }
             })
             if (claim) {
+              lastPairingAt.set(sid, (deps.clock ?? (() => Date.now()))())
               deps.log?.(`prompt: pairing generation begins at round start for ${sid} (turn ${String(ordinal)}) — fresh as of the round opening, it will steer this round (#709)`)
               deps.pushRow?.(session, sid)
               await runAttempt(session, startSeq)
@@ -290,6 +299,36 @@ export function makePromptRoundRunner(deps: PromptRunnerDeps): (session: { id: s
             deps.log?.(`prompt: offer superseded for ${sid} — a turn started; the bar waits for the boundary`)
             deps.pushRow?.(session, sid)
           }
+        })
+        return
+      }
+      // #723 (maintainer ruling 2026-12-04): a long round must not be a one-steer story.
+      // At every STEP boundary of a RUNNING goal-driven round, if the pairing interval
+      // elapsed and nothing is in flight, re-derive a FRESH suggestion (generated after
+      // the round's latest steps — the freshness rule) and let it steer the same round
+      // through the loop's existing gate. Never stacked; never paid when no goal drives.
+      if (ev?.type === 'step/end' && typeof ev.seq === 'number') {
+        if (!deps.enabled() || !deps.eligible(session)) return
+        const sid = session.id
+        if (deps.goalDriving?.(sid) !== true) return
+        const interval = deps.pairingIntervalMs?.() ?? 120_000
+        const nowMs = (deps.clock ?? (() => Date.now()))()
+        const prev = lastPairingAt.get(sid) ?? 0
+        if (nowMs - prev < interval) return
+        const stepSeq = ev.seq
+        section(sid, async () => {
+          let claim = false
+          await deps.store.mutate(sid, (row) => {
+            const cur = row.promptSuggestion ?? noSuggestion
+            if (cur.status === 'analyzing') return row // one generation in flight, never stacked
+            claim = true
+            return { ...row, promptSuggestion: { ...noSuggestion, status: 'analyzing', turnSeq: stepSeq, at: deps.now() } }
+          })
+          if (!claim) return
+          lastPairingAt.set(sid, nowMs)
+          deps.log?.(`prompt: pairing re-derives at the step boundary for ${sid} (turn ${String(stepSeq)}) — a fresh steer is due for the running round (#723)`)
+          deps.pushRow?.(session, sid)
+          await runAttempt(session, stepSeq)
         })
         return
       }

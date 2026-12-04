@@ -138,6 +138,14 @@ test('#697 goalSignal is a LIVE GoalView read — the chip and the gate share th
   assert.match(seg, /view\.activation === 'armed' \? 'armed' : 'disarmed'/, 'the bit is read as the GoalBar shows it')
 })
 
+test('#723 byte-pin: setAutorun re-presents the live offer to the gate on arming (the 1-second race, measured live)', () => {
+  const idx = readFileSync(path.join(ROOT, 'src', 'index.ts'), 'utf8')
+  const seg = idx.slice(idx.indexOf('setAutorun:'), idx.indexOf('disarmHuman:'))
+  assert.ok(seg.includes('if (on)') && seg.includes('promptRow.get(sessionId)') && seg.includes('promptLoop.maybeFire(sessionId, st, promptLoop.goalSignal(sessionId))'),
+    'arming reads the live row and re-enters the SAME gate — never a second decision path')
+  assert.ok(seg.includes("st.intent === 'goal-edit'"), 'the re-present respects the re-cut hold before the gate ever sees it')
+})
+
 test('#697 channels and seams: the loop logs to the VISIBLE console.error channel and wires goalSignal+onRefuse (no displacement seams)', () => {
   const idx = readFileSync(path.join(ROOT, 'src', 'index.ts'), 'utf8')
   const loopDeps = idx.slice(idx.indexOf('const promptLoop = makePromptLoop('), idx.indexOf('promptRunner(session as never'))
