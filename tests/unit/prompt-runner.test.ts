@@ -409,6 +409,65 @@ test('#700/#709: a start-claimed turn still RE-DECIDES at its boundary — the h
 
 // ─────────────── #723: step-boundary re-derivation for long rounds ───────────────
 
+test('#723: the step/end arm honors every guard — analyzing, disabled, ineligible, unwired', async () => {
+  const { makePromptRoundRunner } = await import('../../src/prompt-runner.ts')
+  const seen: number[] = []
+  let mutates = 0
+  const row: Record<string, unknown> = { promptSuggestion: { status: 'analyzing', turnSeq: 1, text: '', at: 'now' } }
+  const store = { mutate: async (_id: string, fn: (r: Record<string, unknown>) => Record<string, unknown>) => { mutates++; row.promptSuggestion = fn(row).promptSuggestion; return row } }
+  let enabled = true
+  let eligible = true
+  const runner = makePromptRoundRunner({
+    enabled: () => enabled, eligible: () => eligible, store: store as never, now: () => 'now',
+    log: () => undefined, warn: () => undefined, goalDriving: () => true,
+    clock: () => Date.now(), // real epoch: prev ?? 0 makes the debounce trivially elapsed
+    generate: async (_s: unknown, seq: number) => { seen.push(seq); return { ok: true, text: 'x' } },
+    // NO pairingIntervalMs dep: the 120 s default branch must hold too.
+  })
+  // (a) pre-seeded analyzing row + elapsed debounce: the mutate guard refuses, no spend
+  runner({ id: 'S' } as never, { type: 'step/end', seq: 30, data: {} } as never)
+  await until(() => mutates >= 1)
+  assert.equal(seen.length, 0, 'the analyzing claim refuses before any model call')
+  assert.equal(String((row.promptSuggestion as { status?: string }).status), 'analyzing', 'the refused generation left the row untouched')
+  // (b) disabled at the step plane: NO task queued at all — proven because the NEXT
+  // enabled event completes as if 41 never happened (chain quiescence, no sleep).
+  enabled = false
+  runner({ id: 'S' } as never, { type: 'step/end', seq: 41, data: {} } as never)
+  // release row (a) so the chain can drain, then re-enable and prove ordering
+  row.promptSuggestion = { status: 'ready', turnSeq: 1, text: 'done', at: 'now' }
+  enabled = true
+  const startSeq = 50
+  runner({ id: 'S' } as never, { type: 'turn/start', seq: startSeq, data: { turn: 7 } } as never)
+  // row-observed quiescence (claim write + ready write both landed before we count)
+  await until(() => (row.promptSuggestion as { status?: string; turnSeq?: number }).status === 'ready'
+    && (row.promptSuggestion as { turnSeq?: number }).turnSeq === startSeq)
+  assert.deepEqual(seen, [startSeq], 'the disabled step/end generated NOTHING; only the round-start claim spent (no default-interval theft: Date.now prev is far from 0)')
+  // (c) ineligible while everything else passes: skipped before the section chain
+  eligible = false
+  const before = mutates
+  runner({ id: 'S' } as never, { type: 'step/end', seq: 60, data: {} } as never)
+  eligible = true // the ordering probe must be processable, else nothing proves the skip
+  runner({ id: 'S' } as never, { type: 'turn/start', seq: 70, data: { turn: 8 } } as never)
+  await until(() => (row.promptSuggestion as { status?: string; turnSeq?: number }).status === 'ready'
+    && (row.promptSuggestion as { turnSeq?: number }).turnSeq === 70)
+  assert.equal(mutates, before + 2, 'the ineligible step/end touched the store zero times; the start claim paid exactly its pair (claim + ready)')
+  assert.equal(seen[1], 70, 'the ineligible boundary claimed nothing (60 absent)')
+  // (d) goalDriving dep ABSENT: the optional chain (undefined !== true) refuses the arm.
+  const plain = makePromptRoundRunner({
+    enabled: () => true, eligible: () => true, store: { mutate: async (_id: string, fn: (r: Record<string, unknown>) => Record<string, unknown>) => { mutates++; row.promptSuggestion = fn(row).promptSuggestion; return row } } as never,
+    now: () => 'now', log: () => undefined, warn: () => undefined,
+    generate: async (_s: unknown, seq: number) => { seen.push(seq); return { ok: true, text: 'x' } },
+  })
+  const m = mutates
+  plain({ id: 'P' } as never, { type: 'step/end', seq: 80, data: {} } as never)
+  plain({ id: 'P' } as never, { type: 'turn/end', seq: 90, data: { turn: 1 } } as never)
+  await until(() => seen.length >= 3 && (row.promptSuggestion as { status?: string; turnSeq?: number }).turnSeq === 90
+    && (row.promptSuggestion as { status?: string }).status === 'ready')
+  assert.equal(mutates, m + 2, 'no goalDriving wiring = no step-claim store touch (80); the turn/end boundary paid its normal pair (90)')
+  assert.equal(seen[2], 90, 'the unwired plane spent exactly once, at the turn boundary')
+})
+
+
 test('#723: step/end while a goal drives re-derives pairing after the interval — fresh steer for the running round', async () => {
   const w = world({ goalDriving: true, pairingMs: 100 })
   w.run({ id: 'S' }, { type: 'turn/start', seq: 200, data: { turn: 9 } } as never)
