@@ -2,28 +2,28 @@
   "version": "0.2.0-rc.2",
   "swap": {
     "ok": true,
-    "detail": "re-resolved 14 direct entries to 0.2.0-rc.2 (default resolver, closed in 2 passes)"
+    "detail": "re-resolved 14 direct entries to 0.2.0-rc.2 (legacy-peer-deps fallback, closed in 1 pass)"
   },
   "legs": [
     {
       "leg": "unit",
-      "ok": true,
-      "ms": 87477,
-      "detail": "pass 1621 / fail 0 / todo 1"
+      "ok": false,
+      "ms": 89202,
+      "detail": "pass 1664 / fail 1 / todo 1 — failing: SKIP — the teardown path settles the result BEFORE disposing | SKIP — the teardown path settles the result BEFORE disposing"
     },
     {
       "leg": "integration",
       "ok": true,
-      "ms": 9512,
+      "ms": 9097,
       "detail": "pass 198 / fail 0 / todo 0"
     },
     {
       "leg": "compose",
       "ok": true,
-      "ms": 44016,
+      "ms": 44353,
       "detail": "pass — composed with no loud preset failure — the healthy registration line is logger.info on the host log stream, not this pipe"
     }
   ],
-  "verdict": "pass",
-  "ts": "2026-11-28T13:06:58.393Z"
+  "verdict": "fail",
+  "ts": "2026-12-04T05:18:41.888Z"
 }
