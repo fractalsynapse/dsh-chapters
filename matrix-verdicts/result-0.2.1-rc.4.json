@@ -2,28 +2,28 @@
   "version": "0.2.1-rc.4",
   "swap": {
     "ok": true,
-    "detail": "re-resolved 14 direct entries to 0.2.1-rc.4 (legacy-peer-deps fallback, closed in 1 pass; aligned root zod 4.6.7 -> 4.4.3 (every host exact pin agrees — one instance, the version's own resolution))"
+    "detail": "re-resolved 14 direct entries to 0.2.1-rc.4 (legacy-peer-deps fallback, closed in 1 pass; aligned root zod 4.6.6 -> 4.4.3 (every host exact pin agrees — one instance, the version's own resolution))"
   },
   "legs": [
     {
       "leg": "unit",
       "ok": true,
-      "ms": 81304,
-      "detail": "pass 1621 / fail 0 / todo 1"
+      "ms": 82159,
+      "detail": "pass 1669 / fail 0 / todo 1"
     },
     {
       "leg": "integration",
       "ok": true,
-      "ms": 6132,
+      "ms": 6885,
       "detail": "pass 198 / fail 0 / todo 0"
     },
     {
       "leg": "compose",
       "ok": true,
-      "ms": 37757,
+      "ms": 40062,
       "detail": "pass — composed with no loud preset failure — the healthy registration line is logger.info on the host log stream, not this pipe"
     }
   ],
   "verdict": "pass",
-  "ts": "2026-11-28T13:10:05.502Z"
+  "ts": "2026-12-05T03:29:27.519Z"
 }
