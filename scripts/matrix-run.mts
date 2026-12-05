@@ -46,6 +46,17 @@ const argv = process.argv.slice(2)
 const arg = (name: string): string | undefined => argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1]
 const flag = (name: string): boolean => argv.includes(`--${name}`)
 
+// #731: the declared-dead set from #553 — measured host-side defects that no plugin change
+// can pass. These versions STAY in the nightly roster (the claim re-bases itself: if upstream
+// ships a fixed build the probe flips green and the row says so, loudly). What they no longer
+// do is sink the whole run: --list carries `dead:true`, the workflow reads it as
+// continue-on-error, and --report annotates the cell with the cited cause. A LIVE pin failing
+// still reddens the run — that is the signal the nightly exists to deliver.
+const DEAD_BUILDS: Record<string, string> = {
+  '0.2.2-alpha.2': 'declared dead (#553): preset mount crashes in host code',
+  '0.2.3-alpha.1': 'declared dead (#553): server never boots from a clean tree',
+}
+
 // ---------------------------------------------------------------- --list: the matrix source (CI)
 
 if (flag('list')) {
@@ -70,7 +81,7 @@ if (flag('list')) {
   const include = forced !== undefined && forced !== '' ? forced.split(',').map((s) => s.trim()) : supported
   const extra = arg('below') !== undefined && arg('below') !== '' ? arg('below')!.split(',').map((s) => s.trim()) : []
   const list = [...include, ...extra]
-  if (flag('json')) console.log(JSON.stringify({ include: list.map((v) => ({ version: v })), below, supported: supported.length }))
+  if (flag('json')) console.log(JSON.stringify({ include: list.map((v) => ({ version: v, ...(DEAD_BUILDS[v] !== undefined ? { dead: true } : {}) })), below, supported: supported.length }))
   else console.log(list.join(','))
   process.exit(0)
 }
@@ -100,7 +111,15 @@ if (flag('report')) {
   }
   const fmt = (r: Row): string => {
     const cells = (r.legs ?? []).map((l) => `${l.leg}:${l.ok ? '✅' : '❌'}`).join(' ')
-    const verdict = r.verdict === 'pass' ? '✅ supported' : r.verdict === 'untestable' ? '❓ untestable' : `❌ ${r.verdict}`
+    let verdict = r.verdict === 'pass' ? '✅ supported' : r.verdict === 'untestable' ? '❓ untestable' : `❌ ${r.verdict}`
+    // #731: declared-dead builds ride the table WITH their cited cause; and if one ever
+    // PROVES ALIVE (verdict pass), the row says that too — the roster never goes silent
+    // in either direction.
+    if (DEAD_BUILDS[r.version] !== undefined) {
+      verdict = r.verdict === 'pass'
+        ? `✅ supported — REVIVED: was ${DEAD_BUILDS[r.version]}; re-anchor #553`
+        : `❌ ${r.verdict} — ${DEAD_BUILDS[r.version]}`
+    }
     return `| ${r.version} | ${verdict} | ${cells || '—'} | ${(r.ts ?? '').slice(0, 10) || '—'} |`
   }
   const table = [
