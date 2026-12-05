@@ -196,3 +196,14 @@ test('#451: the report stamp names the plane that EXECUTED — run the real gene
     assert.match(readFileSync(md, 'utf8'), /GitHub Actions workflow/, 'and --source lets the CI report name itself truthfully')
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
+test('#731: the dead pins ride the matrix TOLERATED, annotated, and never silenced', () => {
+  const wf = readFileSync(join(ROOT, '.github', 'workflows', 'host-matrix.yml'), 'utf8')
+  assert.match(wf, /continue-on-error: \$\{\{ matrix\.dead == true \}\}/,
+    'the test job must tolerate ONLY enumeration-marked dead entries')
+  const script = readFileSync(join(ROOT, 'scripts', 'matrix-run.mts'), 'utf8')
+  assert.match(script, /'0\.2\.2-alpha\.2': 'declared dead \(#553\)/, 'the #553 dead set is declared in the script, not a workflow literal')
+  assert.match(script, /'0\.2\.3-alpha\.1': 'declared dead \(#553\)/)
+  assert.match(script, /\(DEAD_BUILDS\[v\] !== undefined \? \{ dead: true \} : \{\}\)/,
+    '--list carries the dead flag into the matrix input')
+  assert.match(script, /REVIVED: was /, 'a dead build that proves ALIVE flips the row loudly (absence is never silence, #455)')
+})
