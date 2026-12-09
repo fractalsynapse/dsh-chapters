@@ -28,32 +28,33 @@ run that produced it, and which run that was is part of the record.
 
 <!-- versions:begin -->
 
-> Regenerated from the verdicts of the host-matrix GitHub Actions workflow on 2026-12-05 04:32 UTC — real test-suite legs per version with the whole hat family re-resolved. Verdicts from REAL runs, not compose probes.
+> Regenerated from the verdicts of the host-matrix GitHub Actions workflow on 2026-12-09 18:10 UTC — real test-suite legs per version with the whole hat family re-resolved. Verdicts from REAL runs, not compose probes.
 
 | DSH host version | Verdict | Real-leg results | Last run (UTC) |
 |---|---|---|---|
-| 0.2.0-rc.1 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-05 |
-| 0.2.0-rc.2 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-05 |
-| 0.2.1-alpha.1 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-05 |
-| 0.2.1-alpha.2 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-05 |
-| 0.2.1-alpha.3 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-05 |
-| 0.2.1-alpha.4 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-05 |
-| 0.2.1-alpha.5 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-05 |
-| 0.2.1-rc.1 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-05 |
-| 0.2.1-rc.2 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-05 |
-| 0.2.1-rc.3 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-05 |
-| 0.2.1-rc.4 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-05 |
-| 0.2.1-rc.5 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-05 |
-| 0.2.2-alpha.2 | ❌ fail — declared dead (#553): preset mount crashes in host code | unit:✅ integration:✅ compose:❌ | 2026-12-05 |
-| 0.2.2-alpha.3 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-05 |
-| 0.2.2-rc.1 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-05 |
-| 0.2.2-rc.2 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-05 |
-| 0.2.2-rc.3 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-05 |
-| 0.2.2-rc.4 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-05 |
-| 0.2.2-rc.5 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-05 |
-| 0.2.3-alpha.1 | ❌ fail — declared dead (#553): server never boots from a clean tree | unit:✅ integration:✅ compose:❌ | 2026-12-05 |
-| 0.2.3-alpha.2 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-05 |
-| 0.2.3-alpha.3 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-05 |
+| 0.2.0-rc.1 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-09 |
+| 0.2.0-rc.2 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-09 |
+| 0.2.1-alpha.1 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-09 |
+| 0.2.1-alpha.2 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-09 |
+| 0.2.1-alpha.3 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-09 |
+| 0.2.1-alpha.4 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-09 |
+| 0.2.1-alpha.5 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-09 |
+| 0.2.1-rc.1 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-09 |
+| 0.2.1-rc.2 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-09 |
+| 0.2.1-rc.3 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-09 |
+| 0.2.1-rc.4 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-09 |
+| 0.2.1-rc.5 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-09 |
+| 0.2.2-alpha.2 | ❌ fail — declared dead (#553): preset mount crashes in host code | unit:✅ integration:✅ compose:❌ | 2026-12-09 |
+| 0.2.2-alpha.3 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-09 |
+| 0.2.2-rc.1 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-09 |
+| 0.2.2-rc.2 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-09 |
+| 0.2.2-rc.3 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-09 |
+| 0.2.2-rc.4 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-09 |
+| 0.2.2-rc.5 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-09 |
+| 0.2.3-alpha.1 | ❌ fail — declared dead (#553): server never boots from a clean tree | unit:✅ integration:✅ compose:❌ | 2026-12-09 |
+| 0.2.3-alpha.2 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-09 |
+| 0.2.3-alpha.3 | ✅ supported | unit:✅ integration:✅ compose:✅ | 2026-12-09 |
+| 0.2.3-alpha.4 | ❌ fail | unit:❌ integration:✅ compose:✅ | 2026-12-09 |
 
 <!-- versions:end -->
 
