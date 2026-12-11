@@ -8,6 +8,25 @@ Releases publish automatically from a bare-semver tag. Since **#261** the publis
 
 **And one dead VERSION, distinct from the dead tags: 0.2.20** reached the registry via a manual `npm publish` from a stale working tree — manifest `0.2.20`, bundled `lib/version.js` still `0.2.18`. Versions, like tags, are forever; it is deprecated, and the release workflow now verifies every published tarball agrees with its tag before the run may pass, while `prepublishOnly: npm run build` makes the stale-tree failure mode unreachable locally. **Three dead tags, for the record: 0.2.17** (cut mid-migration; the old trusted-publisher binding 404'd it), **0.2.18** (token fix landed, the PUT became authorized — the transparency log then rejected its own earlier entry, which no re-run of the same commit escapes), and **0.2.19** (nothing reached the registry at all: a plain-scalar colon in the release workflow's own text poisoned GitHub's parse — zero jobs. The class is now gated: every CI run parses every workflow file as its first step, because a landmine that only explodes on a tag trigger costs one discovery per number). Pushed tags are immutable; each names its commit forever and the ship steps around them. 0.1.0, the one manual ship, predates attestation.
 
+### 0.2.83 — 2026-12-11 · pairing returns to once per round: the step cadence becomes opt-in and the same steer can never repeat (#743)
+
+The cure for a thirteen-hour round became a drumbeat in real ones: your live SAIP session logged
+THREE `[steer]` messages inside a single unfinished turn — two of them near-identical ("Run the
+full test suite…", linked to issue #196, then to #403 two minutes later) — and the re-derivation
+kept rewriting the bar every ~2 minutes after you disarmed autorun. Three mechanisms, all measured
+from the durable log: the #723 step-boundary cadence re-steered on schedule as ruled; every
+delivered steer counted as the "latest human message" in both the freshness cache and the
+director's input, so the model re-issued its own advice back into the round; and the cadence never
+consulted the armed switch at all. Your ruling (2026-12-11): default to once per turn. Now: each
+goal round is steered exactly once, by the suggestion generated as the round opens; the repeated
+cadence lives behind `promptStepPairing` (default OFF), runs only while the loop is armed, and a
+suggestion identical to the round's last delivered steer is suppressed loudly instead of re-sent;
+the plugin's own `[steer]`/`[auto]` messages are no longer read as human requests — not by the
+cache key, not by the "Last turn" the suggesting model reads. Arming still acts on a waiting offer
+at once (#723's race fix stands); the #700 absolutes are untouched. The journey now fails any
+release that steers one round twice with the same directive or claims a cadence generation while
+the loop is disarmed.
+
 ### 0.2.82 — 2026-12-04 · long rounds stay paired: repeated fresh steers at step boundaries (#723)
 
 Your live SAIP session exposed the pairing's blind spot with brutal precision: a round started,
