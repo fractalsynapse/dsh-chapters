@@ -1,0 +1,29 @@
+{
+  "version": "0.2.3-alpha.4",
+  "swap": {
+    "ok": true,
+    "detail": "re-resolved 14 direct entries to 0.2.3-alpha.4 (legacy-peer-deps fallback, closed in 1 pass)"
+  },
+  "legs": [
+    {
+      "leg": "unit",
+      "ok": false,
+      "ms": 82647,
+      "detail": "pass 1666 / fail 4 / todo 1 — failing: RUN — the real kernel ADMITS the plan-mode seed the birth path emits | RUN — the kernel still refuses a non-contiguous seed | RUN — the INSTALLED kernel session: nodes are plain seqs and the composer maps against them | #399: the host source still says numbers, a bound method, and deprecated live reads"
+    },
+    {
+      "leg": "integration",
+      "ok": true,
+      "ms": 5973,
+      "detail": "pass 198 / fail 0 / todo 0"
+    },
+    {
+      "leg": "compose",
+      "ok": true,
+      "ms": 45333,
+      "detail": "pass — composed with no loud preset failure — the healthy registration line is logger.info on the host log stream, not this pipe"
+    }
+  ],
+  "verdict": "fail",
+  "ts": "2026-12-11T21:06:28.079Z"
+}
