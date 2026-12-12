@@ -62,12 +62,13 @@ test('#540: every parsed verb is advertised in its own typing hint (and the hint
   }
 })
 
-test('#540: the prompt hint covers exactly the ten verbs the composer loop exposes', () => {
+test('#540: the prompt hint covers exactly the verbs the composer loop exposes', () => {
   const hint = hintOf(commandBlock(commandsSrc, 'chapters-prompt'))
-  for (const v of ['model', 'on', 'off', 'off-session', 'state', 'run', 'suggest', 'autorun', 'rounds']) {
+  for (const v of ['model', 'on', 'off', 'off-session', 'state', 'run', 'suggest', 'autorun', 'rounds', 'pairing']) {
     assert.ok(hint.includes(v), `hint lost '${v}' — the harness would hide a live control`)
   }
   assert.ok(hint.includes('unlimited') && hint.includes('clear'), '#505: rounds arms live in the hint too')
+  assert.ok(hint.includes('pairing [on | off | show | clear]'), '#743: the cadence switch and its arms are typed-visible')
 })
 
 test('#540: doors advertise the #221 anchor, not just the title', () => {

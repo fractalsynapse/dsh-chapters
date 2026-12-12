@@ -352,6 +352,16 @@ function runLeg(leg: string): void {
       const names = [...out.matchAll(/(?:^|\n)\s*(?:✖|not ok \d+ - )([^\n(]{4,120})/gm)].map((m) => m[1]!.trim())
         .filter((n) => !/^failing tests/.test(n)).slice(0, 4)
       detail += names.length > 0 ? ` — failing: ${names.join(' | ')}` : ` — exit ${String(r.status)}`
+      // #745: ...and echo the ASSERTION detail to the run log, bounded. The row names say
+      // WHICH gate tripped; the alpha.4 re-anchor triage (six red nightlies) needed a local
+      // re-run and a registry-tarball probe to learn WHY, although the reporter's failure
+      // blocks were captured in `out` all along and never echoed anywhere. The verdict row
+      // stays one line (it rides the README table); the log carries the failing-tests
+      // section, hard-capped — a crash/timeout with no recognizable section falls back to
+      // the output tail, which is the best witness that exists.
+      const failingAt = out.indexOf('failing tests:')
+      const excerpt = failingAt >= 0 ? out.slice(failingAt, failingAt + 6000) : out.slice(-4000)
+      console.error(`--- matrix ${leg} failure detail for ${version} (bounded excerpt) ---\n${excerpt}\n--- end excerpt (#745) ---`)
     }
   } else if (leg === 'compose') {
     // #454: the COMPOSE plane per version — does a new chapters session actually compose on

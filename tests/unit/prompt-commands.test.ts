@@ -33,7 +33,8 @@ function harness(prompt?: {
     // #505: the state block prints the LIVE rounds cap — stub surfaces get the shipped default
     // (unlimited/config) unless a row overrides it. UNWIRED stays unwired: undefined must not
     // become an object, or the plane's honest 'not wired' refusal turns into a TypeError.
-    prompt: prompt === undefined ? undefined : { roundsCap: () => ({ cap: 0, source: 'config' as const }), setRoundsCap: async () => undefined, ...prompt } as never,
+    // #743: same for the pairing switch — the state verb prints the LIVE cadence truth.
+    prompt: prompt === undefined ? undefined : { roundsCap: () => ({ cap: 0, source: 'config' as const }), setRoundsCap: async () => undefined, stepPairing: () => ({ enabled: false, source: 'config' as const }), setStepPairing: async () => undefined, ...prompt } as never,
   })
   const run = async (input: string, agent: unknown = {}) => await defs.get('chapters-prompt')!.handler({ agent, rawInput: input })
   return { defs, run, disposer }
@@ -204,6 +205,47 @@ test('`state` answers with the facts the bar renders, in one parseable block', a
   // #658: the round-trip through the client parser is GONE — parseBarState died with the pull.
   // The block survives as a HUMAN diagnostic: `/chapters-prompt state` is typed by a person and
   // read by a person. Its text facts are pinned above; this row pins the absence below.
+})
+
+// #743: the cadence switch — override > config, default OFF (one steer per round), one resolver.
+test('#743: `pairing` show/on/off/clear route through the ONE resolver and the stored key', async () => {
+  const written: Array<string | null> = []
+  const h = harness({
+    effective: () => ({ spec: 'p/m', source: 'config' }),
+    stepPairing: () => ({ enabled: false, source: 'config' as const }),
+    setStepPairing: async (v: string | null) => { written.push(v) },
+  } as never)
+  const show = await h.run('pairing')
+  assert.equal(show.kind, 'success')
+  assert.match(show.text ?? '', /step-boundary pairing: OFF \(default\) — each goal round is steered ONCE/, 'the default contract is stated, not implied')
+  assert.match(show.text ?? '', /'pairing on' opts long rounds into the repeated cadence/, 'and the opt-in path is named with its interval')
+  const on = await h.run('pairing on')
+  assert.match(on.text ?? '', /step-boundary pairing ON — long rounds re-derive fresh steers/)
+  const off = await h.run('pairing off')
+  assert.match(off.text ?? '', /step-boundary pairing OFF — back to one steer per round/)
+  const clear = await h.run('pairing clear')
+  assert.match(clear.text ?? '', /override cleared — the config default governs/)
+  assert.deepEqual(written, ['on', 'off', null], 'clear DELETES the override (null), never stores a word')
+  const bad = await h.run('pairing sideways')
+  assert.equal(bad.kind, 'error')
+  assert.match(bad.text ?? '', /pairing needs 'on', 'off', 'show' or 'clear'/)
+})
+
+test('#743: the state block prints the LIVE pairing truth beside the rounds cap', async () => {
+  const barState2 = { status: 'ready', text: 'Land #114.', turnSeq: 41, error: '', at: '', autorun: 'disarmed', fired: 0 }
+  const h = harness({
+    effective: () => ({ spec: 'local/qwen', source: 'config' }),
+    stepPairing: () => ({ enabled: true, source: 'override' as const }),
+    bar: {
+      read: async () => barState2,
+      peekRow: async () => barState2 as never,
+      setAutorun: () => ({ autorun: 'disarmed' as const, fired: 0, displaced: false }),
+      disarmHuman: () => undefined, setOff: async () => undefined, setOn: async () => undefined,
+    },
+  } as never)
+  const text = (await h.run('state', AGENT)).text ?? ''
+  assert.match(text, /pairing: step cadence ON \(stored override\) — armed rounds re-derive every ≥120s, identical advice suppressed/,
+    'the state verb reports the cadence switch, its source, the interval and the sameness gate')
 })
 
 test('a failure state prints its reason, and an unwired bar says so instead of going blank', async () => {

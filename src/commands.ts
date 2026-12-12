@@ -73,6 +73,9 @@ export interface HostCommandsConfig {
   /** #71: prompt recommendations surface (host plane; pull transport — the
    *  client composer ghost executes `suggest`). Reported by /chapters-status. */
   prompt?: PromptCommandSurface
+  /** #743: the cadence interval the state verb reports beside the pairing switch — the
+   *  SAME number the runner debounces on (one assembly, never a second reading). */
+  promptPairingMinIntervalSec?: number
   /** §7.8: fed to `resolveProject` so the identity line reports the SAME key the
    * plugin binds by, not a naive re-derivation. */
   projectKeyOverride?: string
@@ -499,7 +502,7 @@ export function registerHostCommands(
     // parses, or the affordance lies by omission (maintainer: "missing command options on some
     // commands over time"). This list mirrors the handler's parsed verbs exactly; a unit row pins
     // the correspondence so a future verb cannot ship without its hint.
-    input: { hint: 'model [<provider/model> [maxChars [contextChars]] | clear] | on | off | off-session | state | run | suggest | autorun on|off | rounds [n | unlimited | show | clear]' },
+    input: { hint: 'model [<provider/model> [maxChars [contextChars]] | clear] | on | off | off-session | state | run | suggest | autorun on|off | rounds [n | unlimited | show | clear] | pairing [on | off | show | clear]' },
     async handler(invocation: { agent: unknown; rawInput?: string }): Promise<CommandResult> {
       if (config.prompt === undefined) return { kind: 'error', text: 'prompt recommendations are not wired on this plane' }
       const parts = (invocation.rawInput ?? '').trim().split(/\s+/).filter((p) => p.length > 0)
@@ -640,6 +643,9 @@ export function registerHostCommands(
             // schedule is the operator's setting, not a compile-time guess. Zero (the default) means
             // no ambient clock exists at all; the sanctioned moments still do.            // #505: the LIVE cap, not the file's — same honesty rule as the model row.
             `  rounds: ${(() => { const rc = config.prompt.roundsCap(); return `${rc.cap <= 0 ? 'unlimited' : String(rc.cap)} (${rc.source === 'override' ? 'stored override' : 'config default'})` })()}`,
+            // #743: the cadence truth rides every state reply — default OFF means one steer per
+            // round; ON names the interval the step re-derivation debounces on (config-only knob).
+            `  pairing: ${(() => { const sp = config.prompt.stepPairing(); return sp.enabled ? `step cadence ON (${sp.source === 'override' ? 'stored override' : 'config'}) — armed rounds re-derive every ≥${String(config.promptPairingMinIntervalSec ?? 120)}s, identical advice suppressed` : `once per round (${sp.source === 'override' ? 'stored override' : 'default'}) — 'pairing on' opts into the step cadence` })()}`,
             ...(st.error === '' ? [] : [`  error: ${st.error}`]),
             ...(st.text === '' ? [] : ['  prompt:', ...st.text.split('\n').map((l) => `    ${l}`)]),
           ].join('\n') }
@@ -696,7 +702,7 @@ export function registerHostCommands(
             ?? (invocation.agent as { agent?: { session?: unknown } }).agent?.session
           const live = config.prompt.bar.setAutorun(sessId, on, sessObj)
           return { kind: 'success', text: on
-            ? `autorun ARMED for ${sessId} — each completed turn's offer runs for you while NO goal is armed — until you stop it or send a prompt yourself. With a goal ACTIVE+ARMED, its rounds start the turns and this loop steers each running round with the fresh suggestion (#709); with a goal STOPPED, the loop halts at the next boundary by itself (#697).`
+            ? `autorun ARMED for ${sessId} — each completed turn's offer runs for you while NO goal is armed — until you stop it or send a prompt yourself. With a goal ACTIVE+ARMED, its rounds start the turns and this loop steers each round ONCE with the suggestion generated as the round opens (#709/#743); with a goal STOPPED, the loop halts at the next boundary by itself (#697).`
             : `autorun disarmed for ${sessId} — offers still appear each turn; nothing runs itself (${String(live.fired)} round(s) were started this process)` }
         }
         if (verb === 'rounds') {
@@ -718,6 +724,29 @@ export function registerHostCommands(
           if (!Number.isInteger(n) || n <= 0) return { kind: 'error', text: `rounds needs a positive whole number, 'unlimited' or 'show' (got ${arg}) — e.g. /chapters-prompt rounds 50` }
           await config.prompt.setRoundsCap(String(n))
           return { kind: 'success', text: `autorun rounds cap set to ${String(n)} — goal-less runs disarm loudly at the ceiling; goal-active runs stay bounded by the goal (#188)` }
+        }
+        if (verb === 'pairing') {
+          // #743: the step-boundary cadence is a runtime control like rounds — same settings
+          // spine, one resolver (effectiveStepPairing), override > config, default OFF.
+          const arg = (parts[1] ?? 'show').toLowerCase()
+          if (arg === 'show') {
+            const sp = config.prompt.stepPairing()
+            const iv = String(config.promptPairingMinIntervalSec ?? 120)
+            return { kind: 'success', text: sp.enabled
+              ? `step-boundary pairing: ON (${sp.source === 'override' ? 'stored override' : 'config'}) — while a goal drives AND autorun is armed, each step boundary ≥${iv}s apart re-derives a fresh steer; advice identical to the round's last steer is suppressed (#743)`
+              : `step-boundary pairing: OFF (${sp.source === 'override' ? 'stored override' : 'default'}) — each goal round is steered ONCE by the suggestion generated as the round opens (#743). 'pairing on' opts long rounds into the repeated cadence (≥${iv}s apart, armed only, identical advice suppressed).` }
+          }
+          if (arg === 'on' || arg === 'off') {
+            await config.prompt.setStepPairing(arg)
+            return { kind: 'success', text: arg === 'on'
+              ? 'step-boundary pairing ON — long rounds re-derive fresh steers at step boundaries: armed only, debounced by promptPairingMinIntervalSec, identical advice suppressed (#743)'
+              : 'step-boundary pairing OFF — back to one steer per round (#743)' }
+          }
+          if (arg === 'clear') {
+            await config.prompt.setStepPairing(null)
+            return { kind: 'success', text: 'step-boundary pairing override cleared — the config default governs (OFF unless the profile enables it; #743)' }
+          }
+          return { kind: 'error', text: `pairing needs 'on', 'off', 'show' or 'clear' (got ${arg}) — e.g. /chapters-prompt pairing on` }
         }
         if (verb === 'on') {
           if (config.prompt.bar === undefined) return { kind: 'error', text: 'the chapters prompt store is unavailable in this context' }
@@ -778,7 +807,7 @@ export function registerHostCommands(
           }
           return { kind: 'error', text: `chapters-prompt: ${r.text}\n  model: ${spec !== '' ? spec : 'unset'} (${source})` }
         }
-        return { kind: 'success', text: 'usage: /chapters-prompt model [<provider/model> [maxChars [contextChars]] | clear] | on | off | off-session | state | run | suggest | autorun on|off | rounds [n | unlimited | show | clear]' }
+        return { kind: 'success', text: 'usage: /chapters-prompt model [<provider/model> [maxChars [contextChars]] | clear] | on | off | off-session | state | run | suggest | autorun on|off | rounds [n | unlimited | show | clear] | pairing [on | off | show | clear]' }
       } catch (error) {
         return { kind: 'error', text: `chapters-prompt failed: ${String((error as Error)?.message ?? error).slice(0, 200)}` }
       }

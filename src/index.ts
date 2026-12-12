@@ -42,7 +42,7 @@ import { carryActivePlan, detectPlans } from './plans.ts'
 import { buildRulesSection } from './rules.ts'
 import { createPromptSurface, promptChaptersForLineage, PROMPT_SETTING_KEY } from './prompt.ts'
 import type { ModelsLlm } from './models-command.ts'
-import { makePromptLoop, steeredPromptMessage, suggestPromptMessage, SUGGESTED_ID_PREFIX } from './prompt-loop.ts'
+import { isSuggestedProducer, makePromptLoop, steeredPromptMessage, suggestPromptMessage } from './prompt-loop.ts'
 import { formatRetrievalSummary } from './retrieval-stats.ts'
 import { deliveredOffer, makePromptRoundRunner, reconcilePromptRow } from './prompt-runner.ts'
 import { makeReloadSelfCheckListener, type ReloadCheckDeps } from './reload-check.ts'
@@ -209,6 +209,11 @@ export interface Config {
   /** #723: minimum seconds between PAIRING generations inside one running goal round
    *  (step-boundary re-derivation). Floor 30; the round's start always claims its own. */
   promptPairingMinIntervalSec: number
+  /** #743: is the step-boundary cadence enabled at all? Default FALSE — each goal round is
+   *  steered ONCE by the suggestion generated as the round opens (maintainer ruling
+   *  2026-12-11, superseding #723's always-on cadence). `/chapters-prompt pairing on|off`
+   *  overrides live; the interval knob above only means something while this is on. */
+  promptStepPairing: boolean
   /** #497: push the birth 'idle' record at a session's first event? Default false — loads never write. */
   promptPushBirth: boolean
   /** #117: cap on the printed `/chapters-repair` report, so one dry-run cannot emit 300 KB into a 32K window. */
@@ -344,6 +349,8 @@ export const Config = Schema.object({
   // #723: step-boundary pairing cadence inside a long goal round. Default 120 s; a
   // smaller value is floored to 30 s by the reader so the knob cannot become a hammer.
   promptPairingMinIntervalSec: Schema.number().default(120),
+  // #743: the cadence itself is OPT-IN — the default contract is one steer per round.
+  promptStepPairing: Schema.boolean().default(false),
   // #497: the birth push (the #218 first-event 'idle' record) is OFF by default, because it
   // runs on every session LOAD in a fresh process and its dedup depends on reading the host
   // projection at boot — a path that fails exactly when generations shift, appending another
@@ -619,6 +626,7 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
       config: {
         model: config.promptModel,
         maxRounds: config.promptMaxRounds, // #505
+        stepPairing: config.promptStepPairing, // #743
         contextChars: config.promptContextChars,
         maxChars: config.promptMaxChars,
         contextRatio: config.promptContextRatio,
@@ -1001,6 +1009,8 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
       // and its print arms share the repair report cap — one knob, not two.
       store,
       reportMaxLines: config.repairReportMaxLines,
+      // #743: the state verb reports the SAME interval number the runner debounces on.
+      promptPairingMinIntervalSec: config.promptPairingMinIntervalSec,
       save: toolsConfig,
       scheduler,
       enrich,
@@ -1161,7 +1171,7 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
       store: store as unknown as Parameters<typeof makePromptRoundRunner>[0]['store'],
       // #194: every durable row write mirrors to the push transport (order serialized per session).
       pushRow: (session: unknown, sessionId: string) => { pushBar(session, sessionId) },
-      generate: async (session, turnSeq) => {
+      generate: async (session, turnSeq, opts) => {
         // The live session object carries the events; this is the same read the archive door uses, and it
         // is payload-bearing. The GOAL is folded from those events so a suggestion cannot ignore the
         // purpose it is supposed to advance — the maintainer's rule that the two compose.
@@ -1175,7 +1185,7 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
           cwd: (session as { header?: { cwd?: string } }).header?.cwd ?? '',
           events,
           goalDirective: goalDirectiveOf(goal),
-        })
+        }, opts?.fresh === true ? { fresh: true } : undefined)
         // Built as an object with ONLY the keys that hold a value: `exactOptionalPropertyTypes` is on, so
         // `quiet: undefined` is not the same as omitting `quiet`, and a spread that always writes the key
         // would not compile — which is the right outcome, because the runner branches on presence.
@@ -1196,6 +1206,9 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
       // #723: step-boundary pairing cadence, floored at 30 s by the reader (a knob set to
       // 1 cannot turn the auxiliary plane into a hammer against the suggestion model).
       pairingIntervalMs: () => Math.max(30, config.promptPairingMinIntervalSec) * 1000,
+      // #743: the cadence is OPT-IN — the default contract steers each round exactly once.
+      // ONE predicate shared with the verb and the status (#505 pattern), never a second reading.
+      stepPairing: () => prompt.stepPairing().enabled,
       setTimer: (fn: () => void, ms: number) => { const t = setTimeout(fn, ms); return { cancel: () => { clearTimeout(t) } } },
       now: () => new Date().toISOString(),
       // THREE sinks, because every one of them has been the only surviving copy of an answer:
@@ -1224,8 +1237,15 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
         // #532: "a human took the wheel" must mean a HUMAN typed — since #522 the loop's OWN fired
         // prompts are user-kind user/messages, and without this exclusion autorun disarmed itself
         // after its first fire. The id prefix is the producer identity; humans never mint it.
+        // #743: the prefix check is the shared predicate now — the cache key and the director-input
+        // cut ask the same question, and three inline copies are three drift chances (#59).
         if (event?.type === 'user/message' && event.data?.source?.kind === 'user'
-          && !String((event.data as { id?: unknown })?.id ?? '').startsWith(SUGGESTED_ID_PREFIX)) promptBar.disarmHuman(session.id, session)
+          && !isSuggestedProducer((event.data ?? {}) as Record<string, unknown>)) promptBar.disarmHuman(session.id, session)
+        // #743: round identity for the sameness gate — a new turn clears the loop's last-steered-text
+        // memory, so the NEXT round is owed its own steer even when the directive text repeats.
+        // Consumer pinned by the #743 row in prompt-goal-interplay.test.ts (the F12 standing gate:
+        // a predicate without a wired consumer is documentation, not a gate).
+        if (event?.type === 'turn/start') promptLoop.noteRound(session.id)
         // Sighted, not assumed. Whether this listener is invoked at all is the question that has been
         // unanswered for a day, and `ctx.logger` answers it only inside a home the rig deletes. stderr is
         // captured by the boot's server log, so the answer survives the leg (#61).

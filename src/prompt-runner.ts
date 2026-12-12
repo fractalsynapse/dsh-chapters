@@ -71,7 +71,9 @@ export interface PromptRunnerDeps {
   /** Session eligibility: root, interactive, preset-mounted. Headless children never pay the call. */
   eligible: (session: { id: string; header?: Record<string, unknown> }) => boolean
   store: { mutate(sessionId: string, fn: (state: SessionState) => SessionState): Promise<unknown> }
-  generate: (session: { id: string; header?: Record<string, unknown> }, turnSeq: number) => Promise<GenerateOutcome>
+  /** #743: `opts.fresh` marks the cadence re-derivation's ask — the surface skips its cache READ
+   *  (a re-derive is by definition generated after the round's latest steps). */
+  generate: (session: { id: string; header?: Record<string, unknown> }, turnSeq: number, opts?: { fresh?: boolean }) => Promise<GenerateOutcome>
   /**
    * Called after a `ready` offer is durably written, with the state as written. The autorun loop rides this
    * rather than polling the row: firing on a persisted offer is what makes "the offer the human would have
@@ -97,6 +99,10 @@ export interface PromptRunnerDeps {
   /** #723: minimum ms between PAIRING generations inside one running round (step
    *  boundaries re-derive fresh steers for rounds that outlive their first suggestion). */
   pairingIntervalMs?: (() => number) | undefined
+  /** #743: is the step-boundary cadence ENABLED? Default OFF (absent dep reads as off) — each
+   *  goal round is steered once by its round-start suggestion (maintainer ruling 2026-12-11,
+   *  superseding #723's always-on cadence). One predicate, shared with the verb and status (#505). */
+  stepPairing?: (() => boolean) | undefined
   /** #723: injectable epoch clock for the pairing interval (tests); defaults to Date.now. */
   clock?: (() => number) | undefined
   /** #583: injectable timer for the re-decide backoff (tests arm a fake queue; the wiring uses setTimeout). */
@@ -192,10 +198,10 @@ export function makePromptRoundRunner(deps: PromptRunnerDeps): (session: { id: s
       })
     }, waitMs)
   }
-  const runAttempt = async (session: { id: string; header?: Record<string, unknown> }, turnSeq: number): Promise<void> => {
+  const runAttempt = async (session: { id: string; header?: Record<string, unknown> }, turnSeq: number, fresh?: boolean): Promise<void> => {
     const id = session.id
     try {
-      const out = await deps.generate(session, turnSeq)
+      const out = await deps.generate(session, turnSeq, fresh === true ? { fresh: true } : undefined)
       if (out.ok && typeof out.text === 'string' && out.text !== '') {
         // Classified HERE, at the moment of authorship: intent is a property of the durable offer, so the
         // bar, the `state` verb and the loop read the same fact instead of re-parsing the text three ways
@@ -302,15 +308,22 @@ export function makePromptRoundRunner(deps: PromptRunnerDeps): (session: { id: s
         })
         return
       }
-      // #723 (maintainer ruling 2026-12-04): a long round must not be a one-steer story.
-      // At every STEP boundary of a RUNNING goal-driven round, if the pairing interval
-      // elapsed and nothing is in flight, re-derive a FRESH suggestion (generated after
-      // the round's latest steps — the freshness rule) and let it steer the same round
-      // through the loop's existing gate. Never stacked; never paid when no goal drives.
+      // #723 (maintainer ruling 2026-12-04), made OPT-IN by #743 (maintainer ruling 2026-12-11:
+      // the DEFAULT is one steer per round — the live SAIP session showed the always-on cadence
+      // re-steering near-identical advice every ~2 minutes inside one unfinished turn). At every
+      // STEP boundary of a RUNNING goal-driven round, IF the cadence is enabled AND the human's
+      // loop is armed (#723's own ruling text said "and autorun armed"; the shipped handler never
+      // consulted it — claims kept landing after the maintainer disarmed at 21:32:09), IF the
+      // pairing interval elapsed and nothing is in flight, re-derive a FRESH suggestion
+      // (cache-read bypassed — freshness as of the round's latest steps is the point) and let it
+      // steer the same round through the loop's existing gates (one-per-turnSeq AND the #743
+      // sameness gate: identical advice is suppressed loudly, never re-sent).
       if (ev?.type === 'step/end' && typeof ev.seq === 'number') {
         if (!deps.enabled() || !deps.eligible(session)) return
         const sid = session.id
         if (deps.goalDriving?.(sid) !== true) return
+        if (deps.stepPairing?.() !== true) return
+        if (deps.armed?.(sid) !== true) return
         const interval = deps.pairingIntervalMs?.() ?? 120_000
         const nowMs = (deps.clock ?? (() => Date.now()))()
         const prev = lastPairingAt.get(sid) ?? 0
@@ -326,9 +339,9 @@ export function makePromptRoundRunner(deps: PromptRunnerDeps): (session: { id: s
           })
           if (!claim) return
           lastPairingAt.set(sid, nowMs)
-          deps.log?.(`prompt: pairing re-derives at the step boundary for ${sid} (turn ${String(stepSeq)}) — a fresh steer is due for the running round (#723)`)
+          deps.log?.(`prompt: pairing re-derives at the step boundary for ${sid} (turn ${String(stepSeq)}) — a fresh steer is due for the running round (#723, opt-in per #743)`)
           deps.pushRow?.(session, sid)
-          await runAttempt(session, stepSeq)
+          await runAttempt(session, stepSeq, true)
         })
         return
       }
