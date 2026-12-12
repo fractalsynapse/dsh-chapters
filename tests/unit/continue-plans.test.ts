@@ -18,6 +18,7 @@ import type { ChapterRecord } from '../../src/archive.ts'
 import type { SessionEventLike } from '../../src/types.ts'
 import type { SessionState } from '../../src/registry.ts'
 import type { ArchiveFs } from '../../src/archive.ts'
+import { loadInstalledKernel } from './installed-kernel.ts'
 
 const CONFIG: ContinueConfig = {
   artifactStoreRoot: '.dsh-chapters',
@@ -227,9 +228,16 @@ test('a continuation while plan mode is ACTIVE seeds the child with its own stat
  * of the real shape"). If the host packages do not resolve, the row says SKIP in its NAME —
  * an unmeasured gate must never look like a passed one (the `host-seed-contract` pattern).
  */
-const kernel = await import('@deepseek-ai/dsh-session').catch(() => null)
+// #745: resolved across BOTH published kernel generations — monolithic (`Session.create` in
+// dsh-session, ≤ 0.2.3-alpha.3 incl. the repo pin) and split (`dsh-session-store.Session.fromData`
+// over `dsh-session-data.ArraySessionData`, ≥ 0.2.3-alpha.4). The four invariants below were
+// re-derived on the installed alpha.4 bytes BEFORE this re-pin (measurements in issue #745 and
+// installed-kernel.ts); vocabulary moved, no product fact inverted (F14: re-pin the name, never
+// weaken the invariant).
+const kernel = await loadInstalledKernel()
+const SKIP_WHY = 'no installed kernel generation resolves — dsh-session (monolithic) or dsh-session-store + dsh-session-data (split)'
 
-test(`${kernel === null ? 'SKIP' : 'RUN'} — the real kernel ADMITS the plan-mode seed the birth path emits`, { skip: kernel === null ? '@deepseek-ai/dsh-session not installed' : false }, async () => {
+test(`${kernel === null ? 'SKIP' : 'RUN'} — the real kernel ADMITS the plan-mode seed the birth path emits`, { skip: kernel === null ? SKIP_WHY : false }, async () => {
   assert.ok(kernel !== null)
   const h = harness()
   const r = await continueWith(h.ports)
@@ -240,29 +248,32 @@ test(`${kernel === null ? 'SKIP' : 'RUN'} — the real kernel ADMITS the plan-mo
   const built = seed.map((e, i) => ({ ...e, time: 1_794_600_000_000 + i }))
   let session
   try {
-    session = kernel.Session.create(kernel.SessionId('ch-338-admission'), built as never, undefined, 0)
+    session = kernel.create('ch-338-admission', built)
   } catch (error) {
-    assert.fail(`the installed kernel refused the birth path's own seed: ${(error as Error).message}`)
+    assert.fail(`the installed kernel (${kernel.generation}) refused the birth path's own seed: ${(error as Error).message}`)
   }
-  // It admitted it — and our event is at index 0, with the kernel's own marker after it.
+  // It admitted it — and our event is at index 0, with the kernel's own marker after it
+  // (measured on BOTH generations: monolithic rc.5 and split alpha.4, log length 2).
   const log = session.snapshotEvents()
   assert.equal(log[0]?.type, 'plan/mode', 'the seeded state event is seed[0]')
   assert.equal(log[0]?.seq, 0, 'at seq 0')
   assert.ok(log.length > 1, 'the kernel appended its own setup events after the seed, as measured')
   // Log-only: the child is gated, not handed the event in context.
   assert.deepEqual([...session.surface.nodes], [], 'a seeded plan/mode must not become a surface node')
-  assert.equal(kernel.KNOWN_SESSION_EVENT_TYPES.has(String(seed[0]!.type)), true, 'plan/mode is still kernel-known')
-  assert.equal(kernel.isSurfaceEligibleType(String(seed[0]!.type)), false,
+  assert.equal(kernel.knownEventTypes?.has(String(seed[0]!.type)), true, 'plan/mode is still kernel-known')
+  assert.equal(kernel.isSurfaceEligibleType?.(String(seed[0]!.type)), false,
     'the kernel made plan/mode surface-eligible: a seeded child would now carry it in context')
 })
 
-test(`${kernel === null ? 'SKIP' : 'RUN'} — the kernel still refuses a non-contiguous seed (the #338 regression, red where anyone looks)`, { skip: kernel === null ? '@deepseek-ai/dsh-session not installed' : false }, async () => {
+test(`${kernel === null ? 'SKIP' : 'RUN'} — the kernel still refuses a non-contiguous seed (the #338 regression, red where anyone looks)`, { skip: kernel === null ? SKIP_WHY : false }, async () => {
   assert.ok(kernel !== null)
   // Control: proves the row above is not vacuously green. seq 1 at index 0 is the exact shape
-  // #319 left behind, and it must still be refused by the installed kernel.
-  const bad = [{ type: 'plan/mode', seq: 1, time: 1_794_600_000_000, data: { active: true } }]
+  // #319 left behind, and it must still be refused by the installed kernel — the split
+  // generation refuses with the SAME message (measured on alpha.4: "seed event at index 0 has
+  // seq 1 (expected 0); seed must be contiguous from 0", thrown by checkSessionLog).
+  const bad: Record<string, unknown>[] = [{ type: 'plan/mode', seq: 1, time: 1_794_600_000_000, data: { active: true } }]
   assert.throws(
-    () => kernel.Session.create(kernel.SessionId('ch-338-control'), bad as never, undefined, 0),
+    () => kernel.create('ch-338-control', bad),
     /contiguous from 0|index 0 has seq 1/,
     'the kernel stopped enforcing seed contiguity — update the contract, do not silently rely on it')
 })
