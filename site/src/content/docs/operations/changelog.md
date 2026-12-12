@@ -27,6 +27,18 @@ at once (#723's race fix stands); the #700 absolutes are untouched. The journey 
 release that steers one round twice with the same directive or claims a cadence generation while
 the loop is disarmed.
 
+And the nightly host matrix finally measures the upstream kernel split instead of reddening on it
+(#745). `0.2.3-alpha.4` rebuilt `@deepseek-ai/dsh-session` into a types-only package and moved the
+concrete `Session` class to `dsh-session-store` — six nightlies red on `undefined.create` before the
+four kernel drift guards were re-derived against the installed alpha.4 bytes (every invariant
+SURVIVES: plan/mode seed admission, contiguity refusal, plain-seq nodes, the derive mapping — the
+#661 vocabulary class, not a product break) and re-pinned through a dual-generation resolver:
+monolithic for hosts ≤ 0.2.3-alpha.3, split for ≥ 0.2.3-alpha.4, honest SKIP when neither resolves.
+Measured in isolated cells: `0.2.3-alpha.4` and `0.3.0-alpha.1` both `unit: pass 1680 / fail 0`,
+rows RUN, not SKIP. Riding along: the refresh-handoff compare link (a literal `{owner}/{repo}` since
+11/29) now names the real repository, and a red matrix leg echoes a bounded assertion excerpt to the
+CI log — the next triage is a log read, not a registry-tarball probe.
+
 ### 0.2.82 — 2026-12-04 · long rounds stay paired: repeated fresh steers at step boundaries (#723)
 
 Your live SAIP session exposed the pairing's blind spot with brutal precision: a round started,
