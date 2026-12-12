@@ -112,6 +112,15 @@ test('#743: a delivered [steer] is conversation but never the human turn — the
   assert.ok(input.includes('Earlier suggestion (plugin-authored, ALREADY DELIVERED — never re-issue it): [steer] Run the full test suite.'),
     'our own steer renders under its own label —')
   assert.ok(!input.includes('Human: [steer]'), '— and NEVER as a human request (the anchoring that produced the duplicates)')
+  assert.ok(input.includes('Messages labeled [steer] or [auto] are suggestions this bar ALREADY DELIVERED'),
+    'with a suggestion in the block, the never-re-issue rule rides the same input')
+  // The canonical-bytes contract: a block that never carried a plugin suggestion carries no
+  // rule about them — the prompt corpus tapes anchor on those bytes, and the re-anchor is
+  // reserved for sessions that actually steer (#743).
+  const plain = buildSuggestInput({ title: 'S', chapters: [], lastTurn: [{ role: 'user', text: 'hi' }, { role: 'assistant', text: 'yo' }] }, 4000, 240)
+  assert.ok('input' in plain)
+  assert.ok(!(plain as { input: string }).input.includes('Messages labeled [steer] or [auto]'),
+    'no suggested entries ⇒ no never-re-issue sentence — the byte change stays scoped to steered sessions')
 })
 
 // ---------------------------------------------------------------- input assembly
