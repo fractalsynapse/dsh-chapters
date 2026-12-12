@@ -161,5 +161,7 @@ test('#532: the disarm listener excludes suggested- ids — code-shaped, one sit
   const code = idx.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n')
   assert.equal(code.split('promptBar.disarmHuman(').length - 1, 1, 'ONE disarm site — no second listener that could re-introduce the landmine')
   const site = code.slice(code.indexOf("event?.type === 'user/message' && event.data?.source?.kind === 'user'"), code.indexOf('promptBar.disarmHuman('))
-  assert.ok(site.includes('startsWith(SUGGESTED_ID_PREFIX)'), 'the exclusion predicate rides the same condition as the kind check')
+  // #743: the inline prefix check became the shared predicate — the cache key and the director-input
+  // cut ask the same question, and three inline copies are three drift chances (#59).
+  assert.ok(site.includes('isSuggestedProducer('), 'the exclusion predicate rides the same condition as the kind check')
 })

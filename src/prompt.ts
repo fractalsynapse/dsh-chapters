@@ -21,6 +21,7 @@
  */
 import { textOfBlocks } from './log-shape.ts'
 import { isHumanAuthored, screenConversation, stripReminderSpans } from './injections.ts'
+import { isSuggestedProducer } from './prompt-loop.ts'
 import { isActiveChapter, type SessionState } from './registry.ts'
 import type { SessionEventLike } from './types.ts'
 
@@ -44,6 +45,19 @@ export function effectiveRoundsCap(settingVal: string | undefined | null, config
   return Number.isInteger(configVal) && (configVal as number) > 0
     ? { cap: configVal as number, source: 'config' }
     : { cap: 0, source: 'config' }
+}
+
+// #743: the step-boundary cadence rides the SAME settings mechanism (maintainer ruling
+// 2026-12-11: default once per round; the repeated cadence is OPT-IN for long rounds).
+export const STEP_PAIRING_SETTING_KEY = 'prompt.stepPairing'
+
+/** #743: effective step-cadence switch, precedence override > config; default OFF.
+ *  One pure predicate for the runner gate, the verb and the status — never three readings (#505). */
+export function effectiveStepPairing(settingVal: string | undefined | null, configVal: boolean | undefined): { enabled: boolean; source: 'override' | 'config' } {
+  const raw = (settingVal ?? '').trim().toLowerCase()
+  if (raw === 'on') return { enabled: true, source: 'override' }
+  if (raw === 'off') return { enabled: false, source: 'override' }
+  return { enabled: configVal === true, source: 'config' }
 }
 
 export interface PromptRoute { provider: string; model: string }
@@ -74,6 +88,9 @@ export interface PromptConfig {
   model: string
   /** #505: config fallback for the rounds cap; 0 or absent = unlimited (the shipped default). */
   maxRounds?: number | undefined
+  /** #743: config default for the step-boundary pairing cadence; absent/false = OFF (the shipped
+   *  default — each goal round is steered once by its round-start suggestion). */
+  stepPairing?: boolean | undefined
   /** hard total budget on the assembled input slice. */
   contextChars: number
   /** cap on the accepted recommendation; over-cap is invalid, never truncated. */
@@ -119,7 +136,14 @@ export interface PromptSurface {
   roundsCap(): { cap: number; source: 'override' | 'config' }
   /** #505: stored override ('unlimited' | positive int string | '' = fall to config). */
   setRoundsCap(v: string | null): Promise<void>
-  suggest(session: SuggestSession): Promise<PromptSuggestionResult>
+  /** #743: the EFFECTIVE step-boundary pairing cadence switch with its source. Default OFF:
+   *  each goal round is steered once, by the suggestion generated as the round opens (#709). */
+  stepPairing(): { enabled: boolean; source: 'override' | 'config' }
+  /** #743: stored override ('on' | 'off' | null = fall to config). */
+  setStepPairing(v: string | null): Promise<void>
+  /** #743: `fresh: true` is the cadence re-derivation's ask — skip the cache READ (a re-derive is
+   *  by definition generated after the round's latest steps); the write still lands. */
+  suggest(session: SuggestSession, opts?: { fresh?: boolean }): Promise<PromptSuggestionResult>
   /** #113: the Suggested Next Step bar's server-side access — the row plus the process-local loop flags. */
   bar?: import('./prompt-state.ts').PromptBarAccess
   /** #188: the EFFECTIVE caps with their sources, so an output can state the number it validated
@@ -171,7 +195,13 @@ export function tailFromEvents(events: SessionEventLike[]): TailEntry[] {
       // injections.ts deliberately keeps subagent-settled notices, agent-message relays, plan-mode
       // flips and chapters' own offers as conversation. Anything downstream that asks "where did the
       // human's turn begin?" must not mistake one of those for the request.
-      if (text !== '') out.push({ role: 'user', text, human: isHumanAuthored(data) })
+      // #743: the plugin's OWN delivered suggestions are the sharpest case — they ride the human lane
+      // by design (#522), so without the producer check the director's "Last turn" started at our own
+      // previous [steer] rendered as "Human:", and the model chained on its own advice (measured live:
+      // near-identical re-steers two minutes apart, issue link drifting #196 → #403). They stay in the
+      // tail as conversation — labeled as what they are — and can never be the cut point.
+      const suggested = isSuggestedProducer(data)
+      if (text !== '') out.push({ role: 'user', text, human: isHumanAuthored(data) && !suggested, ...(suggested ? { suggested: true } : {}) })
     } else if (ev.type === 'assistant/message') {
       const message = (data.message ?? data) as Record<string, unknown>
       const text = stripReminderSpans(textOfBlocks(message.content)).text.trim()
@@ -251,7 +281,12 @@ export function resolvePromptLimits(input: {
  * `human` is true only for a message the human actually typed. Role 'user' alone does not say that:
  * `injections.ts` deliberately keeps some narration as conversation, and #340 needs the difference.
  */
-export interface TailEntry { role: 'user' | 'assistant'; text: string; human?: boolean }
+export interface TailEntry {
+  role: 'user' | 'assistant'; text: string; human?: boolean
+  /** #743: plugin-authored ([steer]/[auto]) — conversation, but never a human request and never
+   *  the "Last turn" cut point; the assembly renders it under its own label. */
+  suggested?: boolean
+}
 
 /**
  * The LAST turn, whole (#188): from the final human request through every assistant text that
@@ -287,8 +322,10 @@ export interface SuggestFacts {
   title?: string | undefined
   /** The ancestor path's chapters, oldest first, each with its plots (#188). */
   chapters: ChapterHistoryEntry[]
-  /** The last turn whole: the human's request through the final response (#188 — never sliced). */
-  lastTurn: { role: 'user' | 'assistant'; text: string }[]
+  /** The last turn whole: the human's request through the final response (#188 — never sliced).
+   *  #743: `suggested` marks the plugin's own delivered suggestions inside the block — rendered
+   *  under their own label, never as "Human:". */
+  lastTurn: { role: 'user' | 'assistant'; text: string; suggested?: boolean }[]
 }
 
 /**
@@ -373,7 +410,13 @@ export function buildSuggestInput(
   chaptersShare: number = DEFAULT_CHAPTERS_SHARE,
 ): { input: string } | { refusal: string } {
   const head = 'You are the second reader of a DSH session — a model that DEFINES the next step and never executes it.'
-  const replyRules = `Write the ONE next prompt the human should paste into the composer. It MUST be a message the WORKER MODEL in this session receives and can act on with its own tools, files, and commands. The test: if this exact text arrived as a user message in the worker's context, could the worker act on it directly? Sentences only the human could perform — typing a slash command the host intercepts, opening a UI, clicking this bar, choosing between options — are wrong; the live failure this forbids was "run /chapters-prompt suggest and report the output". Telling the model to run tests, execute commands, fix a file, or investigate is exactly right ('run the tests', 'fix the flake in X first'); advice to the user ('you should consider', 'I recommend') and echoing the conversation's last instruction are not. It must also be FORWARD: name a next step that has NOT YET BEGUN — never a restatement of the work this session is already doing. A live sample failed exactly this, proposing "Create the #273 echo-adjacency issue and run the pre-change sampler" while the issue was filed and the sampler running; describing the in-flight task is a mirror, not a director. The same trap in the archive's clothing: a live generator offered "Check whether bash-32 has completed the 0.2.26 release chain" only because an archived chapter quoted that work as an OPEN REQUEST — quoted past phrasing is not current state; a step the chapter history describes as dispatched, merged, published, or awaited is PAST, not next. If the session is mid-task, recommend what comes AFTER that task lands — its verification, its follow-up — or a different line of work the latest state plainly calls for. A single imperative request; plain text; at most ${maxChars} characters; no preamble, no quotes, no markdown; it must follow from the latest state and advance the session's actual work — propose nothing already done. Reply with ONLY that prompt. The GOAL: prefix is legal ONLY when the goal block above names an ACTIVE goal and this step re-cuts that objective (only the human can send those; autorun will not). With no active goal named, NEVER use the prefix — not for wording about closing out, completing, or ending a purpose; proposing to "close out this release cycle" stamped GOAL: in a session with no goal is the live mis-stamp this forbids. An ordinary next step takes no prefix even when a goal is active.`
+  // #743: the never-re-issue rule rides the input ONLY when the block actually carries
+  // plugin-authored suggestions — a rule describing scaffolding that is not there is noise,
+  // and conditional inclusion keeps the canonical bytes for every session that never steered
+  // (the prompt corpus tapes anchor on them; a re-anchor is reserved for a real prompt change).
+  const hasSuggested = facts.lastTurn.some((m) => m.suggested === true)
+  const NO_REISSUE_RULE = 'Messages labeled [steer] or [auto] are suggestions this bar ALREADY DELIVERED, not human requests: never re-issue one — the work it named is in flight or done, so recommend what comes AFTER it. '
+  const replyRules = `Write the ONE next prompt the human should paste into the composer. It MUST be a message the WORKER MODEL in this session receives and can act on with its own tools, files, and commands. The test: if this exact text arrived as a user message in the worker's context, could the worker act on it directly? Sentences only the human could perform — typing a slash command the host intercepts, opening a UI, clicking this bar, choosing between options — are wrong; the live failure this forbids was "run /chapters-prompt suggest and report the output". Telling the model to run tests, execute commands, fix a file, or investigate is exactly right ('run the tests', 'fix the flake in X first'); advice to the user ('you should consider', 'I recommend') and echoing the conversation's last instruction are not. ${hasSuggested ? NO_REISSUE_RULE : ''}It must also be FORWARD: name a next step that has NOT YET BEGUN — never a restatement of the work this session is already doing. A live sample failed exactly this, proposing "Create the #273 echo-adjacency issue and run the pre-change sampler" while the issue was filed and the sampler running; describing the in-flight task is a mirror, not a director. The same trap in the archive's clothing: a live generator offered "Check whether bash-32 has completed the 0.2.26 release chain" only because an archived chapter quoted that work as an OPEN REQUEST — quoted past phrasing is not current state; a step the chapter history describes as dispatched, merged, published, or awaited is PAST, not next. If the session is mid-task, recommend what comes AFTER that task lands — its verification, its follow-up — or a different line of work the latest state plainly calls for. A single imperative request; plain text; at most ${maxChars} characters; no preamble, no quotes, no markdown; it must follow from the latest state and advance the session's actual work — propose nothing already done. Reply with ONLY that prompt. The GOAL: prefix is legal ONLY when the goal block above names an ACTIVE goal and this step re-cuts that objective (only the human can send those; autorun will not). With no active goal named, NEVER use the prefix — not for wording about closing out, completing, or ending a purpose; proposing to "close out this release cycle" stamped GOAL: in a session with no goal is the live mis-stamp this forbids. An ordinary next step takes no prefix even when a goal is active.`
   // #379: the chapter block gets its OWN cap, as a share of the budget, independent of whether the
   // whole assembly would fit. Until now the block could grow to consume everything the window allowed,
   // and on a 1M-token route `contextChars` is ~2,000,000 chars — so the director was handed megabytes of
@@ -419,7 +462,12 @@ export function buildSuggestInput(
   ]
   const lastTurnItems: string[] = facts.lastTurn.length > 0
     ? ['## Last turn (request through final response)',
-      ...facts.lastTurn.map((m) => m.role === 'user' ? 'Human: ' + m.text : 'Assistant: ' + m.text)]
+      // #743: a plugin-authored suggestion inside the block is labeled as one — rendering it
+      // "Human:" taught the director to treat our own last steer as the newest request and
+      // re-issue it (the live SAIP duplicate-steer loop).
+      ...facts.lastTurn.map((m) => m.role === 'user'
+        ? (m.suggested === true ? 'Earlier suggestion (plugin-authored, ALREADY DELIVERED — never re-issue it): ' + m.text : 'Human: ' + m.text)
+        : 'Assistant: ' + m.text)]
     : ['## Last turn (empty)']
   const dropNote = (dropOldest: number): string =>
     `(older chapters dropped to fit the ${budgetChars}-char budget: ${dropOldest} chapter(s) — the recent trajectory leads)`
@@ -520,16 +568,25 @@ export function validateSuggestion(raw: string, maxChars: number): { ok: true; t
  * and a turn still cannot generate three suggestions — while anything the human says (including a
  * message spliced into the running turn) advances the second half and retires the offer. A restart
  * simply loses the cache: it is a convenience, never truth.
+ *
+ * #743: a message the PLUGIN authored ([steer]/[auto], the `suggested-` id prefix) is NOT a human
+ * turn for this key. Counting it made every delivered steer invalidate the cache at the moment of
+ * delivery — the self-feeding loop measured live on session cd372e57 (2026-12-11): steer → miss →
+ * a real ~5 s model call regenerating the same advice, anchored on our own steer as the "latest
+ * human request" → steer again, every interval, for as long as the round ran.
  */
 export interface SuggestCacheEntry { text: string, seq: number, humanSeq: number }
 
 /** The newest seq of a HUMAN-authored `user/message`, or -1. Distinct from `turn/end`: a message the
- *  human sent has no boundary yet. */
+ *  human sent has no boundary yet. #743: plugin-authored suggestions ride the human lane but are not
+ *  human turns — `isSuggestedProducer` is the ONE predicate that tells them apart (#532). */
 export function lastHumanTurnSeq(events: readonly SessionEventLike[]): number {
   let seq = -1
   for (const ev of events) {
     if (ev.type !== 'user/message') continue
-    if (!isHumanAuthored((ev.data ?? {}) as Record<string, unknown>)) continue
+    const data = (ev.data ?? {}) as Record<string, unknown>
+    if (!isHumanAuthored(data)) continue
+    if (isSuggestedProducer(data)) continue
     if (typeof ev.seq === 'number' && ev.seq > seq) seq = ev.seq
   }
   return seq
@@ -627,8 +684,16 @@ export function createPromptSurface(deps: PromptDeps): PromptSurface {
     async setRoundsCap(v) {
       await deps.putSetting(ROUNDS_SETTING_KEY, v ?? '')
     },
+    stepPairing() {
+      // #743: ONE resolution for the runner gate, the verb and the status — the #505 pattern.
+      return effectiveStepPairing(deps.getSetting(STEP_PAIRING_SETTING_KEY), deps.config.stepPairing)
+    },
+    async setStepPairing(v) {
+      if (v === null) await deps.deleteSetting(STEP_PAIRING_SETTING_KEY)
+      else await deps.putSetting(STEP_PAIRING_SETTING_KEY, v)
+    },
 
-    async suggest(session) {
+    async suggest(session, opts) {
       const { spec } = effective()
       if (spec === '') return refuse('prompt suggestions are off — enable with /chapters-prompt model <provider/model>', true)
       const events = session.events
@@ -643,9 +708,14 @@ export function createPromptSurface(deps: PromptDeps): PromptSurface {
       if (!tail.some((m) => m.role === 'assistant')) return refuse('nothing to recommend yet — no completed assistant turn', true)
       // #340: BOTH halves must match. The turn boundary alone was stable across a new human message,
       // which is how a mid-turn `/chapters-prompt suggest` returned the previous turn's offer.
+      // #743: a cadence re-derivation (opts.fresh) is BY DEFINITION a fresh ask — generated after the
+      // round's latest steps — so it skips the cache READ. It still WRITES: the bar and later reads
+      // see the newest advice. The default path keeps the cache exactly as #113/#340 drew it.
       const humanSeq = lastHumanTurnSeq(events)
-      const fresh = cache.get(session.id)
-      if (fresh !== undefined && fresh.seq === turnSeq && fresh.humanSeq === humanSeq) return { ok: true, text: fresh.text }
+      if (opts?.fresh !== true) {
+        const cached = cache.get(session.id)
+        if (cached !== undefined && cached.seq === turnSeq && cached.humanSeq === humanSeq) return { ok: true, text: cached.text }
+      }
       const pending = inflight.get(session.id)
       if (pending !== undefined) return await pending
       const job = run(session, { seq: turnSeq, humanSeq }).finally(() => { inflight.delete(session.id) })
