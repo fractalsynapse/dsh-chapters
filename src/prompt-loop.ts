@@ -75,6 +75,9 @@ export interface PromptLoop {
   maybeFire(sessionId: string, state: PromptSuggestionState, goal?: GoalSignal | null): boolean
   /** `agent/created` and mount parity with the host driver: nothing arrives armed. */
   reset(sessionId: string): void
+  /** #743: a turn STARTED — clear the per-round sameness memory so the new round is owed its
+   *  own steer even when the directive text repeats. Wired from the session/event listener. */
+  noteRound(sessionId: string): void
   /** The live goal signal, exposed so the door can pass it at the moment of firing (never a cached copy). */
   goalSignal(sessionId: string): GoalSignal | null
   /** #709: is a goal DRIVING right now — active AND armed, the one predicate the fire
@@ -85,13 +88,16 @@ export interface PromptLoop {
 }
 
 export function makePromptLoop(deps: PromptLoopDeps): PromptLoop {
-  interface Slot { armed: AutorunFlag; fired: number; firedFor: number | null; steeredFor: number | null }
+  interface Slot { armed: AutorunFlag; fired: number; firedFor: number | null; steeredFor: number | null; steeredText: string | null }
   const slots = new Map<string, Slot>()
   const slot = (id: string): Slot => {
     let s = slots.get(id)
-    if (s === undefined) { s = { armed: 'disarmed', fired: 0, firedFor: null, steeredFor: null }; slots.set(id, s) }
+    if (s === undefined) { s = { armed: 'disarmed', fired: 0, firedFor: null, steeredFor: null, steeredText: null }; slots.set(id, s) }
     return s
   }
+  // #743: the sameness gate's normalization — the same rule deliveredOffer uses (#289):
+  // exact match after case/whitespace folding. Fuzzy similarity would invent suppressions.
+  const normText = (t: string): string => t.toLowerCase().replace(/\s+/g, ' ').trim()
   const note = (m: string): void => { deps.log?.(m) }
   let steerWarned = false
 
@@ -153,6 +159,16 @@ export function makePromptLoop(deps: PromptLoopDeps): PromptLoop {
             return false
           }
           if (state.turnSeq !== null && s.steeredFor !== state.turnSeq && deps.running !== undefined && deps.running(id) === true) {
+            // #743: the sameness gate — a round is never steered twice with the SAME directive.
+            // Per-round memory (noteRound clears it at turn/start): the NEXT round is owed its
+            // steer even when the text repeats, but inside one round a re-derivation that
+            // converged on identical advice is suppressed loudly instead of re-sent. Exact
+            // normalized match only — fuzzy similarity would invent suppressions (#289's rule).
+            const norm = normText(state.text)
+            if (s.steeredText !== null && s.steeredText === norm) {
+              deps.log?.(`prompt: NOT steering for ${id} — identical to this round's last delivered steer; the round already has the directive (#743)`)
+              return false
+            }
             // mark AFTER delivery: a steer that throws (agent handle gone) must leave the offer
             // re-deliverable, not consumed-without-effect.
             try {
@@ -162,6 +178,7 @@ export function makePromptLoop(deps: PromptLoopDeps): PromptLoop {
               return false
             }
             s.steeredFor = state.turnSeq
+            s.steeredText = norm
             // #718: delivery happened — retire the row through the wiring (the runner owns row
             // writes; the loop only reports). A failed steer never reaches this line.
             deps.offerDelivered?.(id, state.turnSeq)
@@ -175,6 +192,10 @@ export function makePromptLoop(deps: PromptLoopDeps): PromptLoop {
           return false
         }
         s.armed = 'disarmed'
+        // #743: the halt ABORTS the running round (a host-initiated pause does that — the #700
+        // comment in prompt-runner cites it), so the round-scoped sameness memory dies with it:
+        // a replayed goal's fresh round is owed its steer even when the directive text repeats.
+        s.steeredText = null
         deps.onRefuse?.(id)
         deps.log?.(`prompt: NOT firing for ${id} — the goal is stopped (${goal.phase}/${goal.activation ?? 'unknown'}); the loop halts with the goal, no human keystroke needed (#697)`)
         return false
@@ -229,8 +250,14 @@ export function makePromptLoop(deps: PromptLoopDeps): PromptLoop {
       return g !== null && goalDriverOwnsTheTurn(g)
     },
 
+    noteRound(id) {
+      // #743: a new turn opens — the sameness gate is PER ROUND, so the text memory clears.
+      // steeredFor stays: it is keyed by the offer's own turnSeq and self-manages.
+      slot(id).steeredText = null
+    },
+
     reset(id) {
-      slots.set(id, { armed: 'disarmed', fired: 0, firedFor: null, steeredFor: null })
+      slots.set(id, { armed: 'disarmed', fired: 0, firedFor: null, steeredFor: null, steeredText: null })
     },
   }
 }
@@ -268,6 +295,18 @@ export const AUTO_PREFIX = '[auto] '
 // this prefix; #522 moved the kind to 'user' for visibility, and this constant is what keeps the
 // authority semantics honest: visible as conversation, invisible as authorization.
 export const SUGGESTED_ID_PREFIX = 'suggested-'
+
+/**
+ * #743: the producer identity as ONE PREDICATE. Three readers need "is this a message the
+ * plugin authored, not a human keystroke": the suggest cache's human-seq key (a delivered
+ * [steer] used to invalidate it — the self-feeding loop measured live: steer → miss →
+ * regenerate the same advice → steer), the director input's last-human cut (#340), and the
+ * disarm listener (#532, previously an inline prefix check). Three inline checks are three
+ * drift chances (#59); humans never mint the prefix.
+ */
+export function isSuggestedProducer(data: Record<string, unknown>): boolean {
+  return String(data.id ?? '').startsWith(SUGGESTED_ID_PREFIX)
+}
 
 export const STEER_PREFIX = '[steer] '
 

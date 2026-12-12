@@ -176,14 +176,19 @@ different purpose, and they are built to run together:
   rather than take another round;
 - with a goal ACTIVE and its own driver armed, the GOAL's continuation runs the boundaries — and the
   chapters loop PAIRS with it rather than yielding to it (#709, superseding 0.2.78's offers-only
-  interim): when the loop's fresh suggestion becomes ready minutes into a running round, it is
-  delivered as a `[steer]` message INTO that round through the host's own steer lane
+  interim): **each goal round gets exactly ONE fresh suggestion, generated as the round opens** and
+  delivered seconds later as a `[steer]` message INTO that round through the host's own steer lane
   (`Agent.steer` — insert at the running turn's next step), so the timeline reads goal prompt first,
-  steering suggestion shortly after, separated and both guiding. **Long rounds keep getting steered**
-  (#723): while the same round runs, each step boundary re-derives a FRESH suggestion once a minimum
-  interval has passed (`promptPairingMinIntervalSec`, default 120 s, floored to 30 s) and steers it into
-  that round — a thirteen-hour round is thirteen hours of pairing, not one shot at the opening seconds.
-  Arming the loop while an offer is already waiting acts on it immediately, through the same gate. The chip still reads `goal-driven`
+  steering suggestion shortly after, separated and both guiding. **Once per round is the default**
+  (#743, maintainer ruling 2026-12-11, superseding #723's always-on cadence): a round is never
+  steered twice with the same directive, and the loop's own `[steer]`/`[auto]` messages are never
+  read back to the suggesting model as human requests — the "Last turn" the director reads starts at
+  your real keystroke, and a delivered steer never invalidates the offer cache. For genuinely long
+  rounds a repeated cadence remains available behind **`promptStepPairing` (default OFF)**: only
+  while the goal drives AND autorun is armed, each step boundary past a minimum interval
+  (`promptPairingMinIntervalSec`, default 120 s, floored to 30 s) re-derives a FRESH suggestion —
+  and a suggestion identical to the round's last delivered steer is suppressed loudly instead of
+  re-sent. Arming the loop while an offer is already waiting acts on it immediately, through the same gate. The chip still reads `goal-driven`
   — it names who STARTS the turns, which remains the goal's own rounds. With the goal STOPPED
   (inactive, paused, blocked or complete) the loop HALTS with it at the next boundary and disarms
   itself on the spot; with no goal the loop drives the boundaries itself

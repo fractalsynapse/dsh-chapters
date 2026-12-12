@@ -47,10 +47,11 @@ const until = async (pred: () => boolean, ms = 2000): Promise<void> => {
   assert.ok(pred(), 'the async chain settled too late (or never)')
 }
 
-function world(opts: { enabled?: boolean, eligible?: boolean, outcome?: GenerateOutcome, throws?: boolean, goalDriving?: boolean, pairingMs?: number } = {}) {
+function world(opts: { enabled?: boolean, eligible?: boolean, outcome?: GenerateOutcome, throws?: boolean, goalDriving?: boolean, pairingMs?: number, stepPairing?: boolean, armed?: boolean } = {}) {
   let clockNow = 1_000_000
   const f = fakeStore(freshSession('S'))
   const seen: number[] = []
+  const freshSeen: (boolean | undefined)[] = []
   const logs: string[] = []; const warns: string[] = []; const readies: PromptSuggestionState[] = []
   let calls = 0
   const run = makePromptRoundRunner({
@@ -62,15 +63,17 @@ function world(opts: { enabled?: boolean, eligible?: boolean, outcome?: Generate
     warn: (m) => { warns.push(m) },
     ...(opts.goalDriving === undefined ? {} : { goalDriving: () => opts.goalDriving }),
     ...(opts.pairingMs === undefined ? {} : { pairingIntervalMs: () => opts.pairingMs }),
+    ...(opts.stepPairing === undefined ? {} : { stepPairing: () => opts.stepPairing }),
+    ...(opts.armed === undefined ? {} : { armed: () => opts.armed }),
     clock: () => clockNow,
     onReady: (id, st) => { readies.push(st) },
-    generate: async (_s, turnSeq) => {
-      calls++; seen.push(turnSeq)
+    generate: async (_s, turnSeq, gopts) => {
+      calls++; seen.push(turnSeq); freshSeen.push(gopts?.fresh)
       if (opts.throws === true) throw new Error('stream refused (503)')
       return opts.outcome ?? { ok: true, text: 'Land #114, then cut 0.2.2.' }
     },
   })
-  return { f, run, seen, logs, warns, calls: () => calls, writes: () => f.writes.length, readies: () => readies, advance: (ms: number) => { clockNow += ms } }
+  return { f, run, seen, freshSeen, logs, warns, calls: () => calls, writes: () => f.writes.length, readies: () => readies, advance: (ms: number) => { clockNow += ms } }
 }
 const TURN_END = (seq: number): unknown => ({ type: 'turn/end', seq, data: { turn: 1 } })
 
@@ -407,9 +410,104 @@ test('#700/#709: a start-claimed turn still RE-DECIDES at its boundary — the h
   assert.equal(w.readies()[0]!.status, 'ready', 'the offer rides the gate: stopped goal → halt speaks; driving goal → the steer dedup keeps it silent')
 })
 
-// ─────────────── #723: step-boundary re-derivation for long rounds ───────────────
+// ─────────────── #723 step-boundary re-derivation, made OPT-IN by #743 ───────────────
+// Maintainer ruling 2026-12-11 (superseding #723's always-on cadence): the DEFAULT contract is
+// one steer per round — the suggestion generated as the round opens. The cadence remains for
+// long rounds behind `stepPairing` (default OFF) and runs ONLY while the loop is armed (the
+// #723 ruling's own text; the shipped handler never consulted it — live claims landed at
+// 21:33:53/21:36:07/21:38:34 UTC after the maintainer disarmed at 21:32:09).
 
-test('#723: the step/end arm honors every guard — analyzing, disabled, ineligible, unwired', async () => {
+test('#743 DEFAULT: cadence off means step/end NEVER claims — one steer per round, from the round-start suggestion', async () => {
+  // armed + driving + interval elapsed: the ONLY missing fact is the opt-in switch. Absent dep…
+  const w = world({ goalDriving: true, armed: true, pairingMs: 0 })
+  w.run({ id: 'S' }, { type: 'turn/start', seq: 200, data: { turn: 9 } } as never)
+  await until(() => w.writes() >= 2) // round-start claim + ready — the default pairing is untouched
+  w.advance(10_000)
+  w.run({ id: 'S' }, { type: 'step/end', seq: 205, data: {} } as never)
+  w.run({ id: 'S' }, { type: 'step/end', seq: 210, data: {} } as never)
+  w.advance(10_000)
+  w.run({ id: 'S' }, { type: 'step/end', seq: 215, data: {} } as never)
+  w.run({ id: 'S' }, { type: 'turn/end', seq: 220, data: { turn: 9 } } as never)
+  await until(() => w.calls() >= 1)
+  // chain quiescence: the turn/end skip (start-claimed) proves the chain drained past 215.
+  assert.deepEqual(w.seen, [200], 'no step boundary claimed a generation — the round was steered by its opening suggestion alone')
+  assert.ok(!w.logs.some((l) => l.includes('pairing re-derives')), 'the cadence never announced itself')
+  // …and an explicit false reads the same: the gate is the predicate, not the dep's absence.
+  const w2 = world({ goalDriving: true, armed: true, pairingMs: 0, stepPairing: false })
+  w2.run({ id: 'S' }, { type: 'step/end', seq: 300, data: {} } as never)
+  w2.run({ id: 'S' }, { type: 'turn/end', seq: 305, data: { turn: 2 } } as never)
+  await until(() => w2.calls() >= 1)
+  assert.deepEqual(w2.seen, [305], 'stepPairing:false refuses the arm; only the turn boundary spent')
+})
+
+test('#743 armed gate: cadence ON but the loop DISARMED — zero step claims (the live 21:33:53 defect class)', async () => {
+  const w = world({ goalDriving: true, armed: false, pairingMs: 0, stepPairing: true })
+  w.run({ id: 'S' }, { type: 'turn/start', seq: 200, data: { turn: 9 } } as never)
+  await until(() => w.writes() >= 2)
+  assert.deepEqual(w.seen, [200], 'the round-start pairing still feeds the bar while disarmed (0.2.80 behavior, deliberate)')
+  w.advance(10_000)
+  w.run({ id: 'S' }, { type: 'step/end', seq: 205, data: {} } as never)
+  w.advance(10_000)
+  w.run({ id: 'S' }, { type: 'step/end', seq: 210, data: {} } as never)
+  w.run({ id: 'S' }, { type: 'turn/end', seq: 220, data: { turn: 9 } } as never)
+  await until(() => w.calls() >= 1)
+  assert.deepEqual(w.seen, [200], 'a disarmed loop pays NO cadence calls — #583 economy, #723 ruling text')
+  assert.ok(!w.logs.some((l) => l.includes('pairing re-derives')), 'and nothing was announced')
+})
+
+test('#723/#743: cadence ON + armed — step/end re-derives after the interval, and the ask is FRESH', async () => {
+  const w = world({ goalDriving: true, armed: true, stepPairing: true, pairingMs: 100 })
+  w.run({ id: 'S' }, { type: 'turn/start', seq: 200, data: { turn: 9 } } as never)
+  await until(() => w.writes() >= 2) // start claim + ready
+  assert.equal(w.calls(), 1)
+  w.run({ id: 'S' }, { type: 'step/end', seq: 205, data: {} } as never)
+  w.advance(150)
+  w.run({ id: 'S' }, { type: 'step/end', seq: 210, data: {} } as never)
+  await until(() => w.calls() >= 2)
+  // chain quiescence (#456): claims serialize on the section chain, so the observed call
+  // sequence proves the guards — 200 = round start, 210 = first step past the interval,
+  // and 205 is ABSENT because the debounce rejected it. No sleep, no race to read.
+  assert.deepEqual(w.seen, [200, 210], 'the in-interval boundary claimed nothing; the step claim uses the STEP seq (a turnSeq fresh for steering)')
+  assert.deepEqual(w.freshSeen, [undefined, true], '#743: the cadence ask bypasses the suggest cache READ — a re-derive is by definition fresh as of the latest steps; the round-start ask keeps the cache')
+  await until(() => w.writes() >= 4)
+  assert.ok(w.logs.some((l) => l.includes('pairing re-derives at the step boundary') && l.includes('#723')), 'the re-derivation is named')
+})
+
+test('#723: an in-flight re-derivation is NEVER stacked (one generation per session)', async () => {
+  const { makePromptRoundRunner } = await import('../../src/prompt-runner.ts')
+  let release: (v: unknown) => void = () => undefined
+  const gate = new Promise((res) => { release = res })
+  let calls = 0
+  const row: Record<string, unknown> = {}
+  const store = { mutate: async (_id: string, fn: (r: Record<string, unknown>) => Record<string, unknown>) => { row.promptSuggestion = fn(row).promptSuggestion; return row } }
+  const runner = makePromptRoundRunner({
+    enabled: () => true, eligible: () => true, store: store as never,
+    now: () => 'now', log: () => undefined, warn: () => undefined,
+    goalDriving: () => true, stepPairing: () => true, armed: () => true,
+    pairingIntervalMs: () => 60_000, clock: () => Date.now(),
+    generate: async () => { calls++; await gate; return { ok: true, text: 'a steer' } },
+  })
+  runner({ id: 'S' } as never, { type: 'step/end', seq: 11, data: {} } as never)
+  await until(() => calls >= 1)
+  // a boundary INSIDE the interval while the first generation flies: neither the debounce
+  // (interval not elapsed) nor the analyzing guard may add a second spend.
+  runner({ id: 'S' } as never, { type: 'step/end', seq: 12, data: {} } as never)
+  release(undefined)
+  await until(() => String((row.promptSuggestion as { status?: string } | undefined)?.status ?? '') === 'ready')
+  assert.equal(calls, 1, 'no stacking across the in-flight boundary, no double spend after it settles')
+})
+
+test('#723: step/end pairing ONLY while a goal drives — ordinary turns keep the boundary contract untouched', async () => {
+  const w = world({ goalDriving: false, armed: true, stepPairing: true, pairingMs: 0 })
+  w.run({ id: 'S' }, { type: 'turn/start', seq: 50, data: { turn: 4 } } as never)
+  w.advance(10_000)
+  w.run({ id: 'S' }, { type: 'step/end', seq: 55, data: {} } as never)
+  w.run({ id: 'S' }, { type: 'turn/end', seq: 60, data: { turn: 4 } } as never)
+  await until(() => w.calls() >= 1)
+  assert.deepEqual(w.seen, [60], 'the step plane paid NOTHING on the boundary that proved it: only the turn/end claimed a generation')
+})
+
+test('#743: the step/end arm honors every guard — analyzing, disabled, ineligible, unwired', async () => {
   const { makePromptRoundRunner } = await import('../../src/prompt-runner.ts')
   const seen: number[] = []
   let mutates = 0
@@ -419,7 +517,8 @@ test('#723: the step/end arm honors every guard — analyzing, disabled, ineligi
   let eligible = true
   const runner = makePromptRoundRunner({
     enabled: () => enabled, eligible: () => eligible, store: store as never, now: () => 'now',
-    log: () => undefined, warn: () => undefined, goalDriving: () => true,
+    log: () => undefined, warn: () => undefined,
+    goalDriving: () => true, stepPairing: () => true, armed: () => true,
     clock: () => Date.now(), // real epoch: prev ?? 0 makes the debounce trivially elapsed
     generate: async (_s: unknown, seq: number) => { seen.push(seq); return { ok: true, text: 'x' } },
     // NO pairingIntervalMs dep: the 120 s default branch must hold too.
@@ -452,68 +551,24 @@ test('#723: the step/end arm honors every guard — analyzing, disabled, ineligi
     && (row.promptSuggestion as { turnSeq?: number }).turnSeq === 70)
   assert.equal(mutates, before + 2, 'the ineligible step/end touched the store zero times; the start claim paid exactly its pair (claim + ready)')
   assert.equal(seen[1], 70, 'the ineligible boundary claimed nothing (60 absent)')
-  // (d) goalDriving dep ABSENT: the optional chain (undefined !== true) refuses the arm.
-  const plain = makePromptRoundRunner({
-    enabled: () => true, eligible: () => true, store: { mutate: async (_id: string, fn: (r: Record<string, unknown>) => Record<string, unknown>) => { mutates++; row.promptSuggestion = fn(row).promptSuggestion; return row } } as never,
-    now: () => 'now', log: () => undefined, warn: () => undefined,
-    generate: async (_s: unknown, seq: number) => { seen.push(seq); return { ok: true, text: 'x' } },
-  })
-  const m = mutates
-  plain({ id: 'P' } as never, { type: 'step/end', seq: 80, data: {} } as never)
-  plain({ id: 'P' } as never, { type: 'turn/end', seq: 90, data: { turn: 1 } } as never)
-  await until(() => seen.length >= 3 && (row.promptSuggestion as { status?: string; turnSeq?: number }).turnSeq === 90
-    && (row.promptSuggestion as { status?: string }).status === 'ready')
-  assert.equal(mutates, m + 2, 'no goalDriving wiring = no step-claim store touch (80); the turn/end boundary paid its normal pair (90)')
-  assert.equal(seen[2], 90, 'the unwired plane spent exactly once, at the turn boundary')
-})
-
-
-test('#723: step/end while a goal drives re-derives pairing after the interval — fresh steer for the running round', async () => {
-  const w = world({ goalDriving: true, pairingMs: 100 })
-  w.run({ id: 'S' }, { type: 'turn/start', seq: 200, data: { turn: 9 } } as never)
-  await until(() => w.writes() >= 2) // start claim + ready
-  assert.equal(w.calls(), 1)
-  w.run({ id: 'S' }, { type: 'step/end', seq: 205, data: {} } as never)
-  w.advance(150)
-  w.run({ id: 'S' }, { type: 'step/end', seq: 210, data: {} } as never)
-  await until(() => w.calls() >= 2)
-  // chain quiescence (#456): claims serialize on the section chain, so the observed call
-  // sequence proves the guards — 200 = round start, 210 = first step past the interval,
-  // and 205 is ABSENT because the debounce rejected it. No sleep, no race to read.
-  assert.deepEqual(w.seen, [200, 210], 'the in-interval boundary claimed nothing; the step claim uses the STEP seq (a turnSeq fresh for steering)')
-  await until(() => w.writes() >= 4)
-  assert.ok(w.logs.some((l) => l.includes('pairing re-derives at the step boundary') && l.includes('#723')), 'the re-derivation is named')
-})
-
-test('#723: an in-flight re-derivation is NEVER stacked (one generation per session)', async () => {
-  const { makePromptRoundRunner } = await import('../../src/prompt-runner.ts')
-  let release: (v: unknown) => void = () => undefined
-  const gate = new Promise((res) => { release = res })
-  let calls = 0
-  const row: Record<string, unknown> = {}
-  const store = { mutate: async (_id: string, fn: (r: Record<string, unknown>) => Record<string, unknown>) => { row.promptSuggestion = fn(row).promptSuggestion; return row } }
-  const runner = makePromptRoundRunner({
-    enabled: () => true, eligible: () => true, store: store as never,
-    now: () => 'now', log: () => undefined, warn: () => undefined,
-    goalDriving: () => true, pairingIntervalMs: () => 60_000, clock: () => Date.now(),
-    generate: async () => { calls++; await gate; return { ok: true, text: 'a steer' } },
-  })
-  runner({ id: 'S' } as never, { type: 'step/end', seq: 11, data: {} } as never)
-  await until(() => calls >= 1)
-  // a boundary INSIDE the interval while the first generation flies: neither the debounce
-  // (interval not elapsed) nor the analyzing guard may add a second spend.
-  runner({ id: 'S' } as never, { type: 'step/end', seq: 12, data: {} } as never)
-  release(undefined)
-  await until(() => String((row.promptSuggestion as { status?: string } | undefined)?.status ?? '') === 'ready')
-  assert.equal(calls, 1, 'no stacking across the in-flight boundary, no double spend after it settles')
-})
-
-test('#723: step/end pairing ONLY while a goal drives — ordinary turns keep the boundary contract untouched', async () => {
-  const w = world({ goalDriving: false, pairingMs: 0 })
-  w.run({ id: 'S' }, { type: 'turn/start', seq: 50, data: { turn: 4 } } as never)
-  w.advance(10_000)
-  w.run({ id: 'S' }, { type: 'step/end', seq: 55, data: {} } as never)
-  w.run({ id: 'S' }, { type: 'turn/end', seq: 60, data: { turn: 4 } } as never)
-  await until(() => w.calls() >= 1)
-  assert.deepEqual(w.seen, [60], 'the step plane paid NOTHING on the boundary that proved it: only the turn/end claimed a generation')
+  // (d) each unwired gate refuses the arm on its own: goalDriving, stepPairing, armed (#743).
+  for (const missing of ['goalDriving', 'stepPairing', 'armed'] as const) {
+    const deps: Record<string, unknown> = {
+      enabled: () => true, eligible: () => true,
+      store: { mutate: async (_id: string, fn: (r: Record<string, unknown>) => Record<string, unknown>) => { mutates++; row.promptSuggestion = fn(row).promptSuggestion; return row } },
+      now: () => 'now', log: () => undefined, warn: () => undefined,
+      goalDriving: () => true, stepPairing: () => true, armed: () => true,
+      generate: async (_s: unknown, seq: number) => { seen.push(seq); return { ok: true, text: 'x' } },
+    }
+    delete deps[missing]
+    const plain = makePromptRoundRunner(deps as never)
+    const m = mutates
+    plain({ id: 'P' } as never, { type: 'step/end', seq: 80, data: {} } as never)
+    plain({ id: 'P' } as never, { type: 'turn/end', seq: 90, data: { turn: 1 } } as never)
+    await until(() => (row.promptSuggestion as { status?: string; turnSeq?: number }).turnSeq === 90
+      && (row.promptSuggestion as { status?: string }).status === 'ready')
+    assert.equal(mutates, m + 2, `no ${missing} wiring = no step-claim store touch (80); the turn/end boundary paid its normal pair (90)`)
+    assert.equal(seen[seen.length - 1], 90, `the unwired ${missing} plane spent exactly once, at the turn boundary`)
+    row.promptSuggestion = { status: 'idle', turnSeq: null, text: '', at: 'now' }
+  }
 })

@@ -7,8 +7,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  PROMPT_SETTING_KEY, ROUNDS_SETTING_KEY, buildSuggestInput, createPromptSurface, type ChapterHistoryEntry, effectivePromptSpec, effectiveRoundsCap,
-  lastHumanTurnSeq, lastTurnFromEvents, promptChaptersOf, resolvePromptRoute, tailFromEvents, validateSuggestion,
+  PROMPT_SETTING_KEY, ROUNDS_SETTING_KEY, STEP_PAIRING_SETTING_KEY, buildSuggestInput, createPromptSurface, type ChapterHistoryEntry, effectivePromptSpec, effectiveRoundsCap,
+  effectiveStepPairing, lastHumanTurnSeq, lastTurnFromEvents, promptChaptersOf, resolvePromptRoute, tailFromEvents, validateSuggestion,
   type PromptDeps, type PromptRoute,
 } from '../../src/prompt.ts'
 
@@ -80,6 +80,47 @@ test('#340: kept narration is marked human:false, so it cannot masquerade as the
   assert.ok(block.some((m) => m.text.includes('Background subagent abc')),
     'and the notice is still IN the block — it is conversation, it just is not the boundary')
   assert.equal(block.length, 4, 'nothing was dropped from the tail')
+})
+
+// #743: the plugin's OWN delivered suggestions are the sharpest #340 case — they ride the human
+// lane by design (#522), so without the producer check the director's "Last turn" started at our
+// own previous [steer] rendered as "Human:", and the model re-issued its own advice back into the
+// round (live SAIP cd372e57, 2026-12-11: near-identical steers 21:30:01 / 21:32:25, issue link
+// drifting #196 → #403 two minutes apart).
+test('#743: a delivered [steer] is conversation but never the human turn — the cut stays at the real keystroke', () => {
+  const events = [
+    ev(1, 'user/message', { id: 'typed-1', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: 'THE REAL REQUEST' }] }),
+    ev(2, 'assistant/message', { message: { content: [{ type: 'text', text: 'working' }] } }),
+    ev(3, 'user/message', { id: 'suggested-s-1-t2', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '[steer] Run the full test suite.' }] }),
+    ev(4, 'assistant/message', { message: { content: [{ type: 'text', text: 'running tests' }] } }),
+  ]
+  const tail = tailFromEvents(events as never)
+  const steerEntry = tail.find((t) => t.text.startsWith('[steer]'))
+  assert.ok(steerEntry !== undefined, 'the steer stays in the tail — it IS conversation')
+  assert.equal(steerEntry.human, false, 'but it is NOT the human speaking (#532 producer identity)')
+  assert.equal(steerEntry.suggested, true, 'and it carries the producer flag the assembly renders from')
+  assert.equal(lastHumanTurnSeq(events as never), 1, 'the cache key watermark never moves onto our own message')
+
+  const block = lastTurnFromEvents(events as never)
+  assert.equal(block[0]!.text, 'THE REAL REQUEST', 'the director reads the human request as the turn start, not our steer')
+  assert.equal(block.length, 4, 'the steer is still INSIDE the block — context, not boundary')
+
+  const built = buildSuggestInput({ title: 'S', chapters: [], lastTurn: block }, 4000, 240)
+  assert.ok('input' in built)
+  const input = (built as { input: string }).input
+  assert.ok(input.includes('Human: THE REAL REQUEST'), 'the keystroke renders as the human turn')
+  assert.ok(input.includes('Earlier suggestion (plugin-authored, ALREADY DELIVERED — never re-issue it): [steer] Run the full test suite.'),
+    'our own steer renders under its own label —')
+  assert.ok(!input.includes('Human: [steer]'), '— and NEVER as a human request (the anchoring that produced the duplicates)')
+  assert.ok(input.includes('Messages labeled [steer] or [auto] are suggestions this bar ALREADY DELIVERED'),
+    'with a suggestion in the block, the never-re-issue rule rides the same input')
+  // The canonical-bytes contract: a block that never carried a plugin suggestion carries no
+  // rule about them — the prompt corpus tapes anchor on those bytes, and the re-anchor is
+  // reserved for sessions that actually steer (#743).
+  const plain = buildSuggestInput({ title: 'S', chapters: [], lastTurn: [{ role: 'user', text: 'hi' }, { role: 'assistant', text: 'yo' }] }, 4000, 240)
+  assert.ok('input' in plain)
+  assert.ok(!(plain as { input: string }).input.includes('Messages labeled [steer] or [auto]'),
+    'no suggested entries ⇒ no never-re-issue sentence — the byte change stays scoped to steered sessions')
 })
 
 // ---------------------------------------------------------------- input assembly
@@ -266,6 +307,68 @@ test('a valid answer is cached for the turn boundary: the same seq costs one cal
   const third = await w.surface.suggest(moved)
   assert.equal(third.ok, true)
   assert.equal(w.calls(), 2, 'a new turn/end ⇒ recompute')
+})
+
+// #743: the self-invalidation loop, closed. A delivered [steer] is a user-kind user/message — before
+// this fix it advanced the cache key's human half AT THE MOMENT OF DELIVERY, so every cadence
+// re-derivation paid a real model call that regenerated the same advice (live: 4.9–5.1 s calls at
+// 21:27/21:29/21:31 UTC, each landing right after the previous steer; after the disarm, cache hits
+// of 0.6–0.8 s proved the key had been the only thing moving).
+test('#743: our own [steer] never invalidates the cache; a real human message still does (#340 stands)', async () => {
+  const w = world({ settings: new Map([[PROMPT_SETTING_KEY, 'p/m']]), fetches: ['first advice', 'second advice'] })
+  const first = await w.surface.suggest(SESSION)
+  assert.equal(first.text, 'first advice')
+  assert.equal(w.calls(), 1)
+  // a delivered steer lands in the log (user lane, suggested- id) — the key must NOT move
+  const steered = { ...SESSION, events: [...SESSION.events,
+    ev(5, 'user/message', { id: 'suggested-s-1-t2', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '[steer] first advice' }] })] }
+  const second = await w.surface.suggest(steered)
+  assert.equal(second.text, 'first advice')
+  assert.equal(w.calls(), 1, 'the steer did not re-ask the model — the drumbeat has no engine')
+  // a REAL human message mid-turn still retires the cached offer (#340)
+  const typed = { ...steered, events: [...steered.events,
+    ev(6, 'user/message', { id: 'typed-2', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: 'actually, do this instead' }] })] }
+  const third = await w.surface.suggest(typed)
+  assert.equal(third.text, 'second advice')
+  assert.equal(w.calls(), 2, 'the human keystroke is the only mid-turn retirer')
+})
+
+test('#743: fresh:true (the cadence re-derive) bypasses the cache READ but still WRITES it', async () => {
+  const w = world({ settings: new Map([[PROMPT_SETTING_KEY, 'p/m']]), fetches: ['opening advice', 'cadence advice'] })
+  const first = await w.surface.suggest(SESSION)
+  assert.equal(first.text, 'opening advice')
+  // the default path stays cached…
+  const again = await w.surface.suggest(SESSION)
+  assert.equal(again.text, 'opening advice')
+  assert.equal(w.calls(), 1)
+  // …the cadence ask is by definition fresh (generated after the round's latest steps)
+  const fresh = await w.surface.suggest(SESSION, { fresh: true })
+  assert.equal(fresh.text, 'cadence advice')
+  assert.equal(w.calls(), 2, 'fresh skips the cache read')
+  // and its write lands: the next default read sees the newest advice with no new call
+  const after = await w.surface.suggest(SESSION)
+  assert.equal(after.text, 'cadence advice')
+  assert.equal(w.calls(), 2, 'the fresh write updated the entry under the same key')
+})
+
+test('#743: effectiveStepPairing — override > config, default OFF, one predicate for verb/status/runner', async () => {
+  assert.deepEqual(effectiveStepPairing(undefined, undefined), { enabled: false, source: 'config' }, 'the shipped default is once-per-round')
+  assert.deepEqual(effectiveStepPairing(undefined, false), { enabled: false, source: 'config' })
+  assert.deepEqual(effectiveStepPairing(undefined, true), { enabled: true, source: 'config' }, 'a profile CAN enable the cadence')
+  assert.deepEqual(effectiveStepPairing('on', false), { enabled: true, source: 'override' })
+  assert.deepEqual(effectiveStepPairing('OFF', true), { enabled: false, source: 'override' }, 'case-folded, like every stored verb')
+  assert.deepEqual(effectiveStepPairing(' ON ', false), { enabled: true, source: 'override' })
+  assert.deepEqual(effectiveStepPairing('garbage', true), { enabled: true, source: 'config' }, 'a junk override falls through to config, never guesses')
+  assert.deepEqual(effectiveStepPairing('', true), { enabled: true, source: 'config' }, 'empty = cleared = config')
+  // the surface spine: setStepPairing writes the SAME key the resolver reads
+  const w = world({ settings: new Map(), fetches: [] })
+  assert.deepEqual(w.surface.stepPairing(), { enabled: false, source: 'config' })
+  await w.surface.setStepPairing('on')
+  assert.equal(w.settings.get(STEP_PAIRING_SETTING_KEY), 'on')
+  assert.deepEqual(w.surface.stepPairing(), { enabled: true, source: 'override' })
+  await w.surface.setStepPairing(null)
+  assert.equal(w.settings.has(STEP_PAIRING_SETTING_KEY), false, 'null DELETES the override (config governs again)')
+  assert.deepEqual(w.surface.stepPairing(), { enabled: false, source: 'config' })
 })
 
 test('concurrent requests for one session share ONE in-flight call', async () => {

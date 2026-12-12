@@ -555,6 +555,13 @@ choice, now with data; every published 0.2.0-rc.1 → 0.2.1-rc.5 composes (12/12
 `tool-subagent-list-agents (@deepseek-ai/dsh-tool-subagent-control/list-agents): never started`.
 Both causes and the compose symptom (the #437 `new-session click never set dsh.sessions.current`)
 are attributed verbatim in the record at `docs/verify.md`; tracked in the follow-up issue (#445).
+**Dated correction (2026-12-12, #745): that sentence is the 2026-11-20 sweep's measurement, and it
+stood for two days.** The post-#445 re-runs (verify.md, 2026-11-22, Flights 4–5) compose
+**0.2.2-alpha.3 → rc.5 GREEN**; only alpha.2 stays red (the host's own `impl.fiber` prerelease typo,
+#445/#553 — a declared-dead pin, tolerated at run level since #731). Every receipt since — including
+the Dec 11 nightly's 0.2.2-rc.4/rc.5 cells (unit + integration + compose) — keeps them green. The
+standing truth is the README `<!-- versions -->` table and the `matrix-verdicts/` receipts, refreshed
+nightly; this paragraph is the Nov 20 measurement preserved as history, not the support claim.
 **Maintainer decision 2026-11-20 (#446): the support floor stays 0.2.0 and 0.1.* is DEPRECATED**
 (the project started on it; the matrix evidence that 0.1.7-rc.2 technically composes is kept as
 history, not as a support claim). Cells below 0.2.0 are controls for one-off runs only — the

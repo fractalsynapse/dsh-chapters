@@ -72,10 +72,56 @@ test('#709: an ACTIVE+ARMED goal starts the turns; the loop STEERS the running r
   // one steer per suggestion: re-presenting the same turnSeq must not double the message
   assert.equal(l.maybeFire('S', offer({ goalRevision: 3 }), GOAL), false)
   assert.equal(steered.length, 1, 'one steer per suggestion')
-  // the NEXT suggestion steers the next round
+  // #743 FLIPPED ROW — this row encoded the old contract ("the NEXT suggestion steers the next
+  // round" for ANY new turnSeq). The live timestamps that forced the flip: SAIP cd372e57,
+  // 21:30:01 and 21:32:25 UTC 2026-12-11 — two near-identical steers inside ONE unfinished turn,
+  // because cadence re-derivations carry fresh step seqs. Same round + same text is now
+  // suppressed; the NEXT round (noteRound at turn/start) is owed its steer again.
   assert.equal(l.maybeFire('S', offer({ turnSeq: 11, goalRevision: 3 }), GOAL), false)
-  assert.equal(steered.length, 2)
+  assert.equal(steered.length, 1, 'an identical directive never re-steers the same round (#743)')
+  l.noteRound('S')
+  assert.equal(l.maybeFire('S', offer({ turnSeq: 11, goalRevision: 3 }), GOAL), false)
+  assert.equal(steered.length, 2, 'the next round is owed its steer even when the text repeats (#743)')
   assert.equal(l.statusOf('S').autorun, 'armed')
+})
+
+// #743 (maintainer ruling 2026-12-11): "we need to do something about the sameness." The gate is
+// exact-normalized-match per round — fuzzy similarity would invent suppressions (#289's rule).
+test('#743: identical text is suppressed inside a round, different text steers, a new round resets the memory', () => {
+  const steered: string[] = []
+  const { l, logs } = loop({ steer: (_id, text) => { steered.push(text) }, running: true })
+  assert.equal(l.maybeFire('S', offer({ goalRevision: 3, text: 'Run the full test suite.' }), GOAL), false)
+  assert.deepEqual(steered, ['Run the full test suite.'])
+  // same round, a cadence re-derivation's fresh offer seq, identical advice → suppressed
+  assert.equal(l.maybeFire('S', offer({ turnSeq: 11, goalRevision: 3, text: 'Run the full test suite.' }), GOAL), false)
+  assert.equal(steered.length, 1, 'the drumbeat is dead: one directive per round, not one per interval')
+  assert.ok(logs.some((m) => m.includes("identical to this round's last delivered steer")), 'the suppression is loud, never silent (#61)')
+  // case/whitespace folding: a regeneration that only drifted in spacing is still the same directive
+  assert.equal(l.maybeFire('S', offer({ turnSeq: 12, goalRevision: 3, text: 'run the FULL  test suite.' }), GOAL), false)
+  assert.equal(steered.length, 1)
+  // genuinely different advice passes the SAME gate — sameness is the gate, not freshness
+  assert.equal(l.maybeFire('S', offer({ turnSeq: 13, goalRevision: 3, text: 'Commit Phase 1 and open Phase 2.' }), GOAL), false)
+  assert.equal(steered.length, 2)
+  // a new round owes its steer even when the directive repeats (noteRound rides turn/start)
+  l.noteRound('S')
+  assert.equal(l.maybeFire('S', offer({ turnSeq: 20, goalRevision: 3, text: 'Commit Phase 1 and open Phase 2.' }), GOAL), false)
+  assert.equal(steered.length, 3, 'once per TURN: every round gets its steer (#743 contract)')
+})
+
+test('#743: a failed steer never poisons the sameness memory — delivery first, mark after', () => {
+  let broken = true
+  const steered: string[] = []
+  const l = makePromptLoop({
+    followup: () => undefined, maxRounds: () => 10,
+    steer: (_id, text) => { if (broken) throw new Error('lane gone'); steered.push(text) },
+    running: () => true, log: () => undefined, warn: () => undefined,
+  })
+  l.setArmed('S', true)
+  l.maybeFire('S', offer({ goalRevision: 3, text: 'Land the fix.' }), GOAL)
+  assert.deepEqual(steered, [], 'the throw left nothing delivered')
+  broken = false
+  l.maybeFire('S', offer({ turnSeq: 11, goalRevision: 3, text: 'Land the fix.' }), GOAL)
+  assert.deepEqual(steered, ['Land the fix.'], 'the retry delivers: only a SUCCESSFUL steer writes the text memory')
 })
 
 test('#709: a GOAL: suggestion never rides the steer lane — a re-cut waits for the keystroke (#113 stands)', () => {
@@ -307,6 +353,34 @@ test('#697 byte-pin: the gate calls goalDriverOwnsTheTurn — one predicate, liv
   assert.ok(!state.includes('export function goalAuthorizesAutorun') && !state.includes('export function goalPhaseAlive'),
     'the deleted pair stays deleted — one predicate per decision (#59)')
   assert.ok(state.includes('#697/#700'), 'the tombstone naming the supersession rides the file')
+})
+
+test('#743 byte-pin: every new gate has its WIRED consumer — a predicate with zero callers is documentation (F12)', () => {
+  // 1. The sameness gate lives in the loop's steer path and is fed by the turn/start wiring.
+  const loopSrc = readFileSync(path.join(ROOT, 'src', 'prompt-loop.ts'), 'utf8')
+  assert.ok(loopSrc.includes('s.steeredText === norm'), 'the steer path consults the per-round text memory')
+  assert.ok(loopSrc.includes('export function isSuggestedProducer'), 'the producer predicate is exported from the identity module')
+  const idx = readFileSync(path.join(ROOT, 'src', 'index.ts'), 'utf8')
+  assert.ok(idx.includes("event?.type === 'turn/start') promptLoop.noteRound(session.id)"),
+    'noteRound has a LIVE caller at turn/start — without it the suppression would stick across rounds')
+  assert.ok(idx.includes('isSuggestedProducer('), 'the disarm listener uses the shared predicate, not an inline copy')
+  assert.ok(idx.includes('stepPairing: () => prompt.stepPairing().enabled'),
+    'the runner gate reads the ONE resolver (override > config) — never a second reading of the setting')
+  // 2. The cadence arm consults BOTH new gates before any claim.
+  const runnerSrc = readFileSync(path.join(ROOT, 'src', 'prompt-runner.ts'), 'utf8')
+  assert.ok(runnerSrc.includes('deps.stepPairing?.() !== true') && runnerSrc.includes('deps.armed?.(sid) !== true'),
+    'step/end claims nothing unless the cadence is opted in AND the loop is armed (#723 ruling text, #743)')
+  assert.ok(runnerSrc.includes('runAttempt(session, stepSeq, true)'), 'the cadence ask is FRESH — it bypasses the cache read')
+  // 3. The cache key and the director input both skip plugin-authored messages.
+  const promptSrc = readFileSync(path.join(ROOT, 'src', 'prompt.ts'), 'utf8')
+  assert.ok(promptSrc.includes('if (isSuggestedProducer(data)) continue'),
+    'lastHumanTurnSeq never counts our own [steer]/[auto] as the human turn (the self-invalidation loop)')
+  assert.ok(promptSrc.includes('human: isHumanAuthored(data) && !suggested'),
+    'the director-input cut cannot start at our own previous steer')
+  assert.ok(promptSrc.includes('...(suggested ? { suggested: true } : {})'),
+    'the producer flag rides the tail entry — conditional, so the #340 rows keep their exact shape')
+  assert.ok(promptSrc.includes('ALREADY DELIVERED — never re-issue it'),
+    'the assembly labels a prior suggestion as one, and the reply rules forbid re-issuing it')
 })
 
 test('#697 propagation: the pushed record and the dock chip carry the activation the gate reads (chip == gate by construction)', () => {

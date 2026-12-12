@@ -808,3 +808,68 @@ standing reds are the host's own broken prereleases, each with suites green and 
 naming the host defect verbatim (alpha.2 of 0.2.2: the impl.fiber typo; alpha.1 of 0.2.3:
 the app-boot/loader selector skew, #475 — upstream report updated: fixed by 0.2.3-alpha.2).
 Table + 21 receipts shipped from CI artifacts only.
+
+## The December nightly waves: two self-inflicted reds, then a real host rebuild (#726, #731, #745, 2026-11-29 → 2026-12-12)
+
+The nightly went red every night from 2026-11-25 through 2026-12-11. Three successive causes,
+only the last one the host's doing — recorded together because the streak's shape (weeks of red)
+was mostly amplification, not drift:
+
+**Wave 1 — dead pins sank whole runs (#731, Nov 25–Dec 4).** The two #553 declared-dead builds
+(`0.2.2-alpha.2` fail-broken-preset, `0.2.3-alpha.1` fail-boot) exit their legs red BY DECLARATION,
+and a red job reddened the run: 20/22 pins passing still concluded `failure`. Cured by #732/#733
+(`DEAD_BUILDS` + `continue-on-error` + README annotation). Proof: Dec 5 dispatch run 47478317009
+and scheduled run 47524912304 both concluded **success** while both dead-pin jobs still recorded
+job-level failure — exactly the accepted shape.
+
+**Wave 2 — one row missing its skip option reddened ALL pins (#726, Nov 29–Dec 4).**
+`tests/unit/host-subagent-seam.test.ts:76` (the #661 teardown re-anchor, commit bbf60b6) named the
+row `SKIP —` when `subagent.text === undefined` but omitted the `{ skip: skip(subagent) }` option
+its three sibling rows pass — so on every pin whose installed set lacks `@deepseek-ai/dsh-subagent`
+the body's `assert.ok(subagent.text !== undefined)` FAILED: the 12/04 nightly read **22/22 verdicts
+red, all on this one row** (`unit FAIL — pass 1664 / fail 1`). A single-line test defect wore the
+night's red for ~5 nights. Cured 2ddc752/25783b7/15b0f29 (Dec 4). Lesson pinned: an honest SKIP is
+an option object, not a name.
+
+**Wave 3 — a live-pin regression: the kernel package split (#745, Dec 6–11, the signal the nightly
+exists for).** `@deepseek-ai/dsh-session@0.2.3-alpha.4` (published 2026-12-05T14:21Z — 27 minutes
+after the last green nightly started; registry: 74→61 files, 652,833→392,132 unpacked bytes) was
+rebuilt into a types + pure-functions package: "This package provides no service: the Session Store
+plugin provides `ctx.sessions`". `Session` became a TYPE-only export; the concrete class moved to
+`@deepseek-ai/dsh-session-store` (`Session.fromData(data, { mode })`) over `@deepseek-ai/dsh-session-data`
+(`ArraySessionData`), with seed validation via `checkSessionLog` (stayed in dsh-session). Neither new
+package was ever published at 0.2.2-rc.5 (registry-verified), so repo pin and hermetic rig lock are
+untouched; matrix cells ≥ alpha.4 install the split generation transitively (swap() always adds the
+`@deepseek-ai/dsh` meta at the cell version, matrix-run.mts:230). `0.3.0-alpha.1` (published
+2026-12-11T14:07Z) carries the same shape and joined the Dec 11 run. Nightlies Dec 6→11: live pins
+red on the unit leg `pass 1666 / fail 4` — the four kernel drift guards (#338 admission + control,
+#399 real-class shape + source-text pins); integration AND compose green on both, so the plugin's
+production reads (types + the pure functions that stayed: `KNOWN_SESSION_EVENT_TYPES`,
+`isSurfaceEligibleType`) were never broken.
+
+**Invariants re-derived before re-pinning (F14, measured 2026-12-12 against installed alpha.4 bytes
+in an isolated probe tree):** plan/mode seed admitted at seq 0 with the kernel's own marker appended
+(log length 2, `surface.nodes` empty, KNOWN/surface-eligible unchanged); non-contiguous seed refused
+with the SAME message (`seed event at index 0 has seq 1 (expected 0); seed must be contiguous from
+0`); `surface.nodes` plain numbers (`[1,3]`, `node.seq === undefined`); `deriveEventMessage(eventAt(seq))`
+maps 2 of 2. The `.d.ts` text pins relocated, never changed: `deriveEventMessage(event: SessionEvent):
+Message | null;` and the `@deprecated` `eventAt`/`snapshotEvents` markers moved `index.d.ts` (rc.5:
+:378, :216–232) → `session.d.ts` (alpha.4: :193, :52–68); `readonly nodes: readonly SessionSeq[]`
+(surface.d.ts :120→:125) and `export type SessionSeq = BrandedNumber` (types.d.ts :14→:15) never moved.
+**Vocabulary and location moved; no product fact inverted — the #661 class.** Re-anchor:
+`tests/unit/installed-kernel.ts` resolves BOTH generations (monolithic `Session.create` first, split
+`fromData` chain second; neither resolving keeps the honest SKIP-in-name), the four rows re-pin
+through it, and the text row matches per declaration file (never a joined corpus).
+
+**Collateral fixes shipped with #745:** the refresh-rail handoff issues carried a LITERAL
+`https://github.com/{owner}/{repo}/compare/...` link — `gh issue create` does not template its body —
+so every handoff since Nov 29 (#737–#742) shipped a dead link while the bot-PR block (#484) kept
+main's table frozen at the Dec 5 sweep; now `${{ github.repository }}`. And a red unit leg echoed only
+row NAMES (`matrix-run.mts`): the assertion text was captured and discarded, which is why this triage
+needed a registry-tarball probe instead of one log read; a failing leg now echoes a bounded
+failing-tests excerpt to the run log.
+
+**Open policy question (maintainer):** `0.3.0-alpha.1` opens a new host minor line. `SUPPORT_FLOOR`
+(0.2.0) and the #446 deprecation ruling speak only about 0.1.x/0.2.0 — no recorded decision on what a
+0.3.x line means for the support claim. Until ruled, the enumeration keeps testing everything ≥ the
+floor, as it did on Dec 11.

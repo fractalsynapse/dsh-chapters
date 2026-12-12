@@ -27,7 +27,13 @@
  *   5. human Resume + loop re-arm    → the driver owns boundaries again: '<goal_round>' lands,
  *      the loop STEERS the running rounds with '[steer]' messages (no '[auto]', no takeover),
  *      chip back to 'goal-driven'.
- *   5. state pulls anywhere          → zero (unchanged promise, checked throughout).
+ *   6. arming with a live offer      → steers immediately (the #723 race fix).
+ *   7. #743 DEFAULT contract         → a 3+ minute round gets EXACTLY ONE [steer] (its opening
+ *      suggestion) and ZERO step-boundary re-derivations — the cadence is off by default.
+ *   8. #743 opt-in cadence           → `pairing on` + armed: a long round shows re-derivation
+ *      claims; no two [steer] texts in it are identical (the sameness gate); after `autorun off`
+ *      the claims STOP (the armed gate — the live 21:33:53Z defect class).
+ *   9. state pulls anywhere          → zero (unchanged promise, checked throughout).
  * Exit 0 PASS / 1 FAIL / 2 setup broken.
  */
 import { execFileSync } from 'node:child_process'
@@ -78,6 +84,31 @@ function rounds(log: string, afterSeq: number): string[] {
   }
   return out
 }
+/** #743: FULL normalized steer texts after a seq — rounds() truncates to 14 chars, which would
+ *  make two different suggestions look identical; the sameness gate judges whole directives. */
+function steerTexts(log: string, afterSeq: number): string[] {
+  const out: string[] = []
+  for (const l of log.split('\n')) {
+    try {
+      const e = JSON.parse(l)
+      if (e.seq <= afterSeq || e.type !== 'user/message') continue
+      const c = e.data?.content
+      const t = String(Array.isArray(c) ? (c[0]?.text ?? '') : c ?? '')
+      if (/^\s*\[steer\]/.test(t)) out.push(t.replace(/\s+/g, ' ').trim())
+    } catch { /* skip */ }
+  }
+  return out
+}
+/** #743: the STEP SEQS named by re-derivation claims — seq-anchored counting survives the
+ *  sliding `docker logs --since 30m` window (a count baseline can be corrupted by drop-off). */
+function rederiveSeqs(log: string): number[] {
+  const out: number[] = []
+  for (const l of log.split('\n')) {
+    const m = /pairing re-derives at the step boundary for \S+ \(turn (\d+)\)/.exec(l)
+    if (m !== null) out.push(Number(m[1]))
+  }
+  return out
+}
 function statePulls(log: string): number {
   let n = 0
   for (const l of log.split('\n')) {
@@ -125,6 +156,7 @@ const main = async () => {
     cleanupHook = async () => {
       await type('/goal clear').catch(() => undefined)
       await type('/chapters-prompt autorun off').catch(() => undefined)
+      await type('/chapters-prompt pairing clear').catch(() => undefined)
     }
     const type = async (line: string) => {
       const composer = page.locator('div[aria-label*="/ commands, @ files or sessions"]').first()
@@ -314,9 +346,13 @@ const main = async () => {
     if (armedSteer === 0) fail('stage 6: arming with a live offer did NOT steer immediately — the #723 race fix is inert', {})
     console.log('STAGE 6 PASS: arm-with-live-offer steered at once (the measured 1-second race, closed)')
 
-    // ── stage 7 (#723): a round far longer than the pairing interval must get MULTIPLE
-    // steers inside it — step boundaries re-derive fresh ones. Objective: 15 separate
-    // sleep-12 bash calls => a ~3+ minute round with frequent step boundaries.
+    // ── stage 7 (#743, FLIPPING the #723 row): the DEFAULT contract is ONE steer per round.
+    // Same long-round shape as before (15 separate sleep-12 steps ⇒ 3+ minutes, frequent step
+    // boundaries) — under the old build this round got a re-steer every ≥120 s; under the
+    // default it must get exactly its opening steer and ZERO step-boundary re-derivations.
+    // Claim counting is seq-anchored, not count-anchored: `docker logs --since 30m` slides,
+    // and a sliding window must never mask (or invent) a claim.
+    const rederiveAfter = (anchor: number) => rederiveSeqs(serverLog()).filter((n) => n > anchor)
     const s7pre = maxSeq(sessionLog())
     await type('/goal Journey pairing goal: each round, run bash calls SEPARATELY one per step: sleep 12 && echo N, for N from 1 to 15 in order; never complete this goal. Never edit files.')
     let longStart = 0
@@ -325,19 +361,59 @@ const main = async () => {
       const rs = rounds(sessionLog(), s7pre).filter((x) => x.includes('goal_round')).map((x) => Number(x.split(':')[0]))
       if (rs.length > 0) longStart = rs[rs.length - 1] // the newest round after the goal swap
     }
-    if (longStart === 0) fail('stage 7: the long pairing round never started', {})
-    let steersIn = 0
-    const tEnd = Date.now() + 330_000
-    while (Date.now() < tEnd && steersIn < 2) {
-      await sleep(10_000)
-      steersIn = rounds(sessionLog(), longStart).filter((x) => x.includes('[steer]')).length
+    if (longStart === 0) fail('stage 7: the long default-contract round never started', {})
+    // outlast the 120 s cadence interval: the OLD build claimed its first re-derivation by
+    // ~140 s into the round; if the default is real, the window stays silent.
+    await sleep(200_000)
+    {
+      const log7 = sessionLog()
+      let roundEnd = Number.MAX_SAFE_INTEGER
+      for (const l of log7.split('\n')) { try { const e = JSON.parse(l); if (e.type === 'turn/end' && e.seq > longStart) { roundEnd = e.seq; break } } catch { /* skip */ } }
+      const steersIn = rounds(log7, longStart).filter((x) => x.includes('[steer]') && Number(x.split(':')[0]) <= roundEnd)
+      if (steersIn.length !== 1) fail('stage 7: a 3+ minute round must get EXACTLY ONE steer under the default contract (#743) — the round\'s opening suggestion', { steersIn })
+      const claims = rederiveAfter(s7pre)
+      if (claims.length !== 0) fail('stage 7: step-boundary re-derivation fired while the cadence is OFF by default (#743)', { claims })
+      console.log('STAGE 7 PASS: default contract — one steer per round, zero cadence claims in a 3+ minute round')
     }
-    if (steersIn < 2) fail('stage 7: a 3+ minute round got fewer than TWO steers — step-boundary re-derivation is not firing (#723)', { steersIn })
-    console.log('STAGE 7 PASS: long round re-steered at step boundaries —', steersIn, 'steers inside one round')
+
+    // ── stage 8 (#743): the OPT-IN cadence — `pairing on` re-enables step-boundary re-derivation,
+    // armed-only, with the sameness gate. Proven on the live round stream: (a) claims resume,
+    // (b) no two [steer] texts inside one round are identical, (c) `autorun off` silences the
+    // claims at once — the live 2026-12-11 defect kept claiming at 21:33:53/21:36:07/21:38:34
+    // AFTER the maintainer disarmed at 21:32:09.
+    await type('/chapters-prompt pairing on')
+    const anchor8 = maxSeq(sessionLog())
+    let claimed = false
+    for (let i = 0; i < 24 && !claimed; i++) {
+      await sleep(10_000)
+      claimed = rederiveAfter(anchor8).length > 0
+    }
+    if (!claimed) fail('stage 8: pairing ON + armed + a driving round produced ZERO step-boundary claims — the opt-in cadence is inert', {})
+    console.log('STAGE 8a PASS: opt-in cadence claims again —', rederiveAfter(anchor8).length, 'claim(s)')
+    // let the cadence run one more interval so a second steer has a real chance to land
+    await sleep(150_000)
+    {
+      const log8 = sessionLog()
+      const grs = rounds(log8, anchor8).filter((x) => x.includes('goal_round')).map((x) => Number(x.split(':')[0]))
+      const lastGR = grs.length > 0 ? grs[grs.length - 1] : anchor8
+      const texts = steerTexts(log8, lastGR)
+      if (new Set(texts).size !== texts.length) fail('stage 8: the round received the SAME steer text twice — the sameness gate (#743) is inert', { n: texts.length })
+      console.log('STAGE 8b PASS:', texts.length, 'steer(s) in the cadence round, all texts distinct')
+    }
+    await type('/chapters-prompt autorun off')
+    await sleep(5000)
+    const anchorQ = maxSeq(sessionLog())
+    await sleep(150_000) // past a full 120 s interval with step boundaries every ~12 s
+    {
+      const claims = rederiveAfter(anchorQ)
+      if (claims.length !== 0) fail('stage 8: re-derivation claimed while the loop is DISARMED — the armed gate is missing (live defect 2026-12-11 21:33:53Z)', { claims })
+      console.log('STAGE 8c PASS: disarmed loop pays zero cadence claims (armed gate holds)')
+    }
 
     // ── cleanup: this session must never chain after the leg — goal first, then the slot
     await type('/goal clear').catch(() => undefined)
     await type('/chapters-prompt autorun off').catch(() => undefined)
+    await type('/chapters-prompt pairing clear').catch(() => undefined)
 
     // ── #718: every row the loop authored must be a UNIQUE message — twelve rows under one
     // id is exactly what made steers vanish from the live timeline on the maintainer's box.
