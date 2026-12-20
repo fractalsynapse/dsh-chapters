@@ -28,8 +28,9 @@
  *      the loop STEERS the running rounds with '[steer]' messages (no '[auto]', no takeover),
  *      chip back to 'goal-driven'.
  *   6. arming with a live offer      → steers immediately (the #723 race fix).
- *   7. #743 DEFAULT contract         → a 3+ minute round gets EXACTLY ONE [steer] (its opening
- *      suggestion) and ZERO step-boundary re-derivations — the cadence is off by default.
+ *   7. #743 DEFAULT contract         → a 3+ minute round gets AT MOST ONE [steer] and ZERO
+ *      step-boundary re-derivations (the cadence is off by default); a zero-steer round is
+ *      legal ONLY as the NAMED goal-edit hold (#113) — a silent zero fails (run 1, 2026-12-12).
  *   8. #743 opt-in cadence           → `pairing on` + armed: a long round shows re-derivation
  *      claims; no two [steer] texts in it are identical (the sameness gate); after `autorun off`
  *      the claims STOP (the armed gate — the live 21:33:53Z defect class).
@@ -95,6 +96,23 @@ function steerTexts(log: string, afterSeq: number): string[] {
       const c = e.data?.content
       const t = String(Array.isArray(c) ? (c[0]?.text ?? '') : c ?? '')
       if (/^\s*\[steer\]/.test(t)) out.push(t.replace(/\s+/g, ' ').trim())
+    } catch { /* skip */ }
+  }
+  return out
+}
+/** #743: the producer ids of [steer] messages inside (afterSeq, endSeq] — the id's `-t<seq>`
+ *  suffix names the boundary that GENERATED the offer, which ties a delivered steer to its
+ *  round's own opening claim. */
+function steerIdsIn(log: string, afterSeq: number, endSeq: number): string[] {
+  const out: string[] = []
+  for (const l of log.split('\n')) {
+    try {
+      const e = JSON.parse(l)
+      if (e.seq <= afterSeq || e.seq > endSeq || e.type !== 'user/message') continue
+      const id = String(e.data?.id ?? '')
+      const c = e.data?.content
+      const t = String(Array.isArray(c) ? (c[0]?.text ?? '') : c ?? '')
+      if (id.startsWith('suggested-') && /^\s*\[steer\]/.test(t)) out.push(id)
     } catch { /* skip */ }
   }
   return out
@@ -346,10 +364,15 @@ const main = async () => {
     if (armedSteer === 0) fail('stage 6: arming with a live offer did NOT steer immediately — the #723 race fix is inert', {})
     console.log('STAGE 6 PASS: arm-with-live-offer steered at once (the measured 1-second race, closed)')
 
-    // ── stage 7 (#743, FLIPPING the #723 row): the DEFAULT contract is ONE steer per round.
-    // Same long-round shape as before (15 separate sleep-12 steps ⇒ 3+ minutes, frequent step
-    // boundaries) — under the old build this round got a re-steer every ≥120 s; under the
-    // default it must get exactly its opening steer and ZERO step-boundary re-derivations.
+    // ── stage 7 (#743, FLIPPING the #723 row): the DEFAULT contract is AT MOST ONE steer per
+    // round, ZERO step-boundary re-derivations, and a zero ONLY as a NAMED hold.
+    // Run 1 (2026-12-12, session 7564598f) taught the second half the hard way: the round's
+    // opening offer classified `goal-edit`, and the loop HELD it loudly ("NOT steering — this
+    // step re-cuts the goal, which needs your keystroke", #113) — contract-correct, and the
+    // old assertion ("EXACTLY ONE steer") failed anyway. The 0.2.82 cadence masked this by
+    // taking N draws per round; once-per-round takes ONE, so the held branch is a legal
+    // outcome the journey must name, not a failure. What is NEVER legal: two steers in one
+    // round (the drumbeat), a cadence claim while the switch is off, or a SILENT zero.
     // Claim counting is seq-anchored, not count-anchored: `docker logs --since 30m` slides,
     // and a sliding window must never mask (or invent) a claim.
     const rederiveAfter = (anchor: number) => rederiveSeqs(serverLog()).filter((n) => n > anchor)
@@ -367,13 +390,34 @@ const main = async () => {
     await sleep(200_000)
     {
       const log7 = sessionLog()
+      // the round's own turn/start seq — the identity its opening offer carries (the claim's
+      // turnSeq, the ready line's "(turn N", and the authored id's -t<N> suffix all name it)
+      let startSeq = 0
+      for (const l of log7.split('\n')) { try { const e = JSON.parse(l); if (e.type === 'turn/start' && e.seq < longStart && e.seq > startSeq) startSeq = e.seq } catch { /* skip */ } }
       let roundEnd = Number.MAX_SAFE_INTEGER
       for (const l of log7.split('\n')) { try { const e = JSON.parse(l); if (e.type === 'turn/end' && e.seq > longStart) { roundEnd = e.seq; break } } catch { /* skip */ } }
-      const steersIn = rounds(log7, longStart).filter((x) => x.includes('[steer]') && Number(x.split(':')[0]) <= roundEnd)
-      if (steersIn.length !== 1) fail('stage 7: a 3+ minute round must get EXACTLY ONE steer under the default contract (#743) — the round\'s opening suggestion', { steersIn })
+      // A: the cadence switch is OFF by default — zero step-boundary claims whatever the round did
       const claims = rederiveAfter(s7pre)
       if (claims.length !== 0) fail('stage 7: step-boundary re-derivation fired while the cadence is OFF by default (#743)', { claims })
-      console.log('STAGE 7 PASS: default contract — one steer per round, zero cadence claims in a 3+ minute round')
+      // B: NEVER two steers in one round — the drumbeat is dead
+      const steersIn = rounds(log7, longStart).filter((x) => x.includes('[steer]') && Number(x.split(':')[0]) <= roundEnd)
+      if (steersIn.length > 1) fail('stage 7: a round got MULTIPLE steers under the default contract (#743) — the drumbeat is back', { steersIn })
+      if (steersIn.length === 1) {
+        // C1: the single steer must be the round's OWN opening offer (id suffix -t<startSeq>)
+        const ids = steerIdsIn(log7, longStart, roundEnd)
+        if (startSeq === 0 || !ids.some((id) => id.endsWith(`-t${String(startSeq)}`))) fail('stage 7: the single steer was not the round-opening offer (authored id must end -t<turn/start seq>)', { ids, startSeq })
+        console.log('STAGE 7 PASS: default contract — exactly one steer (the round-opening offer, -t' + String(startSeq) + '), zero cadence claims')
+      } else {
+        // C2: zero steers is legal ONLY as the NAMED goal-edit hold of THIS round's opening
+        // offer (#113: a re-cut never rides the steer lane). A silent zero is the defect class
+        // this journey exists to catch — both the ready classification and the hold line must
+        // be in the server log, tied to the round's own turn/start seq.
+        const srv = serverLog()
+        const heldReady = srv.includes(`(turn ${String(startSeq)}, goal-edit)`)
+        const holdNamed = /NOT steering .* re-cuts the goal/.test(srv)
+        if (startSeq === 0 || !heldReady || !holdNamed) fail('stage 7: the round got NO steer and NO named goal-edit hold for its opening offer — a silent zero is a defect, not an outcome', { startSeq, heldReady, holdNamed })
+        console.log('STAGE 7 PASS (held branch): the round-opening offer was a GOAL: re-cut held for the human keystroke (#113, named in the server log) — zero steers, zero cadence claims')
+      }
     }
 
     // ── stage 8 (#743): the OPT-IN cadence — `pairing on` re-enables step-boundary re-derivation,
