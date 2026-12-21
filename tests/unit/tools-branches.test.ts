@@ -19,13 +19,15 @@ const ev = (seq: number, type: string, data: Record<string, unknown> = {}): Ev =
 const human = (seq: number, text: string): Ev => ev(seq, 'user/message', { content: [{ type: 'text', text }], source: { kind: 'user' } })
 const asst = (seq: number, text: string): Ev => ev(seq, 'assistant/message', { content: [{ type: 'text', text }], source: { kind: 'user' } })
 
-function world(fail: { attach?: boolean; rename?: boolean; noRename?: boolean } = {}) {
+function world(fail: { attach?: boolean; rename?: boolean; noRename?: boolean; preferredPreset?: string } = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'toolsbr-'))
   const tables = new Map<string, Map<string, unknown>>()
   const table = (n: string) => { let m = tables.get(n); if (m === undefined) { m = new Map(); tables.set(n, m) } return { get: (k: string) => m!.get(k), put: async (k: string, v: unknown) => { m!.set(k, v) }, entries: () => m!.entries(), get size() { return m!.size } } }
   const store = makeDomainStore({ table, close: async () => {} } as never)
   const warns: string[] = []
   let disposed = 0
+  const mounted: string[] = []
+  let legacyPresetReads = 0
   const ctx = {
     llm: { resolveModelInfo: async () => ({ context: { contextWindow: 32_000 } }) },
     agents: {
@@ -36,7 +38,10 @@ function world(fail: { attach?: boolean; rename?: boolean; noRename?: boolean } 
       },
     },
     get: (name: string) => {
-      if (name === 'agentPresets') return { mount: async () => undefined }
+      if (name === 'agentPresets') return {
+        mount: async (_c: unknown, id: string) => { mounted.push(id) },
+        ...(fail.preferredPreset !== undefined ? { presetForSession: () => fail.preferredPreset! } : {}),
+      }
       if (name === 'workspaceRegistry') return { createCanonical: async () => { if (fail.attach) throw new Error('registry offline'); return { attachSession: async () => undefined } } }
       if (name === 'sessionController') {
         if (fail.noRename) return {}
@@ -46,7 +51,7 @@ function world(fail: { attach?: boolean; rename?: boolean; noRename?: boolean } 
       return undefined
     },
     tools: { register: () => () => undefined },
-    sessionProjections: { stateOf: () => 'chapters' },
+    sessionProjections: { stateOf: () => { legacyPresetReads += 1; return fail.preferredPreset !== undefined ? 'legacy-preset' : 'chapters' } },
     logger: { info: () => undefined, warn: (m: unknown) => { warns.push(String(m)) } },
   }
   const events: Ev[] = [human(0, 'wire the composer into the merge path'), asst(1, 'wired; npm test green'), ev(2, 'turn/end', {})]
@@ -57,7 +62,7 @@ function world(fail: { attach?: boolean; rename?: boolean; noRename?: boolean } 
     scheduler: { schedule: () => undefined, pullFor: async () => ({ ok: true, detail: '' }), run: async () => ({}), hasPending: () => false, drain: async () => {} },
   }
   const built = buildChaptersTools(ctx as never, store as never, config as never)
-  return { tmp, store, built, caller, warns, events, tables, exec: { agent: caller }, dispose: () => fs.rmSync(tmp, { recursive: true, force: true }) }
+  return { tmp, store, built, caller, warns, events, tables, mounted, legacyPresetReads: () => legacyPresetReads, exec: { agent: caller }, dispose: () => fs.rmSync(tmp, { recursive: true, force: true }) }
 }
 
 const continueArgs = {
@@ -78,6 +83,16 @@ test('child created despite workspace-attach failure — the miss is warned, not
     const warned = w.warns.filter((m) => /could NOT be attached|attach was refused/i.test(m))
     assert.ok(warned.length > 0, 'no attach warning reached the logger')
     assert.match(JSON.stringify(r), /attach|sidebar/i, 'and the door result carries it for the human to read')
+  } finally { w.dispose() }
+})
+
+test('#768: the owning agentPresets service is preferred over the deprecated projection read', async () => {
+  const w = world({ preferredPreset: 'agent-preset-service' })
+  try {
+    const r = await w.built.chaptersContinue.execute(continueArgs as never, w.exec as never) as { ok: boolean }
+    assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300))
+    assert.deepEqual(w.mounted, ['agent-preset-service'], 'the child mounts the preset named by agentPresets.presetForSession')
+    assert.equal(w.legacyPresetReads(), 0, 'the deprecated sessionProjections.stateOf(session, key) fallback is not used when the owning service answers')
   } finally { w.dispose() }
 })
 

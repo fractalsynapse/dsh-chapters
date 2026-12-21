@@ -87,7 +87,7 @@ export function classifyBootState(logText: string): { state: BootState; dropped:
   return { state: 'absent', dropped }
 }
 
-export type CellVerdict = 'pass' | 'fail-compose' | 'fail-broken-preset' | 'fail-unsupported' | 'fail-boot' | 'fail-install'
+export type CellVerdict = 'pass' | 'fail-compose' | 'fail-push' | 'fail-broken-preset' | 'fail-unsupported' | 'fail-boot' | 'fail-install'
 
 /** The sweep's per-cell verdict: install, boot, preset state and the compose fact in ONE named
  *  outcome. `composeError` is the probe's failure text; the #437 signature (a session that never
@@ -99,6 +99,10 @@ export function cellVerdict(cell: {
   dropped: string[]
   composed: boolean
   composeError?: string
+  /** #768: the host is new enough to carry appendPluginRecord (introduced 0.2.1-alpha.2). */
+  pushExpected?: boolean
+  /** #768: the boot log carried the plugin's own `[chapters-push] transport LIVE` witness. */
+  pushLive?: boolean
 }): { verdict: CellVerdict; why: string } {
   if (!cell.installOk) return { verdict: 'fail-install', why: 'the isolated harness tree could not be installed' }
   if (!cell.bootOk) return { verdict: 'fail-boot', why: 'the host binary from this tree never produced a reachable server' }
@@ -119,8 +123,17 @@ export function cellVerdict(cell: {
   }
   if (cell.preset === 'unsupported') return { verdict: 'fail-unsupported', why: 'the host cannot register preset declaration rows (below the 0.2.0 floor by design)' }
   if (cell.preset === 'absent' && !cell.composed) return { verdict: 'fail-compose', why: `no loud preset line and the realm never came up: ${cell.composeError ?? 'the session header never recorded agentPreset="chapters"'}` }
-  if (cell.preset === 'absent') return { verdict: 'pass', why: 'composed with no loud preset failure — the healthy registration line is logger.info on the host log stream, not this pipe' }
   if (!cell.composed) return { verdict: 'fail-compose', why: `a new session never composed with the chapters preset${cell.composeError === undefined ? '' : `: ${cell.composeError}`}` }
+  // #768: a composed session is not the whole support claim. On hosts whose kernel exposes
+  // appendPluginRecord, the boot log must carry the plugin's own push-transport witness — the
+  // 0.3.0-rc.4 matrix cell was green while this seam silently resolved nothing.
+  if (cell.pushExpected === true && cell.pushLive !== true) {
+    return {
+      verdict: 'fail-push',
+      why: 'session composed but the prompt push transport never registered — expected the plugin\'s own "[chapters-push] transport LIVE" boot line; re-anchor appendPluginRecord/projection to this host generation (#768)',
+    }
+  }
+  if (cell.preset === 'absent') return { verdict: 'pass', why: 'composed with no loud preset failure — the healthy registration line is logger.info on the host log stream, not this pipe' }
   return { verdict: 'pass', why: cell.preset === 'pruned' ? `composed; rows pruned as unshipped: ${cell.dropped.join(', ')}` : 'composed' }
 }
 

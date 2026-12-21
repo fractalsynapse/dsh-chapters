@@ -466,7 +466,7 @@ test('#225: /chapters-status prints the prompt plane block when the surface carr
   const h = harness({
     effective: () => ({ spec: 'p/m', source: 'override' as const }),
     statusLine: () => 'Prompt suggestions: ON — p/m',
-    planeStatus: () => ['Prompt plane: model p/m (override)', '  transport: pull (this host has no appendPluginRecord — state reads are commands)', '  turn/end door: 12 boundary event(s) sighted this process across 3 session(s)'],
+    planeStatus: () => ['Prompt plane: model p/m (override)', '  transport: push UNAVAILABLE (host exposes no appendPluginRecord in dsh-session-store/dsh-session — suggestions persist but cannot reach the bar)', '  turn/end door: 12 boundary event(s) sighted this process across 3 session(s)'],
     sessionRow: async () => '  this session: status=idle, turn=-',
   } as never)
   const statusDef = h.defs.get('chapters-status')

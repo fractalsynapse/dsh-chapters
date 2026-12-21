@@ -140,6 +140,18 @@ export function buildChaptersTools(
   // follows registry edges only, and a block that truncated says so.
   const ruleParentOf = makeHeaderParentReader((name) => { try { return ctx.get?.(name) } catch { return undefined } })
 
+  // #768: read the recorded preset through the owning domain service when the host offers it.
+  // The old two-arg sessionProjections.stateOf(session, 'agentPreset') is deprecated upstream on
+  // the split kernel; it stays as the fallback for older hosts and for contexts without the service.
+  const callerPresetOf = (session: unknown): string | null => {
+    let presets: { presetForSession?: (s: unknown) => string | null } | undefined
+    try { presets = ctx.get?.('agentPresets') as { presetForSession?: (s: unknown) => string | null } | undefined } catch { presets = undefined }
+    if (typeof presets?.presetForSession === 'function') {
+      try { return presets.presetForSession(session) ?? null } catch { /* fall through to the legacy reader */ }
+    }
+    try { return (ctx.sessionProjections?.stateOf(session, 'agentPreset') as string | null | undefined) ?? null } catch { return null }
+  }
+
   const portsFor = async (caller: CallerAgent): Promise<ContinuePorts> => {
     const cwd = caller.session.header.cwd ?? ''
     // #61: a door is touching this project's store, so THIS is where failures get written unless the
@@ -150,7 +162,7 @@ export function buildChaptersTools(
     if (caller.options.provider !== undefined && caller.options.model !== undefined) {
       config.noteRoute?.({ provider: caller.options.provider, model: caller.options.model })
     }
-    const presetId = (ctx.sessionProjections?.stateOf(caller.session, 'agentPreset') as string | undefined) ?? null
+    const presetId = callerPresetOf(caller.session)
     return {
       readCallerEvents: async () => [...(caller.session.snapshotEvents?.() ?? [])] as SessionEventLike[],
       getState: (sessionId) => store.get(sessionId),
@@ -516,7 +528,7 @@ export function buildChaptersTools(
         if (rs.refusal !== undefined) return { ok: false as const, reason: rs.refusal }
         const result = await runContinue(ports, {
           callerSessionId: caller.session.id,
-          callerPreset: (ctx.sessionProjections?.stateOf(caller.session, 'agentPreset') as string | null | undefined) ?? null,
+          callerPreset: callerPresetOf(caller.session),
           title: args.title,
           handoffNote: args.handoffNote,
           chapters: args.chapters,
@@ -577,7 +589,7 @@ export function buildChaptersTools(
         if (rs.refusal !== undefined) return { ok: false as const, reason: rs.refusal }
         const result = await runFork(ports, {
           callerSessionId: caller.session.id,
-          callerPreset: (ctx.sessionProjections?.stateOf(caller.session, 'agentPreset') as string | null | undefined) ?? null,
+          callerPreset: callerPresetOf(caller.session),
           title: args.title,
           handoffNote: args.handoffNote,
           // A branch splits a NEW direction off the history: plans are cited, not
@@ -687,7 +699,7 @@ export function buildChaptersTools(
         if (rsCmd.refusal !== undefined) return { kind: 'error' as const, text: `${door.name} refused: ${rsCmd.refusal}` }
         const callerArgs = {
           callerSessionId: agent.session.id,
-          callerPreset: (ctx.sessionProjections?.stateOf(agent.session, 'agentPreset') as string | null | undefined) ?? null,
+          callerPreset: callerPresetOf(agent.session),
           title,
           // THE intent, and the only place it is chosen for a human-pulled door.
           intent: door.intent,

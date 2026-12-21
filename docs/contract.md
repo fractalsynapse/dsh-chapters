@@ -904,9 +904,11 @@ s.running)` → unknown (conservative true, legacy cadence). Conditional invocat
 hook prop is deliberate: the prop face is fixed per host build, so hook order is stable across
 renders within any one deployment, which is the invariant React actually keeps.
 
-**Push transport (interface lock, #194 — probe-verified on host 0.2.1-rc.5, `spikes/push-probe/FINDINGS.md`).**
-Where the host has `appendPluginRecord` (0.2.1+; absent from 0.2.0-rc.2 — grep-verified on both tags),
-the bar's state rides a plugin record and a projection, and the steady state costs ZERO command runs:
+**Push transport (interface lock, #194 — probe-verified on host 0.2.1-rc.5, `spikes/push-probe/FINDINGS.md`;
+split-kernel re-anchor #768, measured 2026-12-21 on 0.3.0-rc.4).**
+Where the host has `appendPluginRecord` (introduced at 0.2.1-alpha.2; absent from 0.2.0-rc.1/rc.2 and
+0.2.1-alpha.1 — measured in the host-matrix trees), the bar's state rides a plugin record and a
+projection, and the steady state costs ZERO command runs:
 
 - Record type: `plugin:dsh-chapters/prompt`. Payload = the bar's durable facts, versioned:
   `{ v: 1, status, text, turnSeq, error, intent, goalRevision, autorun, at }`.
@@ -916,27 +918,34 @@ the bar's state rides a plugin record and a projection, and the steady state cos
   `runNow` also refuses a DELIVERED offer (#289): text equal to a later human-authored turn means
   it already ran; the refusal retires the row (a write verb may heal) and the `state` READ renders
   such an offer resting without mutating anything.
-- The function comes ONLY from the host's own module instance — `createRequire(process.argv[1])
-  → resolve('@deepseek-ai/dsh-session') → await import(resolved)`. The plugin's OWN copy at the
-  IDENTICAL version throws `Receiver must be an instance of class Session` against a host session
-  (measured), and a bare import from a `link:` install resolves by realpath into the source tree —
-  on a dev machine, into a DIFFERENT host checkout than the running server. No plugin dependency is
-  declared for it; detection is `typeof appendPluginRecord === 'function'`, one try behind try/catch,
-  and any failure marks push unavailable for the process. Since **#643** the DEFAULT anchor is
-  REALPATHED first: a PATH shim (`/usr/local/bin/dsh`, every `npm i -g`) sits outside the package
-  tree and its raw walk misses the host's OWN nested `dsh-session` closure — the dev container ran
-  pull-mode-only for the entire life of the push feature because of exactly this.
+- The function comes ONLY from the host's own module instance — resolution from the anchor
+  `createRequire(process.argv[1])` tries the split-kernel home first (`@deepseek-ai/dsh-session-store`,
+  which owns `appendPluginRecord` and the `Session` class from 0.2.3-alpha.4 through 0.3.0-rc.4), then
+  the monolithic home (`@deepseek-ai/dsh-session`, which owns both through 0.2.3-alpha.3). On the split
+  generation `@deepseek-ai/dsh-session` still resolves but is types-only, so trying that package alone
+  yields `null` and leaves the bar dark: the measured 0.2.83 failure on 0.3.0-rc.4 (#768). The plugin's
+  OWN copy at the IDENTICAL version throws `Receiver must be an instance of class Session` against a
+  host session (measured), and a bare import from a `link:` install resolves by realpath into the
+  source tree — on a dev machine, into a DIFFERENT host checkout than the running server. No plugin
+  dependency is declared for it; detection is `typeof appendPluginRecord === 'function'`, one try
+  behind try/catch, and any failure marks push unavailable for the process. Since **#643** the
+  DEFAULT anchor is REALPATHED first: a PATH shim (`/usr/local/bin/dsh`, every `npm i -g`) sits
+  outside the package tree and its raw walk misses the host's OWN nested closure — the dev container
+  ran pull-mode-only for the entire life of the push feature because of exactly this.
 - Projection: key `chaptersPrompt`, registered ONLY when the writer resolved — registration is the
-  feature signal. `apply` folds records last-wins; `wire.view` passes the payload through.
-- Client: the dock reads the standard prop `useProjection('chaptersPrompt')`. A live value renders
-  through the SAME reducer (one fold path); `undefined` ⇒ the #203/#208 pull schedule stands,
-  unchanged — the fallback is the floor. In push mode the only pulls are the bar's own actions and
-  ONE staleness-confirm per idle edge, scheduled at +20s and cancelled when a fresher record arrives
-  (the runner writes `analyzing` within moments of turn/end, so a healthy push cancels every confirm):
-  a silently dead push degrades to one pull per turn, never to a frozen bar.
+  feature signal. Registration is AWAITED (both generations return an awaitable handle, and
+  0.3.0-rc.4 may perform asynchronous work before the unit is ready) and state reads go through the
+  handle's `stateOf(session)`; the older `projections.stateOf(session, key)` remains a fallback when a
+  host returns no handle. `apply` folds records last-wins; `wire.view` passes the payload through.
+- Client: the dock reads the standard prop `useProjection('chaptersPrompt')`, the session snapshot
+  fold, and the sessions list-row projection cell. A live value renders through the SAME reducer
+  (one fold path). Since **#658** there is no pull fallback: `undefined` means the bar has no state,
+  and when the push seam is unavailable the client's degraded face or `/chapters-prompt state` names
+  the missing transport rather than silently waiting or claiming a pull channel.
 - Records are `ignorable: true` with an unknown `plugin:` type — skipped by readers, rendered by
   nothing; the projection value travels the host's own push channel. Verbs, state block, and the
-  pull schedule below are unchanged and remain the contract for pre-0.2.1 hosts.
+  host-projection transport above are the contract; hosts without the push seam (0.2.0-rc.1/rc.2,
+  0.2.1-alpha.1) cannot offer the Suggested Next Step bar.
 
 **Verbs (interface lock, #113).** `/chapters-prompt` accepts `model …|clear`, `off`, `on`, `state`, `autorun on|off`,
 and **`run`** — submit the offer currently on screen as a **human-authored user turn**, through the same follow-up

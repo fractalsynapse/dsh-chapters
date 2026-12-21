@@ -26,6 +26,17 @@ then the table is refreshed by sweep runs of the committed code. Either way the 
 table names the plane that actually executed the sweep — a verdict is only ever as good as the
 run that produced it, and which run that was is part of the record.
 
+The unit leg includes installed-host seam checks: it resolves the cell's real host package tree
+for every runtime host import, exercises the plugin's actual `appendPluginRecord` writer across
+both published kernel layouts (monolithic `dsh-session` and split `dsh-session-store`), commits a
+record into a real `Session` from that generation, and awaits the real projection registration.
+A newer host line that moves or renames one of those seams fails the cell before the table can
+call it supported (#768). The compose/boot leg additionally requires the plugin's own
+`[chapters-push] transport LIVE` boot witness on hosts that expose `appendPluginRecord`, so a
+version that composes a chapters session but cannot deliver prompt suggestions fails as
+`fail-push`. The Suggested Next Step bar specifically needs that plugin-record seam (host
+`0.2.1-alpha.2`+); the other chapters features cover the 0.2.0+ block.
+
 <!-- versions:begin -->
 
 > Regenerated from the verdicts of the host-matrix GitHub Actions workflow on 2026-12-20 10:22 UTC — real test-suite legs per version with the whole hat family re-resolved. Verdicts from REAL runs, not compose probes.

@@ -873,3 +873,42 @@ failing-tests excerpt to the run log.
 (0.2.0) and the #446 deprecation ruling speak only about 0.1.x/0.2.0 — no recorded decision on what a
 0.3.x line means for the support claim. Until ruled, the enumeration keeps testing everything ≥ the
 floor, as it did on Dec 11.
+
+**Wave 4 — the support table was green over a dead prompt bar (#768, measured 2026-12-21).**
+The 0.3.0-rc.4 matrix cell reported unit/integration/compose green, and a clean local re-run of the
+same swap reproduced `unit: pass 1691 / fail 0`, `integration: pass 198 / fail 0` — while the
+maintainer's live 0.2.83 session on 0.3.0-rc.4 generated suggestions into the plugin store and
+never delivered one to the bar. Root cause: the split kernel moved `appendPluginRecord` out of
+`@deepseek-ai/dsh-session` into `@deepseek-ai/dsh-session-store`, but `resolvePushWriter` still
+resolved only the types-only package, returned `null`, skipped projection registration, and
+`pushBar` returned early; the pull fallback deleted in #658 left no channel. Live evidence from
+`session-cd372e57`: storage `promptSuggestion` ready `turnSeq 16788` at `05:49:13.324Z`, last
+durable `plugin:dsh-chapters/prompt` record seq 16713 at `05:19:43.643Z`.
+The missing gate is now mandatory in the normal unit leg: an installed-host seam check resolves
+the real host module tree (no injected require/import seams), exercises the plugin's actual
+`resolvePushWriter` against the resolved generation, commits a plugin record into a real `Session`
+from that same generation, and guards every runtime host-package export the plugin imports.
+It runs in every matrix cell (with an explicit skip only for hosts that predate the API), so a
+future host line that moves or renames the seam fails the unit leg before the README can call it
+supported. The compose/boot leg also requires the plugin's own `[chapters-push] transport LIVE`
+witness in the boot log on every host that exposes `appendPluginRecord` (>= 0.2.1-alpha.2); a host
+that composes a chapters session but cannot register the prompt projection now returns
+`fail-push` instead of `pass`. Status/client messaging also must not claim the deleted pull
+transport when push is unavailable.
+
+**Verified after the #768 correction (2026-12-21, before release):** a clean swapped host tree at
+0.3.0-rc.4 (a temporary worktree whose package family was re-resolved by the matrix swap; removed
+after verification) ran unit
+`tests 1711 / pass 1698 / fail 0 / skipped 12 / todo 1` and integration
+`tests 203 / pass 198 / fail 0 / skipped 5`; the pinned 0.2.2-rc.5 world ran unit
+`tests 1711 / pass 1710 / fail 0`. Running the new seam test against the pre-fix 0.2.83 candidate
+in the 0.3.0-rc.4 tree failed with the live root-cause line
+`appendPluginRecord is absent (.../dsh-session/lib/index.js) — pull transport stands`; with the
+fix it passes. The boot probe on 0.3.0-rc.4 returned `promptPush: "live"` with
+`[chapters-push] transport LIVE` in the server log (and the older boundary cells 0.2.0-rc.2,
+0.2.1-alpha.1, 0.2.1-alpha.2 and 0.2.2-rc.5 all composed; the first two predate the push seam,
+the last two carry it). The full browser prompt-bar journey (`prompt-bar.spec.ts`, 4 tests) was
+recorded with the scripted stub and strict-replayed against the 0.3.0-rc.4 host with zero
+`MISS tape=prompt` — the server log showed `transport=push-live` and `prompt: recommended next
+step ready`. That recording was made in a scratch worktree and is not committed; the committed prompt corpus stays
+anchored to the pin (0.2.2-rc.5), so this #768 browser proof does not reconfigure the corpus.
