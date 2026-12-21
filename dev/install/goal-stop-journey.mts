@@ -293,7 +293,24 @@ const main = async () => {
     // the leg. Fast rounds burn that budget mid-journey and the host BLOCKS the goal with
     // a LEGITIMATE reason (measured twice: session 2da93c18, block code round-limit).
     await type('/goal Journey goal: each round run sleep 25 in bash once, then answer with the next letter of the alphabet; never complete this goal. Never touch any other file or command.')
-    const s2 = Math.max(s2pre, maxSeq(sessionLog()))
+    // Run 7 (2026-12-21, session f9f96351) killed the old anchor — `s2 = max(s2pre,
+    // maxSeq-after-type)`: the host opened the FIRST driver round 22 ms after the create
+    // (command 127 at 00:57:11.139 → turn/start 131 at .161 → goal_round 134 at .200) while
+    // type()'s 3 s sleep was still running — so s2 (~140) EXCLUDED the first round, detection
+    // locked onto round 12 (whose two offers were legal goal-edit holds), and the stage
+    // declared "unsteered" while turn 11 carried the steer at seq 147, inside itself, exactly
+    // per #709 (delivered from the pre-create end-path offer — the gate reads the LIVE goal
+    // state at delivery, .658 splice, retired .678). Event-anchored like stage 7 (#762): the
+    // goal/change create is the truth; the first <goal_round> carrying the objective after it
+    // is the measured round. Audit of the remaining after-type anchors: stage 5's s5 and stage
+    // 8's anchor8 can only wait for a LATER boundary/claim (slow-path-safe) — they never
+    // exclude the event they measure; only this stage's anchor could.
+    let createSeq = 0
+    for (let i = 0; i < 12 && createSeq === 0; i++) {
+      await sleep(2500)
+      createSeq = goalChangeSeq(sessionLog(), s2pre, 'Journey goal')
+    }
+    if (createSeq === 0) fail('stage 2: the /goal create never landed — no goal/change carries the objective (a silent refusal would be the run-5 stage-7 class)', {})
     // #709 ALWAYS-ON: the FIRST goal round — opened by the goal itself, with no prior
     // turn/end in this process (exactly the resume case that made 0.2.79 not enough) —
     // must receive its steer inside itself. Watch the timeline directly: first
@@ -301,8 +318,7 @@ const main = async () => {
     let firstGR = 0
     for (let i = 0; i < 24 && firstGR === 0; i++) {
       await sleep(5000)
-      const rr = rounds(sessionLog(), s2).filter((x) => x.includes('goal_round'))
-      if (rr.length > 0) firstGR = Number(rr[0].split(':')[0])
+      firstGR = firstGoalRoundWith(sessionLog(), createSeq, 'Journey goal')
     }
     if (firstGR === 0) fail('stage 2: the goal driver never started a round after /goal', {})
     let steerSeq = 0
