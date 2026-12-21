@@ -843,6 +843,12 @@ load-bearing, not historical:
   04:53:52.841 rewound a compaction commit from 04:53:50.915, deleting its manifest, reservation,
   `finalized` entry and chapter record while its 960 KB file survived on disk. Files present + records
   gone is the signature, and `chapters-repair` then looks like a phantom-maker.
+- **Concurrent sections queue; only nested re-entry refuses (#766).** `store.mutate` guards the same
+  domain/session with an async-context-aware held-section marker. A second door arriving while the first
+  section is running waits its turn and then re-reads the row; it is never mistaken for a nested call.
+  The refusal is reserved for a mutation called from inside the held section in the same async execution,
+  because that call would wait on its own gate. The prompt runner's boundary claim and a concurrent
+  archive/enrichment write are both legitimate concurrent writers and must both land in revision order.
 
 `fn` must apply its change to the row it is handed and may not return a captured snapshot — a
 `mutate(id, () => snapshot)` is a stale `put` with better branding (fixed once already in `repair-run.ts`
