@@ -31,8 +31,11 @@ for every runtime host import, exercises the plugin's actual `appendPluginRecord
 both published kernel layouts (monolithic `dsh-session` and split `dsh-session-store`), commits a
 record into a real `Session` from that generation, and awaits the real projection registration.
 A newer host line that moves or renames one of those seams fails the cell before the table can
-call it supported (#768). The Suggested Next Step bar specifically needs that plugin-record seam
-(host `0.2.1-alpha.2`+); the other chapters features cover the 0.2.0+ block.
+call it supported (#768). The compose/boot leg additionally requires the plugin's own
+`[chapters-push] transport LIVE` boot witness on hosts that expose `appendPluginRecord`, so a
+version that composes a chapters session but cannot deliver prompt suggestions fails as
+`fail-push`. The Suggested Next Step bar specifically needs that plugin-record seam (host
+`0.2.1-alpha.2`+); the other chapters features cover the 0.2.0+ block.
 
 <!-- versions:begin -->
 

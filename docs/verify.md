@@ -890,5 +890,8 @@ the real host module tree (no injected require/import seams), exercises the plug
 from that same generation, and guards every runtime host-package export the plugin imports.
 It runs in every matrix cell (with an explicit skip only for hosts that predate the API), so a
 future host line that moves or renames the seam fails the unit leg before the README can call it
-supported. Status/client messaging also must not claim the deleted pull transport when push is
-unavailable.
+supported. The compose/boot leg also requires the plugin's own `[chapters-push] transport LIVE`
+witness in the boot log on every host that exposes `appendPluginRecord` (>= 0.2.1-alpha.2); a host
+that composes a chapters session but cannot register the prompt projection now returns
+`fail-push` instead of `pass`. Status/client messaging also must not claim the deleted pull
+transport when push is unavailable.
