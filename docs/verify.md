@@ -897,7 +897,8 @@ that composes a chapters session but cannot register the prompt projection now r
 transport when push is unavailable.
 
 **Verified after the #768 correction (2026-12-21, before release):** a clean swapped host tree at
-0.3.0-rc.4 (`var/dsh-m03`, package family re-resolved by the matrix swap) ran unit
+0.3.0-rc.4 (a temporary worktree whose package family was re-resolved by the matrix swap; removed
+after verification) ran unit
 `tests 1711 / pass 1698 / fail 0 / skipped 12 / todo 1` and integration
 `tests 203 / pass 198 / fail 0 / skipped 5`; the pinned 0.2.2-rc.5 world ran unit
 `tests 1711 / pass 1710 / fail 0`. Running the new seam test against the pre-fix 0.2.83 candidate
@@ -909,5 +910,5 @@ fix it passes. The boot probe on 0.3.0-rc.4 returned `promptPush: "live"` with
 the last two carry it). The full browser prompt-bar journey (`prompt-bar.spec.ts`, 4 tests) was
 recorded with the scripted stub and strict-replayed against the 0.3.0-rc.4 host with zero
 `MISS tape=prompt` — the server log showed `transport=push-live` and `prompt: recommended next
-step ready`. That recording lives in the scratch worktree; the committed prompt corpus stays
+step ready`. That recording was made in a scratch worktree and is not committed; the committed prompt corpus stays
 anchored to the pin (0.2.2-rc.5), so this #768 browser proof does not reconfigure the corpus.
