@@ -944,3 +944,14 @@ GOAL-STOP JOURNEY: PASS`. Attempt 1 (session `f8e269a5-395`) failed stage 2 beca
 model prefixed a worker suggestion with `GOAL:`; the plugin correctly held it as `goal-edit`, no
 claim vanished and no section rejection was logged. The stack was restarted and attempt 2 passed;
 both the failure and the passing transcript are recorded on #771.
+
+**0.2.85 cleanup release (2026-12-21).** Forward release from the cleaned `staging` tree
+(`b100c4a`, carrying #777 and the #778 audit) to `main`. No product behavior or model-facing
+bytes changed: `promptAnchor` stayed `627d8f99fabfca8e` while the build hash moved to
+`44a93ec55e06f87d`; the latest live proof remains the 0.2.84 goal-stop journey on #771.
+Local unit `tests 1717 / pass 1716 / fail 0 / todo 1`; integration
+`tests 206 / pass 201 / fail 5` (the known live TreeDX rows); typecheck/build clean.
+The release removes the three spike `.credentials.yaml` files from `origin/main` and the
+published tarball; the dead-grant audit and scrub assessment are in
+[security-credentials-audit.md](security-credentials-audit.md). Release evidence (CI, tarball
+verifier, removed worktrees and feature branch) is recorded on #780.
