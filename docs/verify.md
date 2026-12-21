@@ -934,4 +934,13 @@ integration `tests 206 / pass 201 / fail 5` (the known live TreeDX rows); typech
 #770 CI all green including the 9m15s acceptance tape chain. #634's earlier singleton and
 put-refusal guarantees remain in place; this wave supplies the missing concurrent-writer row and
 closes the false re-entry class. The live dev-instance journey for this candidate is recorded on the
-release issue.
+release issue (#771). Release-candidate checks at `ec8c1a9`: candidate CI all green including the
+9m32s acceptance tape chain; `scripts/host-matrix.mts --versions=0.3.0-rc.4` composed `pass` with
+`promptPush: "live"`; the dev image rebuilt from candidate source (host 0.2.2-rc.5) and
+`./dev.sh proof` PASS; and the live `goal-stop-journey.mts` run 2 (session `781803ca-b6b`) passed
+all stages — `STEERED` at the first goal round, stage 7's exactly-one-steer/zero-cadence check
+(pairing claim seq 275) and stage 8a/b/c, `UNIQUE IDS: 16 authored rows, all distinct`, `PULLS: 0 —
+GOAL-STOP JOURNEY: PASS`. Attempt 1 (session `f8e269a5-395`) failed stage 2 because the suggest
+model prefixed a worker suggestion with `GOAL:`; the plugin correctly held it as `goal-edit`, no
+claim vanished and no section rejection was logged. The stack was restarted and attempt 2 passed;
+both the failure and the passing transcript are recorded on #771.
