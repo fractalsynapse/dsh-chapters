@@ -401,18 +401,42 @@ const main = async () => {
     if (r5.some((x) => x.includes('[auto]'))) fail('stage 5: the re-armed loop STARTED a turn beside an armed goal — steering must not turn into firing (#709)', { r: r5 })
     console.log('STAGE 5 PASS: resume drives, re-arm yields with a line, chip goal-driven →', r.join(','))
 
-    // ── stage 6 (#723): the arming race + step-boundary re-derivation, on ONE long round.
-    // Disarm, let the round's opening offer go ready un-steered, then re-arm: the steer must
-    // happen AT arming, not wait for a boundary that a long round will not deliver for hours.
+    // ── stage 6 (#723 race fix; precondition made explicit after run 6): disarm, WAIT until
+    // an offer actually strands READY — worker-step intent, claimed after the disarm (a
+    // goal-edit offer is legally held by #113 and can never ride the arming race) — then
+    // re-arm: the steer must happen AT arming, not wait for a boundary that a long round
+    // will not deliver for hours.
+    // Run 6 (2026-12-21, session a728b6bc) measured the old fixed 9 s wait failing on its
+    // own assumption: stage 5's re-arm steer had consumed the prior offer at 00:34:00, turn
+    // 14's start-claim never fired (its turn/start at 00:33:42.541 produced no claim record;
+    // the #709 end-path redundancy covered the boundary at 00:34:41 — recorded on #743 as an
+    // observation), and the next round's offers classified goal-edit (held loudly at
+    // 00:34:43). The row stayed 'running'; the race correctly had nothing to act on; the
+    // stage failed on an assumption, not on the product.
     const steerCount = () => (serverLog().match(/STEERED the running goal round/g) ?? []).length
     await type('/chapters-prompt autorun off')
-    await sleep(9000) // the round's start-claim finishes generating ~5 s in; the offer strands ready
+    const disarmSeq = maxSeq(sessionLog())
+    // The stranded offer: a ready line whose claim seq postdates the disarm, intent
+    // worker-step. While disarmed nothing can consume it — it waits on the bar, exactly the
+    // #723-race shape. If a newer claim supersedes it before the re-arm lands, that claim's
+    // own ready follows within seconds UNDER ARM and the poll below still observes the steer
+    // (the race path itself is unit-pinned in the setAutorun re-presentation rows).
+    const strandedOfferSeq = (): number => {
+      const re = /recommended next step ready for \S+ \(turn (\d+), worker-step\)/g
+      let m: RegExpExecArray | null
+      let best = 0
+      while ((m = re.exec(serverLog())) !== null) { const n = Number(m[1]); if (n > disarmSeq && n > best) best = n }
+      return best
+    }
+    let stranded = 0
+    for (let i = 0; i < 70 && stranded === 0; i++) { await sleep(3000); stranded = strandedOfferSeq() }
+    if (stranded === 0) fail('stage 6: no worker-step offer stranded ready within 210 s of the disarm (the classifier kept drawing goal-edit holds, or the rounds stalled) — the arming-race premise never existed', {})
     const beforeArm = steerCount()
     await type('/chapters-prompt autorun on')
     let armedSteer = 0
     for (let i = 0; i < 12 && armedSteer === 0; i++) { await sleep(4000); armedSteer = steerCount() > beforeArm ? 1 : 0 }
     if (armedSteer === 0) fail('stage 6: arming with a live offer did NOT steer immediately — the #723 race fix is inert', {})
-    console.log('STAGE 6 PASS: arm-with-live-offer steered at once (the measured 1-second race, closed)')
+    console.log('STAGE 6 PASS: arm-with-live-offer steered at once (stranded offer -t' + String(stranded) + '; the measured 1-second race, closed)')
 
     // ── stage 7 (#743, FLIPPING the #723 row): the DEFAULT contract is AT MOST ONE steer per
     // round, ZERO step-boundary re-derivations, and a zero ONLY as a NAMED refusal.
