@@ -7,7 +7,7 @@
  * archive traffic exists — this test is that pin. It is pure: no harness, no
  * boot, no tokens (layer L0/L1, docs/development.md).
  *
- * Part 1 pins behavior recorded from the real kernel (spikes/probe/FINDINGS.md
+ * Part 1 pins behavior recorded from the real kernel (the removed probe record
  * § The seed contract — every rejection message is reproduced verbatim in the
  * probe rounds). Part 2 drift-checks the pinned lists against the installed
  * host's published type declarations when they are readable, and says so

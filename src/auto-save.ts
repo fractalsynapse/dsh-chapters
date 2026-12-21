@@ -8,7 +8,7 @@
  * runs, never a second implementation.
  *
  * The seam facts this leans on are MEASURED, not assumed
- * (spikes/subagent-end/FINDINGS.md, host-subagent-seam drift rows):
+ * (the removed subagent-end probe, host-subagent-seam drift rows):
  *   - `end` fires synchronously from a microtask attached at spawn, strictly
  *     BEFORE the run holder's dispose continuation → a SYNCHRONOUS snapshot
  *     inside the listener sees the live child's complete log and header.

@@ -1,5 +1,5 @@
 # integration tests
 
-Boot-level tests wiring our modules into real host services (storage domain, agents, presets)
-outside the browser. Today these run as scripted probe rounds (spikes/probe/lib/roundNN.js
-against scratch profiles); promotion into this directory is tracked in docs/development.md.
+Tests under `tests/integration/` exercise modules through real filesystem, git and stub-service
+fixtures outside the browser. They run via `npm run test:integration`
+(`node --test tests/integration/*.test.ts`); browser-level journeys live under `tests/e2e/`.

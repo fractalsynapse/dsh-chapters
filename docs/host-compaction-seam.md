@@ -63,7 +63,8 @@ Dropped from the plan: `pressure.ts`, `compact.ts`, custom surface mutation, cus
 
 ## Phase 0b closed — all five items measured (rounds 12-17)
 
-Full evidence in [spikes/probe/FINDINGS.md § Phase 0b](../spikes/probe/FINDINGS.md). One-liners:
+Full evidence was in the removed `spikes/probe/FINDINGS.md` § Phase 0b (removed with the `spikes/`
+tree in #776; Git history retains it). One-liners:
 
 1. **Engine replacement: PROVEN.** Subclass + host-mounted service + `/compact` resolution + the
    automatic `agent/pre-step` path all dispatch into our override, manual and automatic transactions

@@ -78,7 +78,7 @@ through a human on the local machine — a server (TreeDX included, federation i
 pre-approve anything, because the fact file lives under `edits/<harness-id>/` and the effective
 status is computed locally.
 
-## TreeDX API surface consumed (spikes/treedx/FINDINGS.md carries the pinning)
+## TreeDX API surface consumed
 
 `GET /health`, `POST /auth/dev-token` (dev), `GET|POST /repos`, `GET /repos/:id/refs`,
 `POST /repos/:id/paths/list`, `POST /repos/:id/files/read`, `POST /repos/:id/blobs/read`,

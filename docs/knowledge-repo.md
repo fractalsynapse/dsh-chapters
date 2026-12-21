@@ -194,7 +194,7 @@ is one implementation of a six-verb seam (`src/provider.ts`); the TreeDX service
 keeps §3.1's store/mirror split verbatim (the mirror is provider-materialized content, not a
 clone) and §5.2's rebuild-on-divergence verbatim. The per-verb mapping, failure classes, and
 mirror state file are specified in [docs/provider.md](provider.md); API facts and the
-[LIVE-GATED] list live in [spikes/treedx/FINDINGS.md](../spikes/treedx/FINDINGS.md).
+[LIVE-GATED] list were in the removed TreeDX probe record (Git history; `spikes/` removed in #776).
 
 ### 3.3 The no-conflict rule
 
@@ -1069,7 +1069,7 @@ amendment changes in the record, precisely:
   token surfaces a re-link instruction; it never enters the conversation path).
 
 The TreeDX backend's API-level facts (and what remains [LIVE-GATED] pending a real
-container) are pinned in [spikes/treedx/FINDINGS.md](../spikes/treedx/FINDINGS.md);
+container) were pinned in the removed TreeDX probe record (Git history);
 transport-grade proof runs over the stub service (`treedx-{provider,sync,link}.test.ts`)
 and the live exit criterion over `treedx-live.test.ts` when `scripts/treedx-local.sh`
 brings the service up.
@@ -1329,4 +1329,4 @@ inferred rule governs on arrival — no human said it."*
 *Cross-references: invariants and the four invariants — `AGENTS.md`; budget math —
 `docs/contract.md` (continuation budget) and `docs/architecture.md` (storage); the engine
 seam the composer hooks into — `docs/host-compaction-seam.md`; measured claims cited as
-`rNN` — `spikes/probe/FINDINGS.md`.*
+`rNN` — the removed probe record (Git history).*

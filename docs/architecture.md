@@ -52,7 +52,8 @@ What we *do* take from the XML instinct, because it was a real concern:
   Chapters authored by a **subagent** carry two more lines — `subagent: true` and
   `parentSession: <id>` — copied from the child's durable session header, which the host itself
   stamps (`childSessionMeta`: `parentSession`, `origin: subagent`, `delegationDepth`, `agentPreset`;
-  measured, `spikes/subagent-end/FINDINGS.md`). Emitted ONLY when the header has `parentSession`,
+  measured in the subagent-end probe, removed with the `spikes/` tree in #776). Emitted ONLY when
+  the header has `parentSession`,
   so existing chapter bytes never change — which is also why no tape needs re-recording.
 - **There is one index, not three.** The TOC lists the chapters for reading; the storage domain already
   holds the machine-readable enumeration. A separate `MANIFEST.md` was proposed and **rejected as
@@ -943,8 +944,9 @@ The head is bounded; the index and the disk are not, and neither doc should impl
   ancestor path only; siblings stay behind a future read-only command) is what bounds the index; folding
   below handles depth itself.
   *(This bullet reconstructs a line corrupted in the file's first commit — the fragment `DAG" becomes a
-  new way to exhaust context` survived without its opening. The intent was restated, not recalled; see
-  spikes/probe/FINDINGS.md § Doc corrections. Delete this parenthetical once re-reviewed.)*
+  new way to exhaust context` survived without its opening. The intent was restated, not recalled; the
+  probe's doc-corrections note was removed with the `spikes/` tree in #776. Delete this parenthetical
+  once re-reviewed.)*
 - **TOC length grows with depth.** At ~30 tokens per bullet and 3 chapters per continuation, a depth-10
   chain costs ~900 tokens — fine. Depth 100 costs ~9K, which is not. **Bullet folding** belongs in
   Phase 4: when ancestor bullets exceed `tocBulletBudgetTokens`, fold the oldest group into one summary

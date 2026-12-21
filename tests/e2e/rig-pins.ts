@@ -1,7 +1,7 @@
 /**
  * THE rig's regime, in one table.
  *
- * Why a module and not `playwright.config.ts` per-project `env`: Playwright applies project `env`
+ * Why a module and not `tests/e2e/playwright.config.ts` per-project `env`: Playwright applies project `env`
  * to WORKERS, and the object handed to `globalSetup` exposes neither the filtered selection with
  * its env (measured: `config.projects` is the unfiltered 11, `env` absent on the entries,
  * `filteredProjects[0].env` undefined) — so a boot that read the config's pins silently used
