@@ -355,6 +355,13 @@ whichever answers first:
    itself renders (`byId[id].projectionValues`), so a tab whose SSE stream is dead still
    hydrates at boot with zero invocations (#682/#683).
 
+The plugin resolves the host's own `appendPluginRecord` across both published package layouts:
+`@deepseek-ai/dsh-session-store` on the split kernel generation (`0.2.3-alpha.4` onward, including
+`0.3.0-rc.4`) and `@deepseek-ai/dsh-session` on older monolithic hosts (the API arrived at
+`0.2.1-alpha.2`). The projection registration is awaited before the bar treats the transport as
+live. A host that predates the API (`0.2.0-rc.1/rc.2`, `0.2.1-alpha.1`) cannot host the bar; the
+plugin reports the unavailable transport instead of pretending a pull channel exists.
+
 **The commands that cross the wire are the ones a human runs.** Run, the autorun toggle and
 the off switch each execute exactly one command per click; `/chapters-prompt state` survives
 as a human-typed diagnostic — no client module parses its text anymore (the parser, its

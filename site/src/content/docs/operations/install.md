@@ -6,7 +6,7 @@ lastUpdated: true
 
 ## Requirements
 
-DeepSeek Harness (`@deepseek-ai/dsh`) **≥ 0.2.0** (the maintainer's floor since #446 — the 0.1.\* line is deprecated: below 0.2.0 a host cannot register preset declaration rows, and the doors have nowhere to mount), Node ≥ 24. The plugin ships as one npm package: [`@fractalsynapse/dsh-chapters`](https://www.npmjs.com/package/@fractalsynapse/dsh-chapters).
+DeepSeek Harness (`@deepseek-ai/dsh`) **≥ 0.2.0** (the maintainer's floor since #446 — the 0.1.\* line is deprecated: below 0.2.0 a host cannot register preset declaration rows, and the doors have nowhere to mount), Node ≥ 24. The Suggested Next Step bar additionally needs the host's plugin-record seam, introduced at host `0.2.1-alpha.2` (absent from `0.2.0-rc.1/rc.2` and `0.2.1-alpha.1`); the other chapters features cover the 0.2.0+ block. The plugin ships as one npm package: [`@fractalsynapse/dsh-chapters`](https://www.npmjs.com/package/@fractalsynapse/dsh-chapters).
 
 ## Install / update — the path this project uses
 
