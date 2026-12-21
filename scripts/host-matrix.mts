@@ -24,7 +24,7 @@ process.chdir(ROOT)
 import type { BootState } from '../tests/e2e/host-matrix-support.ts'
 
 const {
-  matrixTargets, classifyBootState, cellVerdict, applyHostBroken, matrixPort, isFloorRefusal,
+  matrixTargets, classifyBootState, cellVerdict, applyHostBroken, matrixPort, isFloorRefusal, versionGe,
 } = await import('../tests/e2e/host-matrix-support.ts')
 const { bootE2eServer } = await import('../tests/e2e/boot.ts')
 const { chromium } = await import('@playwright/test')
@@ -169,6 +169,7 @@ interface Cell {
   preset: BootState
   dropped: string[]
   composed: boolean
+  promptPush?: 'live' | 'expected-missing' | 'not-expected'
   error?: string
   verdict: string
   why: string
@@ -182,6 +183,8 @@ for (const [i, version] of targets.entries()) {
   let dropped: string[] = []
   let composed = false
   let bootOk = false
+  let pushLive = false
+  const pushExpected = versionGe(version, '0.2.1-alpha.2')
   let error: string | undefined
   if (!tree.ok) {
     error = tree.detail
@@ -212,6 +215,7 @@ for (const [i, version] of targets.entries()) {
             ? fs.readFileSync(path.join(ROOT, 'var', `e2e-engine-errors-${String(port)}.log`), 'utf8') : ''
           const classified = classifyBootState(`${logText}\n${sink}`)
           preset = classified.state; dropped = classified.dropped
+          pushLive = /\[chapters-push\] transport LIVE/.test(logText)
           const probe = await composeProbe(handle.url, port)
           composed = probe.composed; error = probe.error
           return null
@@ -227,9 +231,10 @@ for (const [i, version] of targets.entries()) {
       delete process.env.E2E_HOST_DIR
     }
   }
-  const v = cellVerdict({ installOk: tree.ok, bootOk, preset, dropped, composed, composeError: error })
+  const v = cellVerdict({ installOk: tree.ok, bootOk, preset, dropped, composed, composeError: error, pushExpected, pushLive })
   const final = applyHostBroken(version, v)
-  const cell: Cell = { version, install: tree.detail, preset, dropped, composed, ...(error !== undefined ? { error } : {}), verdict: final.verdict, why: final.why }
+  const promptPush: Cell['promptPush'] = !pushExpected ? 'not-expected' : pushLive ? 'live' : 'expected-missing'
+  const cell: Cell = { version, install: tree.detail, preset, dropped, composed, promptPush, ...(error !== undefined ? { error } : {}), verdict: final.verdict, why: final.why }
   cells.push(cell)
   fs.appendFileSync(RESULTS, JSON.stringify(cell) + '\n')
   console.log(`${version.padEnd(14)} ${v.verdict.padEnd(18)} ${v.why}${dropped.length > 0 ? ` [dropped: ${dropped.join(', ')}]` : ''}`)

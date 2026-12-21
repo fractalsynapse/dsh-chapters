@@ -74,6 +74,14 @@ test('#443: cellVerdict attributes before it concludes (the table says WHY)', ()
   const pruned = cellVerdict({ ...ok, preset: 'pruned' as const, dropped: ['@deepseek-ai/dsh-tool-schedule'] })
   assert.equal(pruned.verdict, 'pass', 'pruned rows on a host that never shipped them is drift NAMED, not a failure')
   assert.match(pruned.why, /pruned as unshipped/)
+  // #768: a composed session on a host that carries appendPluginRecord is not enough when
+  // the prompt push transport never registered — the 0.3.0-rc.4 cell was green while the bar
+  // was dead. The boot log witness is part of the support verdict.
+  const pushMissing = cellVerdict({ ...ok, pushExpected: true, pushLive: false })
+  assert.equal(pushMissing.verdict, 'fail-push')
+  assert.match(pushMissing.why, /appendPluginRecord|projection|#768/)
+  assert.equal(cellVerdict({ ...ok, pushExpected: true, pushLive: true }).verdict, 'pass')
+  assert.equal(cellVerdict({ ...ok, pushExpected: false, pushLive: false }).verdict, 'pass', 'hosts predating appendPluginRecord are not failed for lacking it')
 })
 
 test('#443: the rig floor refusal is recognized, not crashed on', () => {
