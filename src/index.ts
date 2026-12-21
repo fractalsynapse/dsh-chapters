@@ -46,7 +46,7 @@ import { isSuggestedProducer, makePromptLoop, steeredPromptMessage, suggestPromp
 import { formatRetrievalSummary } from './retrieval-stats.ts'
 import { deliveredOffer, makePromptRoundRunner, reconcilePromptRow } from './prompt-runner.ts'
 import { makeReloadSelfCheckListener, type ReloadCheckDeps } from './reload-check.ts'
-import { resolvePushWriter, promptProjectionDefinition, promptRecordPayload, offerRecordIsRedundant, PROMPT_PROJECTION_KEY, type PushWriter, type PromptPushPayload } from './prompt-push.ts'
+import { registerPromptProjection, resolvePushWriter, promptRecordPayload, offerRecordIsRedundant, type PushWriter, type PromptPushPayload } from './prompt-push.ts'
 import { classifyOffer, goalDirectiveOf, noSuggestion, readActiveGoal, type PromptBarAccess } from './prompt-state.ts'
 import { rulesCommand, type RulesIo } from './rules-commands.ts'
 import { ancestorSessionIds, captureMinedRules, makeHeaderParentReader, ruleAncestorSet } from './session-rules.ts'
@@ -70,7 +70,10 @@ interface HostCtx {
   effect?: (fn: () => void, label?: string) => void
   agents?: unknown
   tools?: { register(def: unknown): () => void }
-  sessionProjections?: { stateOf(session: unknown, key: string): unknown }
+  sessionProjections?: {
+    stateOf(session: unknown, key: string): unknown
+    register?(definition: unknown): unknown
+  }
   llm?: {
     resolveModelInfo(provider: string, model: string, signal?: AbortSignal): Promise<{ context?: { contextWindow?: number } } | undefined>
     stream?: (opts: unknown) => AsyncIterable<unknown>
@@ -777,28 +780,30 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
     // probe-proven recipe — a plugin-side copy throws `Receiver must be an instance of class Session`
     // even at the identical version), and the projection is registered ONLY when the writer exists:
     // registration is the feature signal the client reads through its standard `useProjection` seat.
-    // No writer ⇒ no projection ⇒ every client keeps the #203/#208 pull schedule, unchanged.
+    // #768: the split kernel moved appendPluginRecord to dsh-session-store; the resolver tries both
+    // published generations, and registration is awaited so the seat is ready before any record rides.
     let pushWriter: PushWriter | null = null
-    let pushProjections: { stateOf?: (s: unknown, k: string) => unknown } | undefined
+    let pushStateOf: ((session: unknown) => unknown) | undefined
     try {
       pushWriter = await resolvePushWriter({ log: (m) => { console.error(`[chapters-push] ${m}`); ctx.logger?.warn?.(`dsh-chapters: ${m}`) } })
       if (pushWriter !== null) {
-        const projections = ctx.sessionProjections as unknown as { register?: (def: unknown) => unknown } | undefined
-        if (typeof projections?.register === 'function') {
-          projections.register(promptProjectionDefinition())
-          pushProjections = ctx.sessionProjections as unknown as { stateOf?: (s: unknown, k: string) => unknown } | undefined
+        const reader = await registerPromptProjection(ctx.sessionProjections)
+        if (reader !== null) {
+          pushStateOf = reader.stateOf
           // stderr witness, same discipline as the turn/end door's armed line: ctx.logger.info never
           // reaches a boot log a probe can read, and "is push live?" is exactly the question a
           // failed proof must answer first (#194).
           console.error('[chapters-push] transport LIVE — the bar rides plugin records; zero command runs in steady state')
           ctx.logger?.info?.('dsh-chapters: prompt push transport LIVE — the bar rides plugin records; zero command runs in steady state')
         } else {
-          pushWriter = null // no seat to fold records into; the pull floor stands
+          pushWriter = null // no seat to fold records into; the bar has no transport (#658 deleted pull)
+          console.error('[chapters-push] prompt push: projection registration unavailable — prompt bar unavailable (no pull fallback; #658)')
         }
       }
     } catch (error) {
       pushWriter = null
-      ctx.logger?.warn?.(`dsh-chapters: prompt push wiring failed (${String((error as Error)?.message ?? error).slice(0, 140)}) — pull transport stands`)
+      console.error(`[chapters-push] prompt push: wiring failed (${String((error as Error)?.message ?? error).slice(0, 140)}) — prompt bar unavailable (no pull fallback; #658)`)
+      ctx.logger?.warn?.(`dsh-chapters: prompt push wiring failed (${String((error as Error)?.message ?? error).slice(0, 140)}) — prompt bar unavailable (no pull fallback; #658)`)
     }
     // One serialized push per session: the fold is last-wins, so records must land in mutation
     // order — a ready that overtakes its own analyzing would show a stale offer as fresh.
@@ -844,7 +849,7 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
         // projection's CURRENT fold is the last record that ever rode — content-equal to it
         // means this append would restate, not inform; suppress it (row and fold stay true,
         // the durable log stays append-only — we simply never write the noise record).
-        const cur = pushProjections?.stateOf?.(session, PROMPT_PROJECTION_KEY) as PromptPushPayload | null | undefined
+        const cur = pushStateOf?.(session) as PromptPushPayload | null | undefined
         if (offerRecordIsRedundant(cur ?? null, payload)) { pushSuppressed++; return }
         writer.append(session, payload)
       }, () => undefined)
@@ -1052,7 +1057,7 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
           const lines: string[] = []
           const { spec, source } = prompt.effective()
           lines.push(`Prompt plane: model ${spec !== '' ? `${spec} (${source})` : 'UNSET — the bar is absent (§28)'}`)
-          lines.push(`  transport: ${pushWriter === null ? 'pull (this host has no appendPluginRecord — state reads are commands)' : 'push LIVE (plugin records; the bar rides the projection)'}`)
+          lines.push(`  transport: ${pushWriter === null ? 'push UNAVAILABLE (host exposes no appendPluginRecord in dsh-session-store/dsh-session — suggestions persist but cannot reach the bar)' : 'push LIVE (plugin records; the bar rides the projection)'}`)
           // #482's own visibility: suppression must be countable, or 'no records' and
           // 'suppressed records' are the same silence. This is a diagnostic surface, not
           // the timeline — the human sees one offer where the wall used to be.
@@ -1266,7 +1271,7 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
           promptVerdictSighted.add(String(session.id))
           const specV = prompt.effective().spec
           const originV = (session as { header?: { origin?: string } }).header?.origin
-          { const l = `first boundary for ${String(session.id)}: model=${specV !== '' ? specV : 'UNSET(→ skipped)'}, origin=${String(originV ?? '-')} (${originV === 'subagent' ? 'NOT eligible' : 'eligible'}), transport=${pushWriter === null ? 'pull' : 'push-live'}`; diagnosticNote(ctx.logger, 'prompt:door', l); console.error(`[chapters-prompt] ${l}`) }
+          { const l = `first boundary for ${String(session.id)}: model=${specV !== '' ? specV : 'UNSET(→ skipped)'}, origin=${String(originV ?? '-')} (${originV === 'subagent' ? 'NOT eligible' : 'eligible'}), transport=${pushWriter === null ? 'UNAVAILABLE' : 'push-live'}`; diagnosticNote(ctx.logger, 'prompt:door', l); console.error(`[chapters-prompt] ${l}`) }
         }
         // #218 BIRTH RECORD: the first event of a session gets an `idle` record, so the bar's
         // first mount reads a PUSHED value and the discovery pull cannot happen — the maintainer

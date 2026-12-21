@@ -300,9 +300,17 @@ export interface ChildArchiveDeps {
  */
 export function makeChildArchiveListener(deps: ChildArchiveDeps): (session: unknown, event: unknown) => void {
   const chains = new Map<string, Promise<void>>()
-  const section = (id: string, job: () => Promise<void>): void => {
+  const section = (id: string, job: () => Promise<void>, boundary: string): void => {
     const prev = chains.get(id) ?? Promise.resolve()
-    const next = prev.then(job, job)
+    const run = async (): Promise<void> => {
+      try {
+        await job()
+      } catch (error) {
+        diagnosticWarn(deps.ctx.logger as never, 'child-archive',
+          `${boundary} section failed for ${id}: ${String((error as Error)?.message ?? error).slice(0, 160)}`)
+      }
+    }
+    const next = prev.then(run, run)
     chains.set(id, next.then(() => undefined, () => undefined))
   }
   return (session, event) => {
@@ -354,7 +362,7 @@ export function makeChildArchiveListener(deps: ChildArchiveDeps): (session: unkn
           // loud, per #61: a door that decided to archive and then did not must say why.
           diagnosticWarn(deps.ctx.logger as never, 'child-archive', `${id} forced archive produced nothing (${out.skipped ?? 'unknown'}); ${formatWarnings(out.warnings, 3)}`)
         }
-      })
+      }, `turn/end seq ${String(anchor)}`)
     } catch (error) {
       diagnosticWarn(deps.ctx.logger as never, 'child-archive', `listener failed: ${String((error as Error)?.message ?? error)}`)
     }

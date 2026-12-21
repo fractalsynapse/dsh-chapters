@@ -150,6 +150,14 @@ export interface PushWriter {
 }
 
 /**
+ * The host packages that have published `appendPluginRecord`, newest kernel generation first.
+ * - `@deepseek-ai/dsh-session-store`: split kernel (>= 0.2.3-alpha.4, including 0.3.0-rc.4).
+ *   `@deepseek-ai/dsh-session` is types-only there and resolves without the export.
+ * - `@deepseek-ai/dsh-session`: monolithic kernel (<= 0.2.3-alpha.3, including 0.2.2-rc.5).
+ */
+export const HOST_RECORD_PACKAGES = ['@deepseek-ai/dsh-session-store', '@deepseek-ai/dsh-session'] as const
+
+/**
  * Resolve the host's own `appendPluginRecord`, or nothing. The anchor is the host binary
  * (`process.argv[1]`), NOT this module's resolution scope — the probe measured every alternative
  * failing (own copy: foreign class; bare import: realpath into the source tree). Injectable seams
@@ -179,30 +187,85 @@ export async function resolvePushWriter(seams?: {
     catch { /* keep the raw path — the walk below fails loudly, as before */ }
   }
   try {
-    const req = seams?.requireFn ?? ((a: string) => createRequire(a) as unknown as { resolve(spec: string): string })
-    const resolved = req(anchor).resolve('@deepseek-ai/dsh-session')
-    const mod = await (seams?.importFn ?? ((r: string) => import(r) as Promise<Record<string, unknown>>))(resolved)
-    const fn = mod.appendPluginRecord ?? (mod.default as Record<string, unknown> | undefined)?.appendPluginRecord
-    if (typeof fn !== 'function') {
-      seams?.log?.(`prompt push: host module resolved but appendPluginRecord is absent (${resolved}) — pull transport stands`)
-      return null
-    }
-    const append = fn as (session: unknown, type: string, data: unknown) => number
-    return {
-      append(session, payload) {
-        try {
-          append(session, PROMPT_RECORD_TYPE, payload)
-          return true
-        } catch (error) {
-          // A failed append is a degraded push, never a crashed bar: the row write already happened,
-          // the client's staleness-confirm pull covers the gap, and the reason is logged (#61).
-          seams?.log?.(`prompt push: append failed (${String((error as Error)?.message ?? error).slice(0, 140)}) — the pull schedule covers this session`)
-          return false
+    const req = (seams?.requireFn ?? ((a: string) => createRequire(a) as unknown as { resolve(spec: string): string }))(anchor)
+    const importModule = seams?.importFn ?? ((r: string) => import(r) as Promise<Record<string, unknown>>)
+    let resolvedAny = false
+    let lastError: unknown
+    for (const spec of HOST_RECORD_PACKAGES) {
+      let resolved: string
+      try {
+        resolved = req.resolve(spec)
+      } catch (error) {
+        lastError = error
+        continue
+      }
+      resolvedAny = true
+      let mod: Record<string, unknown>
+      try {
+        mod = await importModule(resolved)
+      } catch (error) {
+        lastError = error
+        seams?.log?.(`prompt push: ${spec} resolved but import failed (${String((error as Error)?.message ?? error).slice(0, 140)}) — continuing to the next host package`)
+        continue
+      }
+      const fn = mod.appendPluginRecord ?? (mod.default as Record<string, unknown> | undefined)?.appendPluginRecord
+      if (typeof fn !== 'function') {
+        seams?.log?.(`prompt push: ${spec} resolved but appendPluginRecord is absent (${resolved}) — continuing to the next host package`)
+        continue
+      }
+      const append = fn as (session: unknown, type: string, data: unknown) => number
+      return {
+        append(session, payload) {
+          try {
+            append(session, PROMPT_RECORD_TYPE, payload)
+            return true
+          } catch (error) {
+            // A failed append is a degraded push, never a crashed bar: the row write already happened,
+            // the suggestion stays durable in the plugin store, and the reason is logged (#61).
+            seams?.log?.(`prompt push: append failed (${String((error as Error)?.message ?? error).slice(0, 140)}) — the suggestion cannot reach the bar`)
+            return false
+          }
         }
-      },
+      }
     }
+    if (!resolvedAny) {
+      seams?.log?.(`prompt push: unavailable on this host (${String((lastError as Error)?.message ?? lastError).slice(0, 140)}) — prompt bar unavailable (no pull fallback; #658)`)
+    } else {
+      seams?.log?.(`prompt push: unavailable on this host — appendPluginRecord was not found in ${HOST_RECORD_PACKAGES.join(' or ')} — prompt bar unavailable`)
+    }
+    return null
   } catch (error) {
-    seams?.log?.(`prompt push: unavailable on this host (${String((error as Error)?.message ?? error).slice(0, 140)}) — pull transport stands`)
+    seams?.log?.(`prompt push: unavailable on this host (${String((error as Error)?.message ?? error).slice(0, 140)}) — prompt bar unavailable (no pull fallback; #658)`)
     return null
   }
+}
+
+/**
+ * Register the prompt projection and return its state reader. Both kernel generations return an
+ * awaitable registration handle (0.2.2-rc.5 and 0.3.0-rc.4 measured); awaiting it is required
+ * before publishing consumers, and the handle's `stateOf(session)` is the current read path.
+ * Older hosts that return no handle keep the deprecated two-argument service read as fallback.
+ * Null means no projection seat accepted the registration.
+ */
+export interface PromptProjectionReader {
+  stateOf(session: unknown): unknown
+}
+
+export async function registerPromptProjection(projections: {
+  register?: (definition: unknown) => unknown
+  stateOf?: (session: unknown, key: string) => unknown
+} | undefined): Promise<PromptProjectionReader | null> {
+  if (projections === undefined || typeof projections.register !== 'function') return null
+  const handle = await Promise.resolve(projections.register(promptProjectionDefinition())) as
+    { stateOf?: unknown } | null | undefined
+  if (handle !== null && handle !== undefined && (typeof handle === 'object' || typeof handle === 'function')
+    && typeof (handle as { stateOf?: unknown }).stateOf === 'function') {
+    const read = (handle as { stateOf: (session: unknown) => unknown }).stateOf
+    return { stateOf: (session) => read.call(handle, session) }
+  }
+  if (typeof projections.stateOf === 'function') {
+    const read = projections.stateOf
+    return { stateOf: (session) => read.call(projections, session, PROMPT_PROJECTION_KEY) }
+  }
+  return null
 }

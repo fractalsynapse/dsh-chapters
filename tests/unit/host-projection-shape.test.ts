@@ -33,12 +33,11 @@ test('#497: the pinned host still declares stateOf(session, key) — the call ou
   // dedup while every unit test of the predicate kept passing.
   // #661 re-anchor (rc.5): the generic keyed form is gone; what the service still publishes is
   // `stateOf(session: Session, key: string): unknown` — @deprecated upstream in favor of an
-  // awaited registration's `handle.stateOf(session)`. Our call site uses the DEPRECATED-BUT-
-  // LIVE two-arg form: session FIRST, key SECOND still holds verbatim. Migrating the suppression
-  // to the handle form is host work beyond this re-anchor; the deprecation is the notice, this
-  // row is the tripwire that the fallback itself is removed.
+  // awaited registration's `handle.stateOf(session)`. #768 moved our read to the handle form;
+  // the two-arg form remains the fallback for hosts whose register returns no handle, so it must
+  // keep session FIRST, key SECOND verbatim. This row is the tripwire that the fallback is removed.
   assert.match(src, /stateOf\(session: Session, key: string\): unknown/,
-    'stateOf(session, key) must keep its exact parameter contract — src/index.ts pushBar calls it this way, and a removal (not just deprecation) must fail HERE first')
+    'stateOf(session, key) must keep its exact parameter contract — src/prompt-push.ts keeps it as the legacy fallback, and a removal (not just deprecation) must fail HERE first')
   // and the registry member the plugin holds must still expose it on the service surface we cast to
   assert.match(src, /stateOf/, 'the service still publishes stateOf at all')
 })

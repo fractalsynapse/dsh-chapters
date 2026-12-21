@@ -128,9 +128,16 @@ export function reconcilePromptRow<T extends { promptSuggestion?: PromptSuggesti
 
 export function makePromptRoundRunner(deps: PromptRunnerDeps): (session: { id: string; header?: Record<string, unknown> }, event: unknown) => void {
   const chains = new Map<string, Promise<void>>()
-  const section = (id: string, job: () => Promise<void>): void => {
+  const section = (id: string, job: () => Promise<void>, boundary: string): void => {
     const prev = chains.get(id) ?? Promise.resolve()
-    const next = prev.then(job, job)
+    const run = async (): Promise<void> => {
+      try {
+        await job()
+      } catch (error) {
+        deps.warn?.(`prompt: ${boundary} section failed for ${id}: ${String((error as Error)?.message ?? error).slice(0, 160)}`)
+      }
+    }
+    const next = prev.then(run, run)
     chains.set(id, next.then(() => undefined, () => undefined))
   }
   // #624: terminal writes carry the boundary that OWNS them. A write lands only while the row is
@@ -195,7 +202,7 @@ export function makePromptRoundRunner(deps: PromptRunnerDeps): (session: { id: s
         }
         deps.pushRow?.(session, id)
         await runAttempt(session, turnSeq)
-      })
+      }, `retry turn ${String(turnSeq)}`)
     }, waitMs)
   }
   const runAttempt = async (session: { id: string; header?: Record<string, unknown> }, turnSeq: number, fresh?: boolean): Promise<void> => {
@@ -305,7 +312,7 @@ export function makePromptRoundRunner(deps: PromptRunnerDeps): (session: { id: s
             deps.log?.(`prompt: offer superseded for ${sid} — a turn started; the bar waits for the boundary`)
             deps.pushRow?.(session, sid)
           }
-        })
+        }, `turn/start${typeof ev.seq === 'number' ? ` seq ${String(ev.seq)}` : ''}`)
         return
       }
       // #723 (maintainer ruling 2026-12-04), made OPT-IN by #743 (maintainer ruling 2026-12-11:
@@ -342,7 +349,7 @@ export function makePromptRoundRunner(deps: PromptRunnerDeps): (session: { id: s
           deps.log?.(`prompt: pairing re-derives at the step boundary for ${sid} (turn ${String(stepSeq)}) — a fresh steer is due for the running round (#723, opt-in per #743)`)
           deps.pushRow?.(session, sid)
           await runAttempt(session, stepSeq, true)
-        })
+        }, `step/end seq ${String(stepSeq)}`)
         return
       }
       if (ev?.type !== 'turn/end' || typeof ev.seq !== 'number') return
@@ -398,7 +405,7 @@ export function makePromptRoundRunner(deps: PromptRunnerDeps): (session: { id: s
         retryState.delete(id)
         deps.pushRow?.(session, id)
         await runAttempt(session, turnSeq)
-      })
+      }, `turn/end seq ${String(turnSeq)}`)
     } catch (error) {
       deps.warn?.(`prompt: turn listener failed: ${String((error as Error)?.message ?? error).slice(0, 160)}`)
     }

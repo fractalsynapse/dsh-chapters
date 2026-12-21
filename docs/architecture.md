@@ -768,6 +768,16 @@ per-session serialized section that re-reads the row before writing and refuses 
 that holds work across an await passes a **function**, never a snapshot. Refuse with numbers, never
 silently clobber: a refused write is visible and retryable, a lost update is neither.
 
+The section lock serializes independent writers; it must not reject them. Only a mutation issued from
+inside the already-held section for the same domain and session in the same async execution is a nested
+re-entry — it would wait on itself, so it is refused. **#766** exposed the difference: the old guard kept
+one `inside` set shared by every caller, so an unrelated concurrent door was refused with "re-entered the
+registry section" while the first section was still running; the prompt runner's section chain then
+swallowed that rejection, and a `turn/end` or `turn/start` claim vanished without a record or log line.
+The guard now carries held sections in `AsyncLocalStorage` keyed by domain and session: unrelated callers
+queue behind each other, and only true nesting refuses. Concurrent mutations are a normal queue, not a
+re-entry.
+
 Three invariants in the same family: an identity is `(number, sha256)`, never `number` alone; a reservation
 whose files never landed is **released** (or expires) instead of burning a number forever; and one
 unresolvable item in the finalize queue may not poison the items behind it.
@@ -793,6 +803,12 @@ catch built a full diagnostic — and then the value was discarded. So the rule 
   still wins; the literal `off` is honoured, because an operator must be able to silence it — but
   silence is now a choice, never a default. `diagnosticsLog` in the profile config sets the path
   declaratively; resolution order is env → config → `<store-root>/diagnostics.log`.
+- **Section-chain rejections are delivered (#766).** The prompt runner and the child-archive listener
+  serialize per-session boundary jobs on promise chains. A rejected job used to be parked as
+  `then(() => undefined, () => undefined)`: the chain stayed healthy, but the reason vanished. Both chains
+  now catch the job rejection and warn with the boundary (`turn/end seq …`, `turn/start seq …`) and the
+  bounded error message; a vanished claim must name its rejection instead of being indistinguishable from a
+  quiet skip.
 - **A sink value that is really a missing value resolves to NO SINK (#417).** Stringified absent
   config/vars (`"undefined"`, `"null"` as whole values) are what `process.env.X = undefined` and a
   stringified missing config leave behind; they are refused as paths — the plugin writes nothing to disk

@@ -20,12 +20,13 @@ interface Fake {
 }
 interface PromptSuggestionView { status: string; text: string; turnSeq: number | null; error: string }
 
-function fakeStore(row: SessionState): Fake {
+function fakeStore(row: SessionState, opts: { throws?: boolean } = {}): Fake {
   const rows = new Map<string, SessionState>([['S', row]])
   const writes: PromptSuggestionView[] = []
   return {
     rows, writes,
     store: { mutate: async (id, fn) => {
+      if (opts.throws === true) throw new Error('store section refused')
       const before = JSON.stringify((rows.get(id) ?? freshSession(id)).promptSuggestion)
       const next = fn(rows.get(id) ?? freshSession(id))
       rows.set(id, next)
@@ -47,9 +48,9 @@ const until = async (pred: () => boolean, ms = 2000): Promise<void> => {
   assert.ok(pred(), 'the async chain settled too late (or never)')
 }
 
-function world(opts: { enabled?: boolean, eligible?: boolean, outcome?: GenerateOutcome, throws?: boolean, goalDriving?: boolean, pairingMs?: number, stepPairing?: boolean, armed?: boolean } = {}) {
+function world(opts: { enabled?: boolean, eligible?: boolean, outcome?: GenerateOutcome, throws?: boolean, storeThrows?: boolean, goalDriving?: boolean, pairingMs?: number, stepPairing?: boolean, armed?: boolean } = {}) {
   let clockNow = 1_000_000
-  const f = fakeStore(freshSession('S'))
+  const f = fakeStore(freshSession('S'), { throws: opts.storeThrows === true })
   const seen: number[] = []
   const freshSeen: (boolean | undefined)[] = []
   const logs: string[] = []; const warns: string[] = []; const readies: PromptSuggestionState[] = []
@@ -100,6 +101,22 @@ test('the same turn/end twice claims once — one generation per turn, not per e
   w.run({ id: 'S' }, TURN_END(58))
   await until(() => w.writes() >= 4)
   assert.equal(w.calls(), 2, 'a NEW turn boundary is a new question')
+})
+
+test('#766: a rejected section job WARNs with the boundary event type and seq — it is never swallowed', async () => {
+  const w = world({ storeThrows: true })
+  w.run({ id: 'S' }, TURN_END(41))
+  w.run({ id: 'S' }, { type: 'turn/start', seq: 42, data: { turn: 2 } })
+  await until(() => w.warns.length >= 2)
+  assert.ok(
+    w.warns.some((m) => m.includes('turn/end seq 41') && m.includes('store section refused')),
+    'the turn/end boundary names its event type, seq and rejection reason',
+  )
+  assert.ok(
+    w.warns.some((m) => m.includes('turn/start seq 42') && m.includes('store section refused')),
+    'the turn/start boundary names its event type, seq and rejection reason',
+  )
+  assert.equal(w.writes(), 0, 'the failed claim wrote nothing; the warn is the evidence it failed')
 })
 
 test('a quiet refusal is silence; a real failure is a delivered failure (#113)', async () => {

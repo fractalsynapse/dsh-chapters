@@ -18,6 +18,7 @@
 import { z } from 'zod'
 import { ruleRecordSchema } from './rules.ts'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname , isAbsolute} from 'node:path'
 import type { ArchiveFs, ChapterRecord, NumberAllocator } from './archive.ts'
@@ -262,14 +263,26 @@ const storeSingletons = new WeakMap<object, RegistryStore>()
 // The maps live on globalThis, keyed BY THE DOMAIN OBJECT — two wrappers over
 // one domain serialize against the same queue even across reloads; the
 // instance cache above stays a best-effort identity, the lock is the promise.
-type LockBag = { sections: Map<string, Promise<unknown>>; inside: Set<string> }
+type LockBag = { sections: Map<string, Promise<unknown>> }
 const lockBags: WeakMap<object, LockBag> =
   ((globalThis as { __dshChaptersLockBags?: WeakMap<object, LockBag> }).__dshChaptersLockBags ??= new WeakMap())
 const lockBagFor = (domain: object): LockBag => {
   let bag = lockBags.get(domain)
-  if (bag === undefined) { bag = { sections: new Map(), inside: new Set() }; lockBags.set(domain, bag) }
+  if (bag === undefined) { bag = { sections: new Map() }; lockBags.set(domain, bag) }
   return bag
 }
+
+// #766: the held-section marker must be async-context aware. The old shared
+// `inside` Set refused an UNRELATED concurrent door while the first section ran
+// ("re-entered the registry section"), which the prompt runner's chain then
+// swallowed. Only a call descending from the job itself is nested; independent
+// callers queue behind the section and re-read the row. The token is marked
+// inactive on release so work scheduled inside a job cannot false-positive later.
+type SectionToken = { active: boolean }
+type HeldSections = Map<object, Map<string, SectionToken>>
+const heldSections: AsyncLocalStorage<HeldSections> =
+  ((globalThis as { __dshChaptersHeldSections?: AsyncLocalStorage<HeldSections> }).__dshChaptersHeldSections ??=
+    new AsyncLocalStorage<HeldSections>())
 
 export function makeDomainStore(domain: DomainLike): RegistryStore {
   const shared = storeSingletons.get(domain as unknown as object)
@@ -285,9 +298,12 @@ export function makeDomainStore(domain: DomainLike): RegistryStore {
   // committed in between (measured in the field: a compaction's manifest, reservation, `finalized`
   // entry and chapter record all vanished while its 960 KB file stayed on disk, and the chapter number
   // was re-spent). Serialization plus a rev check turns that into a refusal with numbers.
-  const { sections, inside } = lockBagFor(domain as unknown as object)
+  const { sections } = lockBagFor(domain as unknown as object)
+  const domainKey = domain as unknown as object
   const runExclusive = async <T>(sessionId: string, job: () => Promise<T>): Promise<T> => {
-    if (inside.has(sessionId)) {
+    const held = heldSections.getStore()
+    const heldToken = held?.get(domainKey)?.get(sessionId)
+    if (heldToken?.active === true) {
       // Nested sections would deadlock (the inner waits on the outer's gate). Refusing is honest and
       // cheap; a caller that needs to compose two mutations does it inside ONE fn.
       throw new Error(`mutate: re-entered the registry section for ${sessionId} — compose the mutations in one fn`)
@@ -299,11 +315,15 @@ export function makeDomainStore(domain: DomainLike): RegistryStore {
     const mine = prev.then(() => gate)
     sections.set(sessionId, mine)
     await prev.catch(() => undefined)
-    inside.add(sessionId)
+    const token: SectionToken = { active: true }
+    const nextHeld: HeldSections = new Map(held ?? [])
+    const perSession = new Map(nextHeld.get(domainKey) ?? [])
+    perSession.set(sessionId, token)
+    nextHeld.set(domainKey, perSession)
     try {
-      return await job()
+      return await heldSections.run(nextHeld, job)
     } finally {
-      inside.delete(sessionId)
+      token.active = false
       release()
       if (sections.get(sessionId) === mine) sections.delete(sessionId)
     }

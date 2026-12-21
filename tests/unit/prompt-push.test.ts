@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   PROMPT_RECORD_TYPE, PROMPT_PROJECTION_KEY, promptRecordPayload, foldPromptRecord,
-  promptProjectionDefinition, resolvePushWriter,
+  promptProjectionDefinition, resolvePushWriter, registerPromptProjection, HOST_RECORD_PACKAGES,
 } from '../../src/prompt-push.ts'
 
 const facts = { status: 'ready' as const, text: 'ship it', turnSeq: 7, error: '', intent: 'worker-step' as const, goalRevision: null, autorun: 'disarmed' as const, at: 't1' }
@@ -55,13 +55,19 @@ test('the projection definition is shaped like the host exemplar and folds throu
 })
 
 test('resolvePushWriter: the host-anchored recipe, and every failure degrades to null — never a throw', async () => {
+  const specs: string[] = []
   const ok = await resolvePushWriter({
     anchor: '/host/bin/dsh',
-    requireFn: () => ({ resolve: (spec) => { assert.equal(spec, '@deepseek-ai/dsh-session'); return '/host/node_modules/@deepseek-ai/dsh-session/lib/index.js' } }),
+    requireFn: () => ({ resolve: (spec) => {
+      specs.push(spec)
+      assert.ok((HOST_RECORD_PACKAGES as readonly string[]).includes(spec), `only known host-record providers are tried, got ${spec}`)
+      return `/host/node_modules/${spec}/lib/index.js`
+    } }),
     importFn: async () => ({ appendPluginRecord: (session, type, data) => { assert.equal(type, PROMPT_RECORD_TYPE); return 42 } }),
   })
   assert.ok(ok !== null, 'a resolving host yields a writer')
   assert.equal(ok!.append({ id: 's' }, promptRecordPayload(facts)), true)
+  assert.equal(specs[0], '@deepseek-ai/dsh-session-store', 'split-generation provider is tried before the monolithic one')
 
   const logs: string[] = []
   const absent = await resolvePushWriter({
@@ -83,6 +89,68 @@ test('resolvePushWriter: the host-anchored recipe, and every failure degrades to
   })
   assert.ok(badAppend !== null)
   assert.equal(badAppend!.append({}, promptRecordPayload(facts)), false, 'a rejected append reports false; the row write already landed and the confirm-pull covers the gap')
+})
+
+test('#768: split-kernel host — appendPluginRecord is in dsh-session-store, not the types-only dsh-session', async () => {
+  const resolved: string[] = []
+  const w = await resolvePushWriter({
+    anchor: '/host/bin/dsh',
+    requireFn: () => ({ resolve: (spec) => {
+      resolved.push(spec)
+      if (spec === '@deepseek-ai/dsh-session-store') return '/host/node_modules/@deepseek-ai/dsh-session-store/lib/index.js'
+      if (spec === '@deepseek-ai/dsh-session') return '/host/node_modules/@deepseek-ai/dsh-session/lib/index.js'
+      throw new Error(`unexpected ${spec}`)
+    } }),
+    importFn: async (file) => {
+      if (file.includes('dsh-session-store')) return { appendPluginRecord: () => 7 }
+      // The 0.3.0-rc.4 types-only package: module resolves, export is gone.
+      return {}
+    },
+  })
+  assert.ok(w !== null, 'the split host yields a writer instead of null')
+  assert.equal(w!.append({}, promptRecordPayload(facts)), true)
+  assert.deepEqual(resolved, ['@deepseek-ai/dsh-session-store'], 'the first provider wins before the old package is consulted')
+})
+
+test('#768: monolithic host — the session-store specifier is absent, dsh-session provides the writer', async () => {
+  const w = await resolvePushWriter({
+    anchor: '/host/bin/dsh',
+    requireFn: () => ({ resolve: (spec) => {
+      if (spec === '@deepseek-ai/dsh-session-store') throw new Error('MODULE_NOT_FOUND')
+      if (spec === '@deepseek-ai/dsh-session') return '/host/node_modules/@deepseek-ai/dsh-session/lib/index.js'
+      throw new Error(`unexpected ${spec}`)
+    } }),
+    importFn: async () => ({ appendPluginRecord: () => 3 }),
+  })
+  assert.ok(w !== null, 'the monolithic host still resolves through dsh-session')
+  assert.equal(w!.append({}, promptRecordPayload(facts)), true)
+})
+
+test('#768: registerPromptProjection awaits the registration handle and reads through it', async () => {
+  let settled = false
+  let legacyCalls = 0
+  const reader = await registerPromptProjection({
+    register: () => Promise.resolve().then(() => {
+      settled = true
+      return { stateOf: (s: unknown) => `handle:${String((s as { id?: string }).id)}` }
+    }),
+    stateOf: () => { legacyCalls += 1; return 'legacy' },
+  })
+  assert.equal(settled, true, 'the reader is published only after the awaitable registration settles')
+  assert.equal(reader?.stateOf({ id: 's1' }), 'handle:s1')
+  assert.equal(legacyCalls, 0, 'the handle read is preferred; the deprecated two-arg service read is not used')
+})
+
+test('#768: registerPromptProjection keeps the legacy stateOf(session, key) fallback and null without a seat', async () => {
+  const calls: unknown[] = []
+  const legacy = await registerPromptProjection({
+    register: () => undefined,
+    stateOf: (session, key) => { calls.push([session, key]); return 'old-read' },
+  })
+  assert.equal(legacy?.stateOf({ id: 'old' }), 'old-read')
+  assert.deepEqual(calls, [[{ id: 'old' }, PROMPT_PROJECTION_KEY]])
+  assert.equal(await registerPromptProjection(undefined), null)
+  assert.equal(await registerPromptProjection({ stateOf: () => 'no-register' }), null)
 })
 
 test('#218: the writer recipe covers the default-export arm and the append-failure log', async () => {
