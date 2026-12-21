@@ -60,7 +60,7 @@ function modeIsReplay(): boolean {
 export default async function setup(fullConfig?: {
   projects?: { env?: Record<string, string> }[]
 }): Promise<() => Promise<void>> {
-  // #56: `playwright.config.ts` per-project `env` is now the ONE authority for the regime — but
+  // #56: `tests/e2e/playwright.config.ts` per-project `env` is now the ONE authority for the regime — but
   // globalSetup runs BEFORE Playwright applies that env to workers, so the boot used to read
   // defaults (port 41731, threshold 0.75) while the spec's worker saw the pins: record and replay
   // booted DIFFERENT realms, and replay failed as tape MISSes that looked like prompt drift.

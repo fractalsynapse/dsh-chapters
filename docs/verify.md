@@ -167,7 +167,7 @@ file.
 ### Evidence Map (as of probe round 26/26b, 2026-09-17)
 
 Checks 1-19 were executed mechanically on the `.dshdev2` scratch profile
-(`spikes/probe/lib/round26*.js`, `results-26*.json`): 18 of 20 PASS with durable evidence — including
+(the removed probe rounds/results; `spikes/` was removed in #776): 18 of 20 PASS with durable evidence — including
 [15] overlap refusals naming the range, [16] budget refusals carrying numbers, [17] a tampered chapter
 surfacing `⚠ modified since archived` inside a real child's notice, [14] an idempotent retry reusing
 numbers `[1, 2]` with no duplicate chapters, [13] registry state read back across a process kill, [6]
@@ -374,8 +374,8 @@ uncached, **99.79%**.
 ## Engine-Path Checks (Phase 0b delta)
 
 For the `ChaptersCompactionEngine` path (in-place compaction, no new session). Rounds 12/13/17 already
-proved the *mechanism* offline (durable records, zero usage, realm dispatch — see
-[spikes/probe/FINDINGS.md](../spikes/probe/FINDINGS.md) § Phase 0b); these are the product-level checks
+proved the *mechanism* offline (durable records, zero usage, realm dispatch — see the removed probe
+record § Phase 0b, Git history); these are the product-level checks
 that still need a running chapter engine:
 
 | # | Check | Passes when |

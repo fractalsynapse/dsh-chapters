@@ -67,7 +67,6 @@ settings + credential-refs copy in one shot:
 
 ```bash
 scripts/bootstrap-dev-profile.sh            # -> .dshdev-local (browser-safe: no probe)
-scripts/bootstrap-dev-profile.sh --with-probe   # scripted rounds only (probe self-exits)
 ```
 
 ### The `dev/install/` platform (three development modes)
@@ -187,7 +186,7 @@ So the question "is this turn slow, or is the connection dead?" is a lookup:
 | Layer | Command | Runs | Covers |
 |---|---|---|---|
 | unit | `npm test` (`tests/unit`) | node --test, no build, no network | pure core: registry, render, archive, notice, engine-core, tools, commands |
-| integration | (today: probe rounds — see spikes/probe/README pattern) | boots real hosts in scratch homes | host wiring, realm mounts, provider economics |
+| integration | `npm run test:integration` (`tests/integration`) | node --test with real filesystem/git/stub-service fixtures | host-contract adapters, sync, repair, transport paths |
 | e2e (tape — the default loop) | `npm run test:e2e:replay` | same boots with `E2E_MODEL=replay`; model turns answered from `tests/fixtures/model-tape/<project>` via the record/replay proxy (`tests/e2e/model-proxy.ts`) — seconds, deterministic |
 | e2e (distillation — occasional) | `scripts/distill-tapes.sh [legs]` | `E2E_MODEL=record` per leg, and since #411 **every green record is followed in the same loop by a strict replay of that leg** — the tape's own acceptance. New misses earn exactly one bounded heal (the leg's own upstream) and a second replay must pass; a failing replay with no misses is a leg failure, never healed. Verdicts read `record+replay green (N entries)` and flow into generated PROVENANCE. (`npm run test:e2e:record` remains the chained variant — its first failure hides the rest, which is why the script exists.) Run once per scenario; wipe `var/model-tape` first for a clean corpus; tapes are isolated per project (eight: suite/heavy/arrival/fanout/enrich/rules/fork/plans); re-record when scenarios, prompts, or thresholds change. The GPU model is the DISTILLER, never the test oracle (user directive 2026-09-19) |
 | e2e | `npm run test:e2e` (`tests/e2e`, EIGHT projects: suite/heavy/arrival/fanout/enrich/rules/fork/plans) | Playwright + workspace-cached chromium vs a throwaway `var/e2e-home-<port>` rebuilt per boot (port-keyed so no boot can stomp another's state) (isolated from live agents — see FINDINGS 2026-09-19) | the browser: identity, fork button + switch, knowledge loop end-to-end, the oversized turn (mid-turn compactions), the subagent fan-out, arrival-time artifacting (low-floor project) |
@@ -700,17 +699,14 @@ bug class caught 2026-09-21, by the human, by running it). Proven live 2026-09-2
 6/6 live tests green, full suite 286/286 with zero skips.
 `dev/treedx.compose.yaml` exists because the cloned repo's own `compose.yaml` is bound to the
 Treeseed platform network + connected auth and will not boot standalone (measured; recorded in
-`spikes/treedx/FINDINGS.md` §Environment). The cloned checkout under `examples/treedx/` is
+the removed TreeDX probe record, Git history). The cloned checkout under `examples/treedx/` is
 gitignored reference material — the live loop works from any path via `TREEDX_LOCAL_*` overrides.
 
 ## Command Reference
 
 ```bash
 # disposable instance — prefer the wrapper (DSH_HOME is its problem, not yours):
-#   NOTE: .dshdev mounts dsh-chapters-probe, whose rounds process.exit when done — fine for
-#   scripted one-shot boots, WRONG for an interactive test (the server dies seconds after the
-#   URL prints). Manual testing belongs to .dshdev2 (plugin only; probe removed 2026-09-17).
-scripts/dsh-scratch.sh web --port 0 --no-open                    # .dshdev (probe home)
+scripts/dsh-scratch.sh web --port 0 --no-open                    # .dshdev scratch home
 scripts/dsh-scratch.sh --home .dshdev2 web --port 0 --no-open    # clean home for the real plugin
 
 # manual form, if the wrapper is unavailable:
@@ -857,7 +853,7 @@ threshold** while their tapes had been recorded at 0.75/0.9/0.75. The realm diff
 carried `[dsh:artifact …]` stubs the tapes contain none of, and the chain failed as tape MISSes that
 look exactly like prompt drift.
 
-`RIG_PINS` is now the single source, with two consumers: `playwright.config.ts` derives each project's
+`RIG_PINS` is now the single source, with two consumers: `tests/e2e/playwright.config.ts` derives each project's
 `env` through `rigEnv(proj)` (so workers see it), and `globalSetup` resolves the selected project from
 `fullConfig.argv` and calls `applyRigEnv()` **before booting**. The second half is not optional —
 Playwright applies project `env` to workers, and the object handed to `globalSetup` exposes an

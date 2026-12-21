@@ -3,7 +3,7 @@
  * chapters written, registry committed, lineage frontmatter stamped — with NO
  * compaction and NO model. This is the door-5 journey through the REAL pipeline
  * (saveSession → composeChapters → renderChapter → writeArchive → commitChapters)
- * with the host seam stubbed to the shapes pinned by spikes/subagent-end/FINDINGS.md.
+ * with the host seam stubbed to the shapes pinned by the removed subagent-end probe (Git history).
  *
  * Also pins the two load-bearing decisions:
  *   - ONE builder: /chapters-save and auto-save archive byte-identically from the

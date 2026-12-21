@@ -1,6 +1,6 @@
 /**
  * #194 rows: the push transport's pure core. The seams are probe-measured facts
- * (spikes/push-probe/FINDINGS.md); these rows keep the code honest to them.
+ * (the removed push-probe record); these rows keep the code honest to them.
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

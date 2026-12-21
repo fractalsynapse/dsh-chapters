@@ -1,6 +1,5 @@
 /**
- * The TreeDX transport provider (src/provider.ts seam; design pinned in
- * spikes/treedx/FINDINGS.md). It implements the sync loop's six transport
+ * The TreeDX transport provider (src/provider.ts seam). It implements the sync loop's six transport
  * verbs over TreeDX's no-clone HTTP API, mapping them so runSync's proven
  * control flow — publish → commit → pull → push, degraded to local-only on
  * any remote failure, rebuilt from the store on divergence — keeps working
@@ -134,7 +133,7 @@ async function resolve(cfg: TreedxProviderConfig, remote: RemoteSpec, state: Tre
 }
 
 /**
- * Head sha of `refs/heads/main`. LIVE-MEASURED (spikes/treedx/FINDINGS.md):
+ * Head sha of `refs/heads/main`. LIVE-MEASURED against the TreeDX service:
  * refs entries carry `{kind:'branch', name, target}` — the sha key is
  * `target`; and a managed repository is BORN with `refs/heads/main` (a
  * seeding commit holding `.treedxkeep`), so `null` here only means an

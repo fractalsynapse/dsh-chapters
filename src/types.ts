@@ -3,8 +3,8 @@
  * archive unit-testable without booting a harness, which is the whole testing strategy in
  * docs/development.md § Test Layers.
  *
- * Event field names here were taken from real session logs read during Phase 0 (see
- * spikes/probe/FINDINGS.md), not guessed: `user/message` carries `data.{id,role,source,content}` and
+ * Event field names here were taken from real session logs read during Phase 0 (see the removed
+ * probe record), not guessed: `user/message` carries `data.{id,role,source,content}` and
  * `tool/call` carries `data.{callId,name,arguments}`. Where the shape is uncertain the renderer degrades
  * rather than throws, because a dropped detail in an archive is worse than an ugly one.
  */

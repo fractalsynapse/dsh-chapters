@@ -125,7 +125,7 @@ export interface ChaptersRowConfig extends BasicCompactionConfig {
   vocabApply?: boolean
   vocabCoMin?: number
   vocabOverlapMin?: number
-  // §15 amendment: TreeDX transport tunables (spikes/treedx/FINDINGS.md).
+  // §15 amendment: TreeDX transport tunables.
   treedxFetchTimeoutMs?: number
   treedxWorkspaceTtlSeconds?: number
   treedxLeaseRetries?: number

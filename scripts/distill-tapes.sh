@@ -47,7 +47,7 @@ if [[ -z "${E2E_UPSTREAM:-}" ]]; then
   fi
 fi
 
-# project:port — DISPLAY ONLY (the boot port comes from the project env in playwright.config.ts)
+# project:port — DISPLAY ONLY (the boot port comes from the project env in tests/e2e/playwright.config.ts)
 # #661: PORTS is DERIVED from `tests/e2e/rig-pins.ts` — the same authority the boot reads. The
 # hand-copied table had already drifted twice (its comment admitted three copies diverging);
 # a leg list that is remembered instead of enumerated is F12's zero-caller pattern again.
@@ -58,7 +58,7 @@ while IFS=' ' read -r kv; do PORTS+=("$kv"); done < <(node --experimental-strip-
   })' 2>/dev/null)
 declare -A PORTS_MAP=()
 for kv in "${PORTS[@]}"; do PORTS_MAP[${kv%%=*}]=${kv##*=}; done
-# #56: THRESHOLD/EXTRA tables DELETED. The regime lives in `playwright.config.ts` as
+# #56: THRESHOLD/EXTRA tables DELETED. The regime lives in `tests/e2e/playwright.config.ts` as
 # per-project `env`, because three copies (this file, `npm run test:e2e`, boot defaults) had
 # silently diverged: replay booted suite/rules/fork with no threshold while distill had recorded
 # them at 0.75/0.9/0.75 — a different realm than the tape, so the surface diverged and replay

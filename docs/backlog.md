@@ -449,7 +449,7 @@ held at 93.16 / 85.53 / 90.01). Three things are deliberately unfinished, and no
    Superseded by the above, kept so nobody re-bisects it: an earlier version of this entry blamed
    a `format v4 message requires a producer-owned source kind` refusal. That message was real but
    came from a COPIED plugin tree dated Oct 16 in `.dshdev-local`; the current build produces no
-   such refusal, and `spikes/seed-admission/` shows host 0.2.0-rc.2 admitting our notice, the
+   such refusal, and the (removed) seed-admission probe showed host 0.2.0-rc.2 admitting our notice, the
    notice + `plan/mode`, and the notice + `agentOptions` + preset mount (5–6 durable events each)
    while correctly refusing the retired v3 wrapper.
 2. **The browser plane is blocked by CORPUS PROVENANCE, not by the host any more.** The
@@ -512,7 +512,7 @@ facts in `docs/contract.md` § Composer Ghost Layer). When the workspace deps mo
   `system/message` can never claim the protected first surface head — measured: 50/53 logs have the header
   first, the only 2 exceptions are our children, and one is refused by the UI. Ask of the host team:
   `docs/host-protected-head-ask.md`. Mitigation candidate (b), **gated on a measurement, not a guess**:
-  spike `spikes/seed-protected-head/` — one boot, fake provider, zero model tokens; create a child seeded
+  a small seed-protected-head experiment — one boot, fake provider, zero model tokens; create a child seeded
   with a non-surface synthetic event (the `plan/mode` precedent) and one seeded with the notice, run one
   step each, then reload through the host's own reader. Ship (b) behind a config flag only if the state
   seed is admitted AND the header lands as the first surface event. Related: #77, #58, #101, #61.

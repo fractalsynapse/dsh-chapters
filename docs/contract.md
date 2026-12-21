@@ -107,7 +107,7 @@ Declare only what you use — `dsh-compact` gets by on `inject = ["commands"]`.
 ## Durable reads — `sessionQuery` verbs are NOT interchangeable
 
 Measured 2026-10-22 against host `0.2.0-rc.2` while root-causing #58. The rule this section exists to
-enforce: **measure a host verb's payload *shape*, not its presence.** `spikes/subagent-end/FINDINGS.md`
+enforce: **measure a host verb's payload *shape*, not its presence.** The (removed) subagent-end probe's
 finding 5 recorded `{count, types}` from `listEvents`, saw 10 plausible event types, wrote "returned the
 full durable log", and the whole of door 5 was built on that. The types were real; the payloads were not
 there at all.
@@ -226,7 +226,8 @@ through the gate — `agents.create` is the sanctioned seam.
 
 Ours — `seed` is optional per `packages/core/agent/src/index.ts:95`
 (`readonly seed?: readonly SessionEvent[]`); the multi-event and one-event seed contracts are measured
-in [spikes/probe/FINDINGS.md](../spikes/probe/FINDINGS.md). **Phase 0b rewrote this call**: `agents.create`
+in the removed probe record (Git history; `spikes/` was removed in #776). **Phase 0b rewrote this call**:
+`agents.create`
 composes NO preset — `meta.agentPreset` is a durable label only (r15: child first request 974 tokens,
 `tools: 0`, a tool-less agent that cannot `read` its own chapters). Composition goes through the `setup`
 callback exactly as session-controller's `composeAgent` does it
@@ -910,8 +911,8 @@ s.running)` → unknown (conservative true, legacy cadence). Conditional invocat
 hook prop is deliberate: the prop face is fixed per host build, so hook order is stable across
 renders within any one deployment, which is the invariant React actually keeps.
 
-**Push transport (interface lock, #194 — probe-verified on host 0.2.1-rc.5, `spikes/push-probe/FINDINGS.md`;
-split-kernel re-anchor #768, measured 2026-12-21 on 0.3.0-rc.4).**
+**Push transport (interface lock, #194 — probe-verified on host 0.2.1-rc.5; the probe record was removed
+with `spikes/` in #776; split-kernel re-anchor #768, measured 2026-12-21 on 0.3.0-rc.4).**
 Where the host has `appendPluginRecord` (introduced at 0.2.1-alpha.2; absent from 0.2.0-rc.1/rc.2 and
 0.2.1-alpha.1 — measured in the host-matrix trees), the bar's state rides a plugin record and a
 projection, and the steady state costs ZERO command runs:

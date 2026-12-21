@@ -2,8 +2,7 @@
  * A stub TreeDX service for provider tests: a real in-process HTTP server
  * implementing the routes src/treedx/provider.ts speaks — SHAPED EXACTLY LIKE
  * THE LIVE SERVICE (every envelope and error code below was measured against
- * the dev-auth container on 2026-09-21; see spikes/treedx/FINDINGS.md
- * §"LIVE MEASURED"). Semantics the provider's correctness depends on:
+ * the dev-auth container on 2026-09-21). Semantics the provider's correctness depends on:
  *
  * - bearer auth on every /api/v1 route except /health (401
  *   `authentication_required` empty / `invalid_token` wrong);

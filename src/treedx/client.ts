@@ -3,9 +3,8 @@
  * shape, bearer auth, bounded timeout, and the sync loop's `{ok, detail, code}`
  * error idiom (§5.3 — transport failures are VALUES, never exceptions).
  *
- * Every response shape consumed here is [doc]-pinned in
- * spikes/treedx/FINDINGS.md, contract-pinned by the stub server, and re-checked
- * live by tests/integration/treedx-live.test.ts. Do not add "convenience"
+ * Every response shape consumed here is contract-pinned by the stub server and
+ * re-checked live by tests/integration/treedx-live.test.ts. Do not add "convenience"
  * retries here — retry policy is the sync loop's (pull-and-retry, diverged-
  * rebuild) and belongs to the provider verbs.
  *

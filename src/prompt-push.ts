@@ -1,7 +1,7 @@
 /**
  * The push transport (#194): the bar's state as a durable plugin record + a projection fold.
  *
- * Probe-verified on host 0.2.1-rc.5 (spikes/push-probe/FINDINGS.md — four real boots):
+ * Probe-verified on host 0.2.1-rc.5 (the removed push-probe record — four real boots):
  *  - `appendPluginRecord` commits `ignorable: true` records; unknown `plugin:` types are skipped by
  *    readers and rendered by nothing, so the steady state writes ZERO history nodes.
  *  - The function MUST come from the host's own module instance: the plugin's own copy at the

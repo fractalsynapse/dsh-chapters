@@ -76,7 +76,6 @@ const r = spawnSync(C8_BIN, [
   '--exclude=examples/**',
   '--exclude=tests/**',
   '--exclude=scripts/**',
-  '--exclude=spikes/**',
   '--exclude=**/*.config.ts',
   '--reporter=text',
   '--reporter=json-summary',

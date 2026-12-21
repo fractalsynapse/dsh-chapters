@@ -5,7 +5,7 @@
  * The factory is pure logic against injected reads — the real save pipeline is
  * covered by tests/integration/subagent-auto-save.test.ts. What pins here is
  * the CONTRACT of the seam: gates, containment, serialization, fallback arms.
- * Every measured fact these rows encode comes from spikes/subagent-end/FINDINGS.md.
+ * Every measured fact these rows encode comes from the removed subagent-end probe (Git history).
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
