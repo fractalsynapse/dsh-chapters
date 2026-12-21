@@ -7,7 +7,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { shouldForceChildArchive } from '../../src/auto-save.ts'
+import { makeChildArchiveListener, shouldForceChildArchive } from '../../src/auto-save.ts'
 import { isArchivableConversation, isHumanAuthored, screenConversation } from '../../src/injections.ts'
 
 const base = { chapterCount: 1, lastArchivedSeq: 100, anchor: 140, completedTurnsAboveWatermark: 6, minTurns: 4, enabled: true }
@@ -41,6 +41,30 @@ test('the forced child archive fires exactly where door 5 cannot reach (#61)', (
   const off = shouldForceChildArchive({ ...base, header: { origin: 'user', agentPreset: 'chapters', parentSession: 'p' }, enabled: false })
   assert.equal(off.fire, false)
   assert.match(off.reason, /childAutoArchive is off/)
+})
+
+test('#766: a rejected child-archive section job warns with the turn/end boundary, never vanishes', async () => {
+  const warnings: string[] = []
+  const listener = makeChildArchiveListener({
+    ctx: { logger: { warn: (m: string) => { warnings.push(m) } } } as never,
+    store: async () => { throw new Error('store unavailable') },
+    wiring: {} as never,
+    enabled: true,
+    minTurns: 0,
+  })
+  const events = [
+    { type: 'turn/start', seq: 1, data: { turn: 1 } },
+    { type: 'turn/end', seq: 2, data: { turn: 1 } },
+  ]
+  listener(
+    { id: 'S', header: { cwd: '/tmp/ws', origin: 'user', agentPreset: 'chapters', parentSession: 'P' }, snapshotEvents: () => events },
+    { type: 'turn/end', seq: 2 },
+  )
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.ok(
+    warnings.some((m) => m.includes('turn/end seq 2') && m.includes('store unavailable')),
+    `the section rejection must be delivered with the boundary and reason, got: ${JSON.stringify(warnings)}`,
+  )
 })
 
 test('Amendment B: a delegate\u2019s report is conversation; a project\u2019s instructions are not (#61)', () => {
