@@ -35,7 +35,6 @@ COPY src/ ./src/
 COPY cordis.patch.yml ./
 COPY tests/ ./tests/
 COPY scripts/ ./scripts/
-COPY playwright.config.ts ./
 
 # Build the plugin
 RUN npm run build 2>/dev/null || npx tsc -p tsconfig.json || true

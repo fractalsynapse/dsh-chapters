@@ -167,7 +167,7 @@ file.
 ### Evidence Map (as of probe round 26/26b, 2026-09-17)
 
 Checks 1-19 were executed mechanically on the `.dshdev2` scratch profile
-(`spikes/probe/lib/round26*.js`, `results-26*.json`): 18 of 20 PASS with durable evidence — including
+(the removed probe rounds/results; `spikes/` was removed in #776): 18 of 20 PASS with durable evidence — including
 [15] overlap refusals naming the range, [16] budget refusals carrying numbers, [17] a tampered chapter
 surfacing `⚠ modified since archived` inside a real child's notice, [14] an idempotent retry reusing
 numbers `[1, 2]` with no duplicate chapters, [13] registry state read back across a process kill, [6]
@@ -374,8 +374,8 @@ uncached, **99.79%**.
 ## Engine-Path Checks (Phase 0b delta)
 
 For the `ChaptersCompactionEngine` path (in-place compaction, no new session). Rounds 12/13/17 already
-proved the *mechanism* offline (durable records, zero usage, realm dispatch — see
-[spikes/probe/FINDINGS.md](../spikes/probe/FINDINGS.md) § Phase 0b); these are the product-level checks
+proved the *mechanism* offline (durable records, zero usage, realm dispatch — see the removed probe
+record § Phase 0b, Git history); these are the product-level checks
 that still need a running chapter engine:
 
 | # | Check | Passes when |
@@ -944,3 +944,14 @@ GOAL-STOP JOURNEY: PASS`. Attempt 1 (session `f8e269a5-395`) failed stage 2 beca
 model prefixed a worker suggestion with `GOAL:`; the plugin correctly held it as `goal-edit`, no
 claim vanished and no section rejection was logged. The stack was restarted and attempt 2 passed;
 both the failure and the passing transcript are recorded on #771.
+
+**0.2.85 cleanup release (2026-12-21).** Forward release from the cleaned `staging` tree
+(`b100c4a`, carrying #777 and the #778 audit) to `main`. No product behavior or model-facing
+bytes changed: `promptAnchor` stayed `627d8f99fabfca8e` while the build hash moved to
+`44a93ec55e06f87d`; the latest live proof remains the 0.2.84 goal-stop journey on #771.
+Local unit `tests 1717 / pass 1716 / fail 0 / todo 1`; integration
+`tests 206 / pass 201 / fail 5` (the known live TreeDX rows); typecheck/build clean.
+The release removes the three spike `.credentials.yaml` files from `origin/main` and the
+published tarball; the dead-grant audit and scrub assessment are in
+[security-credentials-audit.md](security-credentials-audit.md). Release evidence (CI, tarball
+verifier, removed worktrees and feature branch) is recorded on #780.

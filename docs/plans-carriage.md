@@ -44,7 +44,7 @@ something nobody approved (worse).
    widens the corpus and needs a `docs/knowledge-repo.md` amendment.
 2. **Mode carriage: notice-only.** The child is *told* about the active plan. We do not seed a synthetic
    `plan/mode` event into the seed: the seed contract is pinned as one event at `seq 0`
-   (AGENTS.md invariant 2, `spikes/probe/FINDINGS.md`), and flipping the child's mode also changes the
+   (AGENTS.md invariant 2; the probe record was removed in #776), and flipping the child's mode also changes the
    composed `plan:policy` header section. Both belong to a measured spike, not to this feature.
 3. **Record before code.** This file is the reviewable artifact; implementation starts after it lands.
 

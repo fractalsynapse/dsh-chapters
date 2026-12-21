@@ -3,21 +3,17 @@
 # the REAL target — the Local Qwen model at a 32K window, the Chapters preset
 # as the default preset, and this plugin linked in. Nothing touches ~/.dsh.
 #
-#   scripts/bootstrap-dev-profile.sh [--home .dshdev-local] [--with-probe] [--force]
+#   scripts/bootstrap-dev-profile.sh [--home .dshdev-local] [--force]
 #
-#   --with-probe   also link the probe (scripted rounds only — the probe
-#                  self-exits, so a probe-mounted home is NOT browser-safe)
 #   --force        re-template settings.yaml even if it already exists
 #
 # Then:  scripts/dsh-scratch.sh --home .dshdev-local web --port 0 --no-open
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HOME_ARG=".dshdev-local"
-WITH_PROBE=0
 FORCE=0
 while [[ $# -gt 0 ]]; do case "$1" in
   --home) HOME_ARG="$2"; shift 2;;
-  --with-probe) WITH_PROBE=1; shift;;
   --force) FORCE=1; shift;;
   *) echo "unknown arg: $1" >&2; exit 2;;
 esac; done
@@ -100,20 +96,6 @@ fi
 if [[ ! -f "$HOME_ARG/.credentials.yaml" && -f "$HOME/.dsh/.credentials.yaml" ]]; then
   cp "$HOME/.dsh/.credentials.yaml" "$HOME_ARG/.credentials.yaml"
   echo "credentials: copied refs from the live home (local server key + openrouter fallback)"
-fi
-
-if [[ "$WITH_PROBE" -eq 1 ]]; then
-  # same npm mechanism as the plugin above — no pnpm anywhere in this script
-  node -e '
-    const fs = require("node:fs")
-    const [root, home] = process.argv.slice(1)
-    const file = home + "/profiles/web/package.json"
-    const pkg = JSON.parse(fs.readFileSync(file, "utf8"))
-    pkg.dependencies["dsh-chapters-probe"] = "file:" + root + "/spikes/probe"
-    pkg.dsh.profile.bundles = [...new Set([...pkg.dsh.profile.bundles, "dsh-chapters-probe"])]
-    fs.writeFileSync(file, JSON.stringify(pkg, null, 2))
-  ' "$ROOT" "$HOME_ARG"
-  (cd "$HOME_ARG/profiles/web" && npm install --no-audit --no-fund --loglevel=error)
 fi
 
 echo

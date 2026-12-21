@@ -367,7 +367,7 @@ The child's chapters live under **its own** session tree, exactly like every oth
 searchable and pool-published on its own. Its frontmatter says where it came from:
 `subagent: true` plus `parentSession: <id>`, read from the child's own durable session header
 (the host stamps `parentSession`, `origin: subagent`, `delegationDepth`, and `agentPreset`
-at creation — measured, `spikes/subagent-end/FINDINGS.md`). Nothing links a subagent into its
+at creation — measured in the removed subagent-end probe, Git history). Nothing links a subagent into its
 spawner's ancestry; parent and children share a workspace, not a TOC.
 
 Honest limits, stated because silence here would be the kind of unstated loss this project

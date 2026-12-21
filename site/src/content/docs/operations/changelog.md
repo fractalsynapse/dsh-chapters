@@ -8,6 +8,27 @@ Releases publish automatically from a bare-semver tag. Since **#261** the publis
 
 **And one dead VERSION, distinct from the dead tags: 0.2.20** reached the registry via a manual `npm publish` from a stale working tree — manifest `0.2.20`, bundled `lib/version.js` still `0.2.18`. Versions, like tags, are forever; it is deprecated, and the release workflow now verifies every published tarball agrees with its tag before the run may pass, while `prepublishOnly: npm run build` makes the stale-tree failure mode unreachable locally. **Three dead tags, for the record: 0.2.17** (cut mid-migration; the old trusted-publisher binding 404'd it), **0.2.18** (token fix landed, the PUT became authorized — the transparency log then rejected its own earlier entry, which no re-run of the same commit escapes), and **0.2.19** (nothing reached the registry at all: a plain-scalar colon in the release workflow's own text poisoned GitHub's parse — zero jobs. The class is now gated: every CI run parses every workflow file as its first step, because a landmine that only explodes on a tag trigger costs one discovery per number). Pushed tags are immutable; each names its commit forever and the ship steps around them. 0.1.0, the one manual ship, predates attestation.
 
+### 0.2.85 — 2026-12-21 · clean repository: probe residue and spikes removed; browser-session grants audited (#776, #778)
+
+Repository hygiene and security follow-through, with **no user-visible behavior or model-facing
+byte changes**. The entire `spikes/` tree was removed from tracking, including the three
+`spikes/push-probe/.../.credentials.yaml` files that held browser-session HMAC signing secrets.
+The tracked `test/` scratch directory, `.dsh/chapters/` fixture, one-off root patch/probe files,
+the stale Playwright example spec and root config, the generated chip screenshot, and the dead
+`bootstrap-dev-profile.sh --with-probe` option are gone. `.gitignore` now covers
+`.credentials.yaml` and the removed local fixtures, and all non-spike references to the removed
+probe records were updated.
+
+The follow-up credential audit (`docs/security-credentials-audit.md`) found that the three
+removed signing secrets are **not live** against any running host: the active `~/.dsh` has
+distinct secrets, on-disk matches were only copies of the deleted probe files, and browser
+cookies from 2026-10-31/11-01 are beyond the default 30-day lifetime. No provider rotation and no
+history rewrite were performed. A full history rewrite is not recommended for these dead grants;
+the measured cost is 749/765 later commits, 297 refs and 52 semver tags (0.2.33–0.2.84), plus
+immutable npm provenance. `origin/main` still tracked the files at 0.2.84; this release removes
+them from the current main tree. The stale `feature/194-push-transport` branch and worktrees still
+carrying copies were also removed.
+
 ### 0.2.84 — 2026-12-21 · the bar returns on split-kernel hosts; boundary claims stop vanishing silently (#768, #766, #634)
 
 On harness 0.3.0-rc.4 the Suggested Next Step bar stopped receiving records: the split kernel

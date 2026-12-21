@@ -7,7 +7,8 @@ decodes cleanly. Nothing about that file is damaged.
 
 ## The two kernel rules that cannot both hold for our children
 
-1. **The seed contract**, established by measurement against the installed kernel (`spikes/probe/FINDINGS.md`)
+1. **The seed contract**, established by measurement against the installed kernel (the probe record was
+   removed with `spikes/` in #776; Git history retains it)
    and recorded in `AGENTS.md` invariant 2: a continuation is
    `agents.create({ sessionId, seed: [noticeEvent] })` with **one synthetic `user/message` at `seq 0`**, a
    producer-owned `source.kind` (`plugin:dsh-chapters`, `form: 'snapshot'`), no `plugin` field (format v4
@@ -66,7 +67,7 @@ We could seed a non-surface synthetic event instead (the `plan/mode` seed in `do
 proves the kernel accepts plugin-authored STATE events in a seed) and deliver the TOC as an appended message
 at the child's first step. We are **not** building that on an assumption: it needs a measurement first —
 does a state-only seed get admitted, and does the header then land as the first surface event so the session
-loads? The spike design is in `spikes/seed-protected-head/` (see `docs/backlog.md`); one boot, zero model
+loads? The experiment design is in `docs/backlog.md`; one boot, zero model
 tokens, a fake provider supplying the turn. If the measurement says the kernel admits it, we ship it behind
 a config flag and the ask above becomes belt-and-braces. If it says otherwise, the ask is the only path, and
 we would rather know that before a user loses a child.

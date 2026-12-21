@@ -11,7 +11,7 @@
  *       `origin: "subagent"` — our gate and our lineage frontmatter.
  *   F3  the disposal ordering: the foreground path AWAITS the run result before it
  *       disposes (`settleForegroundRun`), which is why the listener's synchronous
- *       snapshot at `end` sees a live handle (measured: spikes/subagent-end).
+ *       snapshot at `end` sees a live handle (measured in the removed subagent-end probe).
  *
  * L4 upstream-watch style: text-pin the installed bundles; resolve from the repo,
  * walking to the global install like Node itself does (the dev box has it at
@@ -79,7 +79,7 @@ test(`${subagent.text !== undefined ? 'RUN' : 'SKIP'} — the teardown path sett
   // finishDisposal (the tool bundle no longer holds any dispose site). Same fact, new house:
   // the run's outcome is awaited/captured (run.result | captureLocalResult) BEFORE any
   // handle.dispose()/run.dispose() call — which is why a listener at subagent/end still saw
-  // a settled result while the handle was live (measured: spikes/subagent-end).
+  // a settled result while the handle was live (measured in the removed subagent-end probe).
   const at = subagent.text.indexOf('async finishDisposal(')
   assert.ok(at >= 0, 'F3: finishDisposal renamed — re-derive the settle-vs-dispose ordering before trusting the settlement door')
   const body = subagent.text.slice(at, at + 1400)

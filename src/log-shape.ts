@@ -5,7 +5,7 @@
  * Extracted from `render.ts` (docs/plans-carriage.md § 1: the chapter renderer and the plan detector
  * must agree on which `tool/result` answers which `tool/call`, or a plan's verdict could be read
  * differently in two places). Shapes here were MEASURED from real logs, never guessed — see
- * tests/unit/render.test.ts:18-22 for the fixture mirror and spikes/probe/FINDINGS.md.
+ * tests/unit/render.test.ts:18-22 for the fixture mirror.
  *
  * Pure module: no cordis, no fs, no DSH imports.
  */
