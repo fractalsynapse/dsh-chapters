@@ -8,6 +8,32 @@ Releases publish automatically from a bare-semver tag. Since **#261** the publis
 
 **And one dead VERSION, distinct from the dead tags: 0.2.20** reached the registry via a manual `npm publish` from a stale working tree — manifest `0.2.20`, bundled `lib/version.js` still `0.2.18`. Versions, like tags, are forever; it is deprecated, and the release workflow now verifies every published tarball agrees with its tag before the run may pass, while `prepublishOnly: npm run build` makes the stale-tree failure mode unreachable locally. **Three dead tags, for the record: 0.2.17** (cut mid-migration; the old trusted-publisher binding 404'd it), **0.2.18** (token fix landed, the PUT became authorized — the transparency log then rejected its own earlier entry, which no re-run of the same commit escapes), and **0.2.19** (nothing reached the registry at all: a plain-scalar colon in the release workflow's own text poisoned GitHub's parse — zero jobs. The class is now gated: every CI run parses every workflow file as its first step, because a landmine that only explodes on a tag trigger costs one discovery per number). Pushed tags are immutable; each names its commit forever and the ship steps around them. 0.1.0, the one manual ship, predates attestation.
 
+### 0.2.84 — 2026-12-21 · the bar returns on split-kernel hosts; boundary claims stop vanishing silently (#768, #766, #634)
+
+On harness 0.3.0-rc.4 the Suggested Next Step bar stopped receiving records: the split kernel
+moved `appendPluginRecord` from `@deepseek-ai/dsh-session` to `@deepseek-ai/dsh-session-store`,
+the resolver still read only the types-only package, returned `null`, and skipped projection
+registration. The resolver now tries `dsh-session-store` then `dsh-session`; the projection
+registration is awaited and read through its returned handle; `agentPreset` server reads prefer
+`agentPresets.presetForSession` with the old projection read as fallback. A new installed-host
+seam test runs in the normal unit leg (so every matrix cell) and checks every runtime host
+import, the real writer resolution, and a real `Session` record append; the host-matrix boot
+probe now requires `[chapters-push] transport LIVE` on hosts that expose the API and returns
+`fail-push` otherwise. Verified on a clean swapped 0.3.0-rc.4 tree: unit 1698 pass / 0 fail,
+integration 198 pass / 0 fail, boot probe `promptPush: "live"`, and the full prompt-bar browser
+journey (4 tests) recorded+strict-replayed green with `transport=push-live`.
+
+The paired `turn/end` and following `turn/start` claims that vanished silently on 0.2.83 (#766)
+were the #634 store section guard misclassifying a legitimate concurrent writer as re-entry: the
+shared `inside` set refused any second `mutate` while the first section ran, and the prompt
+runner's promise chain swallowed the rejection. Held sections now live in `AsyncLocalStorage`
+keyed by domain and session; only a true nested call is refused, and independent writers queue
+and re-read the row. The runner and child-archive section chains warn with the boundary
+(`turn/end seq N`, `turn/start seq N`) and bounded error instead of swallowing; the old #634
+singleton and put-refusal guarantees stand. Regression coverage includes a real-store
+`turn/end` claim overlapping a held archive section. Also included since 0.2.83: the #743
+journey test hardening (#760–#763, #765) and the #447 support-table refresh (#764).
+
 ### 0.2.83 — 2026-12-11 · pairing returns to once per round: the step cadence becomes opt-in and the same steer can never repeat (#743)
 
 The cure for a thirteen-hour round became a drumbeat in real ones: your live SAIP session logged

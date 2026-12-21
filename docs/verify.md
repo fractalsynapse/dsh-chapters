@@ -912,3 +912,35 @@ recorded with the scripted stub and strict-replayed against the 0.3.0-rc.4 host 
 `MISS tape=prompt` — the server log showed `transport=push-live` and `prompt: recommended next
 step ready`. That recording was made in a scratch worktree and is not committed; the committed prompt corpus stays
 anchored to the pin (0.2.2-rc.5), so this #768 browser proof does not reconfigure the corpus.
+
+**Wave 5 — concurrent store sections and delivered boundary rejections (#766/#634, measured 2026-12-21).**
+The 0.2.83 goal-stop journey's vanished `turn/end` + `turn/start` claims were reproduced at the store
+seam: with one `store.mutate('S', async …)` holding the section for 30 ms, an unrelated second
+`store.mutate` issued 5 ms later rejected with
+`mutate: re-entered the registry section for S — compose the mutations in one fn`. The old shared
+`inside` Set could not tell a true nested call from a second legitimate writer; the prompt runner's
+section chain parked that rejection as `then(() => undefined, () => undefined)`, so no claim row and
+no log line appeared. Held sections are now tracked in `AsyncLocalStorage` keyed by domain and
+session, with the token marked inactive on release; independent callers queue and re-read the row,
+and only a true nested call is refused. The prompt-runner and child-archive section chains catch job
+rejections and warn with the boundary (`turn/end seq N`, `turn/start seq N`) and bounded reason.
+Regression rows: concurrent queue vs nested refusal and non-sticky async context
+(`tests/unit/store.test.ts`), both boundary warnings (`tests/unit/prompt-runner.test.ts`), the sibling
+child-archive warning (`tests/unit/child-archive-and-screen.test.ts`), and the reported event timeline
+through the real store lock (`tests/unit/prompt-runner-store-contention.test.ts`: a held 30 ms archive
+section overlaps a `turn/end` claim, which still lands with one generation). On the release candidate
+`release/0.2.84` (staging + PR #769 + PR #770): local unit `tests 1717 / pass 1716 / fail 0 / todo 1`;
+integration `tests 206 / pass 201 / fail 5` (the known live TreeDX rows); typecheck/build clean; PR
+#770 CI all green including the 9m15s acceptance tape chain. #634's earlier singleton and
+put-refusal guarantees remain in place; this wave supplies the missing concurrent-writer row and
+closes the false re-entry class. The live dev-instance journey for this candidate is recorded on the
+release issue (#771). Release-candidate checks at `ec8c1a9`: candidate CI all green including the
+9m32s acceptance tape chain; `scripts/host-matrix.mts --versions=0.3.0-rc.4` composed `pass` with
+`promptPush: "live"`; the dev image rebuilt from candidate source (host 0.2.2-rc.5) and
+`./dev.sh proof` PASS; and the live `goal-stop-journey.mts` run 2 (session `781803ca-b6b`) passed
+all stages — `STEERED` at the first goal round, stage 7's exactly-one-steer/zero-cadence check
+(pairing claim seq 275) and stage 8a/b/c, `UNIQUE IDS: 16 authored rows, all distinct`, `PULLS: 0 —
+GOAL-STOP JOURNEY: PASS`. Attempt 1 (session `f8e269a5-395`) failed stage 2 because the suggest
+model prefixed a worker suggestion with `GOAL:`; the plugin correctly held it as `goal-edit`, no
+claim vanished and no section rejection was logged. The stack was restarted and attempt 2 passed;
+both the failure and the passing transcript are recorded on #771.
