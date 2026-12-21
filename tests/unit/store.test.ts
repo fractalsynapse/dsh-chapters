@@ -201,3 +201,59 @@ test('#634: the raced interleaving is now impossible — a stale put cannot eras
   const row = await store.get('S')
   assert.equal(row.promptSuggestion?.status, 'analyzing', 'the claim survives; the eraser is refused with numbers')
 })
+
+test('#766/#634: concurrent independent mutations queue behind the section — they are not re-entry', async () => {
+  const domain = storeFakeDomain()
+  const a = makeDomainStore(domain as never)
+  const b = makeDomainStore(domain as never)
+  const order: string[] = []
+  const first = a.mutate('S', async (row) => {
+    order.push('first-start')
+    await new Promise((resolve) => setTimeout(resolve, 25))
+    order.push('first-end')
+    return {
+      ...row,
+      promptSuggestion: { ...row.promptSuggestion, status: 'analyzing', turnSeq: 19 },
+    }
+  })
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  // The prompt runner's turn/end claim and a concurrent archive/enrichment write are BOTH
+  // legitimate callers of the one shared section. The old shared `inside` set refused this
+  // second call with "re-entered the registry section"; the prompt chain then swallowed it.
+  const second = b.mutate('S', (row) => {
+    order.push('second-run')
+    return { ...row, nextChapterNumber: row.nextChapterNumber + 1 }
+  })
+  await Promise.all([first, second])
+  assert.deepEqual(order, ['first-start', 'first-end', 'second-run'], 'the second caller waits for the first section, then runs')
+  const row = await a.get('S')
+  assert.equal(row.promptSuggestion?.status, 'analyzing', 'the first writer committed')
+  assert.equal(row.nextChapterNumber, 2, 'the second writer read the LIVE row after the first section and preserved its claim')
+})
+
+test('#766/#634: a true nested mutation for the same session is still refused, not deadlocked', async () => {
+  const store = makeDomainStore(storeFakeDomain() as never)
+  await assert.rejects(
+    () => store.mutate('S', async (row) => {
+      await store.mutate('S', (inner) => inner)
+      return row
+    }),
+    /re-entered the registry section/,
+    'a call descending from the held section would wait on its own gate — refuse it loudly',
+  )
+})
+
+test('#766: a task scheduled inside a completed section can mutate later (the held marker is not sticky)', async () => {
+  const store = makeDomainStore(storeFakeDomain() as never)
+  let later: Promise<void> | undefined
+  await store.mutate('S', (row) => {
+    later = new Promise<void>((resolve, reject) => {
+      setTimeout(() => {
+        store.mutate('S', (live) => ({ ...live, nextChapterNumber: 7 })).then(() => { resolve() }, reject)
+      }, 5)
+    })
+    return row
+  })
+  await later
+  assert.equal((await store.get('S')).nextChapterNumber, 7, 'async context inheritance from a finished job must not be mistaken for nesting')
+})
