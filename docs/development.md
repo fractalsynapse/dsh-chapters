@@ -33,6 +33,10 @@ Two consequences worth stating plainly:
    is loaded by path, link it or assert its version — an old binary passes every test you write
    against it and reports them as facts.
 
+**Credential history audit (2026-12-21).** The probe-home browser-session credentials removed by
+#777 are dead against the active homes; the validity audit, rotation decision and history-scrub
+cost are in [security-credentials-audit.md](security-credentials-audit.md).
+
 ## The Isolation Mechanism: `DSH_HOME`
 
 `dsh --help` documents profiles as "the profile under `$DSH_HOME/profiles` to boot", and `DSH_HOME`
