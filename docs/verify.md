@@ -1226,3 +1226,12 @@ Focused rule-generation unit suites: `162 tests / 162 pass / 0 fail`. Full unit:
 typecheck and build pass; `corpus:check` passes with the build-stamp advisory (lib
 `7278996b0acf5986`, promptAnchor `c4fdb3032399cb5b` unchanged). The live `.dsh-chapters` store was
 not rewritten and no migration was run.
+
+**0.2.88 restart-wake release (2026-12-22).** Forward patch from `staging` (`abc4ca9`, PR #802)
+to `main`: `EnrichQueue.start()` at engine construction, session-event wake retry, and the
+resolved-cwd mining sink from #801. Version carriers move together to `0.2.88`; model-facing
+bytes are unchanged (`promptAnchor c4fdb3032399cb5b`, build hash `77d0973e1516cd9e`). The #801
+acceptance above and its named regression remain the evidence: a fresh engine with a pending
+chapter mines its rule without manual reprocess or compaction/sync. The separate shared-rule
+ratification design PR #804 is not part of this release. The live `.dsh-chapters` store remains
+unmigrated; release CI, tarball verification and publication evidence are recorded on #805.
