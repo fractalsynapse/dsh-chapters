@@ -368,13 +368,54 @@ asserted by this table.
 | P0-2 | An unresolved or truncated ancestry walk falls back to own-session dedupe and reports it; it never suppresses against an unseen tree | ✅ deterministic | `session-rules.test.ts` *session capture — unresolved or truncated ancestry dedupes only against the own session* |
 | P0-3 | Rule numbers and ids accept arbitrary digit lengths and canonicalize (no 3-digit ceiling), including command resolution and allocation | ✅ deterministic | `session-rules.test.ts` *rule numbering — four-digit / five-digit numbers allocate and parse without reuse*; `rules-commands.test.ts` *rule id parsing — four- and five-digit ids canonicalize in command resolution* |
 | P0-4 | Duplicate ids are retained by collection and fail loudly on every single-id/read surface; no Map overwrite | ✅ deterministic | `rules.test.ts` *rule id collision — collection reports the id and all paths without overwriting*; `rules-commands.test.ts` *list shows every colliding row and a collision error* and *view/approve/revoke/pin refuse an ambiguous id*; `rules-doors.test.ts` *chapters_rules and the rebuilt head refuse the ambiguous set* |
-| P0-5 | The local session-rule migration is dry-runnable/read-only, journals apply, quarantines originals, writes unique successors, is idempotent, and rolls back only verified hashes; ambiguous facts and project-scoped collisions refuse apply | ✅ deterministic + live-store dry-run | `rule-migration.test.ts` (seven rows); a read-only plan over this workspace's live `.dsh-chapters` reported 4,257 colliding `1000-*` files, 4,256 files to renumber (`dev2/1001`…`dev2/5256`), 0 out-of-scope collisions, 0 ambiguous facts, and created no migration directory |
+| P0-5 | The local session-rule migration is dry-runnable/read-only, journals apply, quarantines originals, writes unique successors, is idempotent, and rolls back only verified hashes; ambiguous facts and project-scoped collisions refuse apply | ✅ deterministic + live-store dry-run + disposable-store journey | `rule-migration.test.ts` (seven rows); a read-only plan over this workspace's live `.dsh-chapters` reported 4,257 colliding `1000-*` files, 4,256 files to renumber (`dev2/1001`…`dev2/5256`), 0 out-of-scope collisions, 0 ambiguous facts, and created no migration directory; the disposable-store apply/rerun/rollback journey is recorded below |
 | P0-6 | The default annotation mining contract matches Amendment 2026-10-21: inference allowed, quote optional, quote check classifies and `rulesAutoActivate` authorizes | ✅ deterministic | `rules-mining.test.ts` *annotation mining contract — prompt allows inference and an optional quote* and *a quote-less inferred rule parses and is labelled inferred*; existing quote/reversal rows remain green |
 | P0-7 | Candidate checks and relevant suites | ✅ observed with stated limits | `npm run typecheck`, `typecheck:client`, `build` green; unit suite 1740 tests / 1739 pass / 0 fail / 1 todo; non-live integration 201/201 pass; full `npm test` 1940/1945 executed pass, 5 failures are `treedx-live.test.ts` because the configured TreeDX at `127.0.0.1:4000` is unreachable; `typecheck:e2e` remains red in untouched e2e files; `corpus:check` passes with its build-stamp advisory |
+| P0-8 | Live host/browser journey for the P0 user-visible surfaces, in a disposable workspace store and without touching the live `.dsh-chapters` store | ✅ live dev instance (real model) | Session `session-0e8e1995-0ad1-40ee-bd75-4c91d6fac45c` in a second dev-image web container on `127.0.0.1:3082` with `/workspace` bound to `var/p0-web-workspace`; provider `qwen-token-plan` / `qwen3.8-flash`; transcript and file-state hashes below |
 
-Remaining P0 gap at commit: no live host/browser journey for `/chapters-rule migrate-ids` or the new
-collision surfaces has been run yet; the deterministic suites and the exact-candidate build are the
-current evidence. The live workspace store was not migrated (only read by the dry-run plan).
+**Live dev-instance journey (2026-12-21, candidate `342acc6`).**
+
+- Image: `dsh-chapters-dev:latest` rebuilt from candidate `342acc6` with `DSH_HOST_VERSION=0.2.2-rc.5`
+  (the maintained pin; the checked-in `dev/install/.env` still carries the stale `0.2.1-rc.2` value and
+  was overridden for the build). `./dev.sh proof` passed on this image: `initialize OK`, `prompt
+  accepted, streaming…`, `proof: PASS — … one roundtrip`.
+- Workspace: a second web container from the same dev image, same entrypoint, live profile patch and
+  credentials, with `/workspace` bound to the scratch directory `var/p0-web-workspace`. The live
+  `.dsh-chapters` store was not read or written by this journey. The browser journey ran through the
+  dev web UI; the SDK gateway path does not dispatch custom plugin slash commands on host 0.2.2-rc.5
+  (`session/query` recognizes built-in commands only).
+- The workspace's session was created through the UI with one real model turn and recorded
+  `agentPreset: "chapters"`. Two colliding session rules (`dev2/1000`, same session) were then seeded
+  into the disposable store. `/chapters-link /workspace/kb-pool.git` returned
+  `Linked to local upstream /workspace/kb-pool.git` and `Sync: synced`.
+- Collision listing and refusal:
+  - `/chapters-rule list --scope session` returned `[error]` with both rows and
+    `RULE ID COLLISION — 1 id(s) resolve to multiple files (no rule was overwritten)`.
+  - `/chapters-rule view dev2/1000` returned `[error] rule id collision for dev2/1000: … — refusing to
+    choose one; run /chapters-rule migrate-ids (dry-run first) or repair the duplicate files`.
+  - A model prompt to call `chapters_rules` recorded `tool/call` name `chapters_rules` and the tool
+    result `{"ok":false,"error":"rule id collision: dev2/1000 -> rules/dev2/1000-deploy-beta-collided-rule.md | rules/dev2/1000-general-alpha-collided-rule.md — no rule was selected or overwritten; …"}`.
+- Migration journey:
+  - `/chapters-rule migrate-ids` (dry-run) reported `1 collided id(s); 1 session file(s) would be
+    renumbered by migration 20261222T033516902Z-0e00d3a2`, survivor
+    `rules/dev2/1000-deploy-beta-collided-rule.md`, and `rules/dev2/1000-general-alpha-collided-rule.md
+    -> rules/dev2/1001-general-alpha-collided-rule.md (dev2/1001)`. Rule bytes were unchanged.
+  - `/chapters-rule migrate-ids apply` reported `migrate-ids apply complete: 1 rule file(s) renumbered,
+    migration 20261222T033518426Z-2514330e, journal … — originals quarantined`. After apply the store
+    held the unchanged survivor (`1000-deploy…`, sha256 `eb36af674d6c`), the new successor
+    (`1001-general…`, `b3806900e8d6`), the quarantined original (`1000-general…`, `6f5b61276cd1`), and
+    the journal.
+  - Re-running `/chapters-rule migrate-ids apply` returned `migrate-ids apply: no duplicate rule ids
+    remain — no-op`.
+  - `/chapters-rule migrate-ids rollback 20261222T033518426Z-2514330e` returned `1 item(s) restored —
+    original bytes preserved, journal retained`. The original `1000-general…` returned with sha256
+    `6f5b61276cd1`; the `1001-general…` bytes moved to `rolled-back/`; the survivor was unchanged.
+  - `/chapters-rule list --scope session` again returned the collision error with both `dev2/1000`
+    rows, proving rollback restored the user-visible state.
+
+All P0 user-visible surfaces behaved as specified on the live dev instance; no P0 defect was found.
+The live workspace store remains unmigrated; only the read-only dry-run plan reported in P0-5 has
+examined it.
 
 ## The Cache Metric, Before You Trust a Number
 
