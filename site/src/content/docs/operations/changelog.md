@@ -8,6 +8,52 @@ Releases publish automatically from a bare-semver tag. Since **#261** the publis
 
 **And one dead VERSION, distinct from the dead tags: 0.2.20** reached the registry via a manual `npm publish` from a stale working tree — manifest `0.2.20`, bundled `lib/version.js` still `0.2.18`. Versions, like tags, are forever; it is deprecated, and the release workflow now verifies every published tarball agrees with its tag before the run may pass, while `prepublishOnly: npm run build` makes the stale-tree failure mode unreachable locally. **Three dead tags, for the record: 0.2.17** (cut mid-migration; the old trusted-publisher binding 404'd it), **0.2.18** (token fix landed, the PUT became authorized — the transparency log then rejected its own earlier entry, which no re-run of the same commit escapes), and **0.2.19** (nothing reached the registry at all: a plain-scalar colon in the release workflow's own text poisoned GitHub's parse — zero jobs. The class is now gated: every CI run parses every workflow file as its first step, because a landmine that only explodes on a tag trigger costs one discovery per number). Pushed tags are immutable; each names its commit forever and the ship steps around them. 0.1.0, the one manual ship, predates attestation.
 
+### 0.2.86 — 2026-12-22 · rules generation correctness, yield, and visibility (P0–P2) (#784, #785, #786)
+
+Rules get a correctness pass, a dedicated mining call with receipts, and a readable,
+human-approved promotion path.
+
+**P0 — rule identity and capture scope (#784).** Session marker and mined-rule dedupe now
+compares only against the target session's ancestor tree; project-tier body dedupe stays global,
+and an unresolved or truncated ancestry walk falls back to own-session dedupe instead of
+suppressing against an unseen tree. Rule numbers and ids accept arbitrary digit lengths; duplicate
+ids are retained by collection and refused loudly on every single-id/read surface instead of a
+last-write-wins Map overwrite. The human-only `/chapters-rule migrate-ids` operation is read-only
+dry-run by default, journals apply, quarantines originals, writes unique successors, and verifies
+hashes on rollback; project-scoped collisions and ambiguous curation facts are reported, never
+rewritten. The annotation contract now matches Amendment 2026-10-21: inferred rules are allowed,
+the quote is optional, and rules are labelled stated/inferred while activation remains
+`rulesAutoActivate`'s policy.
+
+**P1 — mining yield and quality (#785).** Rule mining is a dedicated bounded, idle-batched call
+over a larger chapter slice; it uses the conversation route by default unless `rulesModel`
+overrides it, and archival/fork critical paths stay zero-model-token. Annotation neither requests
+nor parses rules. Per-chapter diagnostics report candidates → schema-valid → length/quote drops →
+same/other-tree exact dedupe → same/other-tree near-duplicate suppression → written/capped.
+Deterministic token-set Jaccard near-duplicate detection is tree-scoped like exact dedupe. Local
+append-only receipts record the chapter hash, model, prompt version and funnel, so a fresh receipt
+skips reprocess while changed chapter/model/prompt version re-mines. The mining prompt gains
+durable/general-rule examples and an explicit `{"rules":[]}` empty answer.
+
+**P2 — visibility and distribution (#786).** `chapters_rules` now accepts `scope`
+(`all`/`project`/`session`), an exact `category`, and a per-tier `limit` override; shown/withheld
+counts are computed over the filtered set and always announced, while the token budget still
+refuses rather than clipping. The project category directory follows the selected scope and is
+omitted under a category filter. Relevance is deterministic weighted category 4 / title 2 / body 1
+with singular/plural normalization, pinned-first and category/id tie order. The human-only
+`/chapters-rule promote <session-rule-id>` command creates a NEW proposed project rule with the
+source body/category/title and preserved provenance, leaves the session rule untouched, is
+idempotent for an identical project body, and never approves or activates the new rule; each machine
+still approves separately. No model-visible tool auto-promotes.
+
+Verified by the P0/P1/P2 named regression rows plus 15 edge coverage rows; full unit 1785 tests /
+1784 pass / 0 fail / 1 todo, non-live integration 201/201, the 85/85/85 coverage gate, and
+`corpus:check` after re-distilling the hosted tape legs for prompt anchor
+`c4fdb3032399cb5b`. The live dev-instance journeys for P0/P1/P2 are recorded in `docs/verify.md`.
+No destructive migration was run against the live `.dsh-chapters` store; its read-only dry-run
+reports one colliding id (`dev2/1000`, 4,326 files, 4,325 would be renumbered) and created no
+migration directory.
+
 ### 0.2.85 — 2026-12-21 · clean repository: probe residue and spikes removed; browser-session grants audited (#776, #778)
 
 Repository hygiene and security follow-through, with **no user-visible behavior or model-facing

@@ -1128,3 +1128,15 @@ The release removes the three spike `.credentials.yaml` files from `origin/main`
 published tarball; the dead-grant audit and scrub assessment are in
 [security-credentials-audit.md](security-credentials-audit.md). Release evidence (CI, tarball
 verifier, removed worktrees and feature branch) is recorded on #780.
+
+**0.2.86 rules-generation release (2026-12-22).** Forward release from `staging` after merging
+P0 #787, P1 #788, and P2 #789 to `main`. The three version carriers move together to `0.2.86`
+(`package.json`, `package-lock.json` root/packages[""], `src/version.ts`); the changelog covers
+`0.2.85 → 0.2.86`. Model-facing bytes are unchanged by the version bump: `promptAnchor` stays
+`c4fdb3032399cb5b` while the build hash moves to `14aa7dff9ac88f61`. The P0/P1/P2 sections above
+carry the release evidence: full unit 1785 tests / 1784 pass / 0 fail / 1 todo, non-live
+integration 201/201, coverage gate green, `corpus:check` green (with the build-stamp advisory),
+and the live P0/P1/P2 dev-instance journeys. The live `.dsh-chapters` store remains unmigrated;
+the fresh read-only dry-run found one colliding id (`dev2/1000`, 4,326 files, 4,325 would
+renumber) and created no migration directory. Release CI, tarball verification and publication
+evidence are recorded on #790.
