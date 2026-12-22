@@ -1324,7 +1324,7 @@ evidence is no longer one of them:
    command away.
 
 Two things deliberately **not** relaxed: a session rule never overrides a project rule (§7.7), and
-a session rule never becomes a project rule without a human (`add`) — promotion is still a human
+a session rule never becomes a project rule without a human (`promote`/`add`) — promotion is still a human
 act. The tier's warrant for governing itself got broader; its warrant for governing *anyone else*
 did not change at all.
 

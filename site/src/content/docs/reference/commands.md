@@ -129,10 +129,11 @@ short, a failing pass stops the chase, and the idle sweeper is now only the fall
 
 ```
 /chapters-rule add <category> "<text>"                     # write-once proposal; binds nothing yet
+/chapters-rule promote <session-rule-id>                  # human-approved promotion: new proposed PROJECT rule, source untouched
 /chapters-rule list [--all|--proposed|--category <c>]      # review surface
 /chapters-rule view <id>                                   # ONE rule, completely — full text, status, basis
 /chapters-rule approve <id> | revoke <id>                  # YOUR machine's curation fact — never a shared rewrite
-/chapters-rule model [<provider/model> | clear]       # #506: dedicated mining model at runtime; bare `model` shows it; clear ⇒ rides the enrichment call. Effective value in /chapters-models
+/chapters-rule model [<provider/model> | clear]       # #506: dedicated mining route at runtime; bare `model` shows it; clear ⇒ conversation route. Effective value in /chapters-models
 ```
 
 `list` shows titles, and a title is the first sentence of the body cut at 60 characters — enough to
@@ -149,6 +150,7 @@ The session tier and the audit surface, so automatic capture is never opaque
 /chapters-rule list --scope project|session               # which tier a rule belongs to
 /chapters-rule active                                     # exactly what a rebuilt head will show, + withheld counts + the mining posture
 /chapters-rule approve <id>                               # the one action that turns a held mined rule on
+/chapters-rule promote <session-rule-id>                   # promote a session rule into a NEW proposed project rule; approve it per machine
 /chapters-rule pin <id> | unpin <id>                       # the always-rendered class (human-set only)
 /chapters-rule model [<provider/model> | clear]            # a dedicated model for mining; costs one call per chapter
 /chapters-rule conflicts                                  # report contradictory pairs — never edits a rule
@@ -174,6 +176,13 @@ successors under fresh numbers, and refuses while an incomplete journal exists. 
 verifies every recorded hash before restoring originals and refuses changed files. Colliding ids in
 `list`, `view`, `approve`, `revoke`, `pin`, `chapters_rules`, or a rebuilt head fail loudly instead
 of silently selecting one file.
+
+`/chapters-rule promote <session-rule-id>` is the human-only P2 path from a session rule to the
+project tier. It creates a new proposed project rule file with the source body/category/title and
+preserved provenance, leaves the session rule untouched, and syncs the project rule. It never
+approves or activates the new rule: each machine still runs `/chapters-rule approve <new-id>`.
+An identical existing project-rule body makes promotion an idempotent no-op that returns the
+existing id.
 
 ## The deterministic door: `/chapters-fork [messageSeq] [title]` and `/chapters-continue [messageSeq] [title]`
 

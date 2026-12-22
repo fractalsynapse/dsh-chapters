@@ -14,7 +14,7 @@ Seven tools ship, all schema-typed with output schemas (mandatory in this plugin
 | `chapters_search` | ranked hits from **whichever corpus is real here**: the pool mirror when one is pulled, otherwise this machine's own store — the answer names the door it came from, and plans are findable **as plans** (`kind: plan`) | at the start of any domain ("has anyone hit this?") |
 | `chapters_artifact` | `toc / search / read` on content-addressed blobs kept as files | re-consulting stored results — after compaction, across windows — **and reading a session plan without swallowing it** |
 | `chapters_rule_propose` | write-once rule candidate (still needs a human per-machine approve) | "we learned a team convention" |
-| `chapters_rules` *(#50)* | the assembled **text** of the rules that apply to a task description — project + session tier, with the count it withheld. Same selection the rebuilt head uses (pinned → topical overlap → category → id), so the model's view and the child's view of "what applies" are one ledger, never two opinions | **before starting a task** — the one rule verb a head is told to reach for |
+| `chapters_rules` *(#50)* | the assembled **text** of the rules that apply to a task description — project + session tier, with the count it withheld. Optional `scope` (`all` / `project` / `session`), exact `category`, and per-tier `limit`; same weighted selection the rebuilt head uses (pinned → category/title/body relevance → category → id), so the model's view and the child's view of "what applies" are one ledger, never two opinions | **before starting a task** — the one rule verb a head is told to reach for |
 
 These are the model's surface, not the only way in: in **chapters-preset sessions** every assistant row
 carries *Fork with chapters* and *Continue with chapters*, and the composer carries `/chapters-fork`,
@@ -35,7 +35,7 @@ chapters door.
 | `chapters_search` | `results[{score, date, kind, title, path, topics}]`, `total`, `shown`, `budget`, a `note` that names **which door answered** (pool mirror vs this machine's store) or says the list was trimmed, and `line` (the packed answer text) on the store door |
 | `chapters_artifact` | per action — `toc`: heading map with line numbers; `search`: matched blocks + `totalMatches`/`truncated`/`remainingMatches`; `read`: `start`, `end`, `of`, `lines` |
 | `chapters_rule_propose` | `ok`, `text` — the proposal reply |
-| `chapters_rules` *(#50)* | `ok`, `shown`, `withheld` (count, with why), `text` — the assembled block, `tokens`, `note` — the withheld count is returned even when nothing was withheld, so "you are seeing all of it" is a fact the model can rely on |
+| `chapters_rules` *(#50)* | `ok`, `shown`, `withheld` (count, with why) over the filtered set, `text` — the assembled block, `tokens`, `note` — the withheld count is returned even when nothing was withheld, so "you are seeing all of it" is a fact the model can rely on |
 
 Refusures refuse in one of two shapes: the conversation doors (`segment`, `continue`, `fork`) answer
 `{ ok: false, reason, budget? }`; the query doors (`artifact`, `rules`) answer `{ ok: false, error }`.
