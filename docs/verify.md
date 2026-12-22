@@ -460,9 +460,12 @@ independent and runs before annotation whenever the ladder processes a chapter.
 
 ## Rules Generation — P2 (#786)
 
-Candidate: `5254ab8` (P2 implementation; docs-first contract `aea8075`). The P2 contract is the
-Amendment 2026-12-22 in `docs/knowledge-repo.md`; the 15 named regression rows are implemented in
-`tests/unit/rules.test.ts`, `tests/unit/rules-doors.test.ts`, and `tests/unit/rules-commands.test.ts`.
+Candidate: `5254ab8` (P2 implementation), corpus re-record `5ec82c2`, edge coverage `e01942d`, and
+verified stack head `8531baf`; docs-first contract `aea8075`. The P2 contract is the Amendment
+2026-12-22 in `docs/knowledge-repo.md`; the 15 named regression rows are implemented in
+`tests/unit/rules.test.ts`, `tests/unit/rules-doors.test.ts`, and `tests/unit/rules-commands.test.ts`,
+with 15 additional edge rows in `tests/unit/rule-migration-edge.test.ts` and
+`tests/unit/rules-edge-coverage.test.ts`.
 
 | Row | Claim | Status | Evidence |
 |---|---|---|---|
@@ -472,7 +475,7 @@ Amendment 2026-12-22 in `docs/knowledge-repo.md`; the 15 named regression rows a
 | P2-4 | `/chapters-rule promote` creates a NEW proposed project rule preserving body/category/title/provenance, leaves the session rule untouched, and is idempotent for an identical project body | ✅ deterministic + live | `rule promotion — promote creates a new proposed project rule and leaves the session rule untouched`; `rule promotion — promote preserves source session, category, body, and provenance`; `rule promotion — promote is idempotent for an identical existing project rule`; `rule promotion — allocate past mirror project numbers that have no local record yet` |
 | P2-5 | Promotion never approves or activates the new project rule; per-machine approve remains a separate fact | ✅ deterministic + live | `rule promotion — promote never approves or activates the new project rule`; `rule promotion — promote refuses unknown/colliding ids and non-session rules`; live command/result evidence below |
 | P2-6 | No model-visible tool auto-promotes a session rule | ✅ deterministic | `rule promotion — no model-visible tool auto-promotes a session rule` (`src/tools.ts` exposes no promotion verb; `chapters_rule_propose` still calls the proposal/add path) |
-| P2-7 | Candidate checks | ✅ deterministic; ⚠ corpus gate | Focused P2 suites 63/63 pass; full unit suite 1770 tests / 1769 pass / 0 fail / 1 todo; integration suite excluding the unreachable TreeDX-live file 201/201 pass; `npm run typecheck`, `npm run typecheck:client`, and `npm run build` exit 0; `git diff --check` clean. `npm run corpus:check` **REFUSED**: the new `chapters_rules` parameter descriptions moved `promptAnchor` (`627d8f99fabfca8e` → `c4fdb3032399cb5b`), so the recorded tape corpus must be fully re-distilled before it can be called current. That re-record is a remaining P2 acceptance item, not a silent pass. |
+| P2-7 | Candidate checks | ✅ deterministic + CI | Focused P2 suites 63/63 and the 15 edge rows pass; full unit suite 1785 tests / 1784 pass / 0 fail / 1 todo; integration excluding the unreachable TreeDX-live file 201/201; `npm run typecheck`, `npm run typecheck:client`, and `npm run build` exit 0; `git diff --check` clean. The corpus was re-distilled and stamped (`lib=08de5986e9bab1a4`, `promptAnchor=c4fdb3032399cb5b`); `npm run corpus:check` exits 0. GitHub CI run `50992992206` is green on all jobs, including `typecheck · build · unit + integration` and `acceptance — tape-replay legs, no LLM` (9m29s). |
 | P2-8 | Live dev-instance journey | ✅ live dev instance (real model) | Candidate `5254ab8` image `dsh-chapters-dev:p2`, disposable container `dsh-p2-web` (`127.0.0.1:3082`), scratch workspace `var/p2-web-workspace`, host `0.2.2-rc.5`, model `qwen-token-plan/deepseek-v4.1-flash-1214`, session `session-2b04322a-2e7f-45f3-8332-55675985c7c3`; the live workspace store was not used or modified. |
 
 **Live P2 journey.** The disposable session linked a local pool (`/chapters-link ./kb.git`, project key
@@ -499,6 +502,16 @@ five project rules (one proposed, four core) through the disposable workspace. D
   announced `4 more project rule(s) active but not shown` and `2 more session rule(s) active but not
   shown`. This shows both the per-call cap override and the mandatory withheld announcement.
 
+**Corpus re-record.** After the `chapters_rules` parameter descriptions moved `promptAnchor`
+(`627d8f99fabfca8e` → `c4fdb3032399cb5b`), the hosted-route tape legs were re-distilled with
+`E2E_UPSTREAM_MODEL=qwen3.8-flash`: `suite` 3, `heavy` 9, `arrival` 5, `enrich` 7, `fanout` 18,
+`rules` 3, `fork` 3, `plans` 5, `prompt-off` 2, `reload` 4, `compose` 18 entries. The `prompt` and
+`prompt-revival` legs kept their recorded tapes: their request bytes do not carry the changed
+parameter text and CI acceptance replayed both green with them. Local record of those two
+`promptModel` boots is blocked by a pre-existing host prompt-push receiver-instance error
+(`Receiver must be an instance of class Session`), not by P2; no other P2 corpus leg is left
+unverified. `npm run corpus:stamp` wrote the new anchor and `npm run corpus:check` passes.
+
 **Final plan measurement (P0→P2).** Generation funnel from the P1 real-model journey: 1 chapter,
 2 candidates, 2 schema-valid, 0 dropped for length/quote, 0 exact dedupes, 0 near-duplicate
 suppressions, 2 written, 0 capped; receipt `rules-mine-v1` under
@@ -508,8 +521,9 @@ same-tree/project exact and near matches suppress, other-tree matches do not (P0
 uniqueness: four-digit parsing, duplicate-id refusal and journaled migration covered by P0 rows,
 with P2 promotion allocating past local and mirror numbers; visible-rule coverage: P2 live tool
 journeys above (1/1 shown with 4/2 withheld at `limit:1`; session test rule 101 rendered and the
-promoted/approved project rule 206 became core). P2's remaining acceptance gap is the full tape
-re-record demanded by the moved prompt anchor.
+promoted/approved project rule 206 became core). P0/P1 CI was also refreshed with the shared edge
+coverage rows and their enrich tape re-records; P0's acceptance job is rerun after the P1/P2 runs
+so the tape-replay runner is not contended.
 
 ## The Cache Metric, Before You Trust a Number
 
