@@ -1197,3 +1197,20 @@ basis: actual `session-57f3…` chapters on an isolated copy, real hosted
 `qwen-token-plan/deepseek-v4.1-flash-1214`, 4 receipts, 12 active session rules, and a rendered
 rules block. The live `.dsh-chapters` store remains unmigrated; release CI, tarball verification
 and publication evidence are recorded on #797.
+
+## Required acceptance — a restart must wake the enrichment queue (#801)
+
+The 0.2.87 field check showed a restarted host with existing chapters still had no session rules
+until a manual reprocess. The queue was only armed from compaction/sync callbacks, and the engine
+did not start it at construction. The acceptance is:
+
+- [ ] A fresh engine construction with a pending chapter triggers the enrichment queue and mines
+      the chapter without any manual reprocess, compaction, archive or sync callback.
+- [ ] The mining sink writes the rule using the chapter job's resolved workspace, not an unset
+      last-observed cwd.
+- [ ] The named regression test
+      `restart: engine construction wakes the enrichment queue and mines a pending session rule`
+      exercises the real engine and queue, and passes with the focused rule-generation suites.
+- [ ] The site documentation says a restart starts/wakes the queue; no migration is performed.
+
+Evidence is added only after the candidate passes; until then the acceptance is open.
