@@ -8,6 +8,24 @@ Releases publish automatically from a bare-semver tag. Since **#261** the publis
 
 **And one dead VERSION, distinct from the dead tags: 0.2.20** reached the registry via a manual `npm publish` from a stale working tree — manifest `0.2.20`, bundled `lib/version.js` still `0.2.18`. Versions, like tags, are forever; it is deprecated, and the release workflow now verifies every published tarball agrees with its tag before the run may pass, while `prepublishOnly: npm run build` makes the stale-tree failure mode unreachable locally. **Three dead tags, for the record: 0.2.17** (cut mid-migration; the old trusted-publisher binding 404'd it), **0.2.18** (token fix landed, the PUT became authorized — the transparency log then rejected its own earlier entry, which no re-run of the same commit escapes), and **0.2.19** (nothing reached the registry at all: a plain-scalar colon in the release workflow's own text poisoned GitHub's parse — zero jobs. The class is now gated: every CI run parses every workflow file as its first step, because a landmine that only explodes on a tag trigger costs one discovery per number). Pushed tags are immutable; each names its commit forever and the ship steps around them. 0.1.0, the one manual ship, predates attestation.
 
+### 0.2.88 — 2026-12-22 · restart wakes the rule-mining queue (#801)
+
+A forward patch for the restart gap found while testing 0.2.87. After a host restart an existing
+Chapters session could keep pending chapters unmined until a compaction, a sync, or the manual
+`/chapters-rule reprocess` path, because the enrichment queue was only armed by those callbacks.
+The engine also used the last observed workspace in its mining sink instead of the chapter job's
+own resolved workspace, which would have dropped rules from a startup drain.
+
+- `EnrichQueue.start()` starts the queue at host start: afterPush/both drains immediately, idle
+  arms the idle timer, disabled remains a no-op, and manual stays manual.
+- `ChaptersCompactionEngine` starts the queue at construction and registers a `session/event`
+  wake retry that records the active session; `#observeRoute` calls the same idempotent start.
+- The mining sink now uses the chapter job's resolved `cwd`, falling back to the last observed
+  workspace only when that cwd is absent.
+- Named regression: `restart: engine construction wakes the enrichment queue and mines a pending
+  session rule`. It drives the real engine and queue with a seeded pending chapter and no manual
+  reprocess, compaction, archive or sync call.
+
 ### 0.2.87 — 2026-12-22 · active-session rule capture: your chapters mine first (#795)
 
 A forward patch for the session-rule defect found on 0.2.86. A live Chapters session with
