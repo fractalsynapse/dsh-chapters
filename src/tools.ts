@@ -922,6 +922,7 @@ export function buildChaptersTools(
           sessionId: agent.session.id,
           ...(ruleParentOf !== undefined ? { parentOf: ruleParentOf } : {}),
         })
+        if (orphan.kind === 'collision') return { refusal: orphan.reason }
         if (orphan.kind !== 'ok' || orphan.shown.session === 0) return {}
         return { section: `0 project rules — this checkout resolves no knowledge project (${cwd}); your session rules below are local only. Link one with /chapters-link to inherit the team's.\n\n${orphan.kind === 'ok' ? orphan.text : ''}` }
       }
@@ -940,6 +941,7 @@ export function buildChaptersTools(
         ...(ruleParentOf !== undefined ? { parentOf: ruleParentOf } : {}),
       })
       if (built.kind === 'none') return {}
+      if (built.kind === 'collision') return { refusal: built.reason }
       if (built.kind === 'refusal') {
         const per = built.perRule.map((r) => `${r.id}=${r.tokens}`).join(', ')
         return { refusal: `core rules overflow their budget (${built.total} tokens > cap ${built.cap}; per rule: ${per}). Revoke or shrink with /chapters-rule — the notice never clips.` }
@@ -1134,17 +1136,29 @@ export function buildChaptersTools(
       + 'names what it withheld, so "you are seeing all of them" is a fact rather than a guess.',
     parameters: {
       query: { type: 'string', required: true, description: 'What the session is about to do, in a sentence or two \u2014 it selects relevance.' },
-      scope: { type: 'string', description: "'all' (default) or 'project' to see only the shared tier a branch would inherit." },
+      scope: { type: 'string', description: "'all' (default), 'project' to see only the shared tier a branch would inherit, or 'session' for only this session tree's rules." },
+      category: { type: 'string', description: 'Optional exact category slug filter (case-insensitive).' },
+      limit: { type: 'number', description: 'Optional positive whole-number per-tier display-cap override for this call; omitted uses the configured caps.' },
       maxTokens: { type: 'number', description: 'Cap on the returned rules text (default: the configured core-rules budget).' },
     },
     output: jsonOutput((value: unknown) => JSON.stringify(value, null, 1)),
-    async execute(args: { query: string; scope?: string; maxTokens?: number }, exec: ToolRunContext) {
+    async execute(args: { query: string; scope?: string; category?: string; limit?: number; maxTokens?: number }, exec: ToolRunContext) {
       const caller = callerOf(exec)
       if ('reason' in caller) return { ...CALLER_MISSING }
       bumpRetrieval(String((caller.session as { id?: string }).id ?? '?'), 'rules') // #531
       if (config.harnessId === undefined || config.coreRulesBudgetTokens === undefined) {
         return { ok: false as const, error: 'rules surface not configured (harnessId/budget absent)' }
       }
+      const scope = args.scope ?? 'all'
+      if (scope !== 'all' && scope !== 'project' && scope !== 'session') {
+        return { ok: false as const, error: `chapters_rules: scope must be all, project, or session (got ${String(args.scope)})` }
+      }
+      if (args.limit !== undefined && (typeof args.limit !== 'number' || !Number.isInteger(args.limit) || args.limit < 1)) {
+        return { ok: false as const, error: 'chapters_rules: limit must be a positive whole number' }
+      }
+      const category = typeof args.category === 'string' ? args.category.trim().toLowerCase() : ''
+      const projectCap = args.limit ?? config.projectRulesDisplayCap
+      const sessionCap = args.limit ?? config.sessionRulesDisplayCap
       const cwd = (caller.session as { header?: { cwd?: string } }).header?.cwd ?? ''
       const best = cwd === '' ? undefined : projectForCwd(store.projects(), cwd)
       try {
@@ -1154,10 +1168,12 @@ export function buildChaptersTools(
           projectKey: best?.projectKey ?? '',
           harnessId: config.harnessId,
           budgetTokens: args.maxTokens ?? config.coreRulesBudgetTokens,
-          ...(config.projectRulesDisplayCap !== undefined ? { projectCap: config.projectRulesDisplayCap } : {}),
-          ...(config.sessionRulesDisplayCap !== undefined ? { sessionCap: config.sessionRulesDisplayCap } : {}),
+          ...(projectCap !== undefined ? { projectCap } : {}),
+          ...(sessionCap !== undefined ? { sessionCap } : {}),
           relevance: config.rulesRelevance ?? true,
-          includeSession: args.scope !== 'project',
+          includeSession: scope !== 'project',
+          includeProject: scope !== 'session',
+          ...(category !== '' ? { category } : {}),
           // the QUERY selects here (that is the door's whole job), not the session's
           // own recent signatures — which is what a rebuilt head selects on
           topicsOverride: queryTopics(args.query),
@@ -1165,21 +1181,32 @@ export function buildChaptersTools(
           store,
           sessionId: caller.session.id,
         })
-        if (built.kind === 'refusal') return { ok: false as const, error: built.reason }
+        if (built.kind === 'refusal' || built.kind === 'collision') return { ok: false as const, error: built.reason }
         if (built.kind === 'none') {
           // §7.8: "nothing applies" and "nothing is reachable" are different answers
+          const filters = [
+            ...(scope !== 'all' ? [`scope=${scope}`] : []),
+            ...(category !== '' ? [`category=${category}`] : []),
+          ]
+          const filterNote = filters.length > 0 ? `no active rules match ${filters.join(' ')}` : ''
           return {
             ok: true as const, shown: { project: 0, session: 0 }, withheld: { project: 0, session: 0 }, text: '',
-            note: best === undefined
-              ? `no knowledge project resolves for ${cwd} \u2014 nothing is approved here AND no pool is linked (/chapters-link); session rules still apply once captured`
-              : 'no active rules: approved project rules need a human approve ON THIS MACHINE (/chapters-rule list --all), and this session tree has captured none',
+            note: filterNote !== ''
+              ? `${filterNote}${best === undefined ? `; no knowledge project resolves for ${cwd} (/chapters-link)` : ''}`
+              : best === undefined
+                ? `no knowledge project resolves for ${cwd} \u2014 nothing is approved here AND no pool is linked (/chapters-link); session rules still apply once captured`
+                : 'no active rules: approved project rules need a human approve ON THIS MACHINE (/chapters-rule list --all), and this session tree has captured none',
           }
         }
+        const capDesc = args.limit !== undefined
+          ? `requested limit ${args.limit} per tier`
+          : `configured display caps ${projectCap ?? 'unlimited'} project / ${sessionCap ?? 'unlimited'} session`
         const note = [
           built.withheld.project + built.withheld.session > 0
-            ? `withheld ${built.withheld.project} project / ${built.withheld.session} session rule(s) over the display caps \u2014 /chapters-rule active lists all, pin one to keep it in every head`
+            ? `withheld ${built.withheld.project} project / ${built.withheld.session} session rule(s) over the effective cap (${capDesc}) \u2014 /chapters-rule active lists all, pin one to keep it in every head`
             : 'nothing withheld: this is the complete active set',
           ...(best === undefined ? ['no linked project for this cwd \u2014 the project tier is empty by construction (/chapters-link)'] : []),
+          ...(category !== '' ? [`category filter: ${category}`] : []),
         ]
         return { ok: true as const, shown: built.shown, withheld: built.withheld, text: built.text, tokens: built.tokens, note: note.join('; ') }
       } catch (error) {

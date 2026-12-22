@@ -56,7 +56,7 @@ export const RULE_BASIS = ['human', 'marker', 'stated', 'inferred'] as const
 export type RuleBasis = (typeof RULE_BASIS)[number]
 
 export interface RuleRecord {
-  id: string // '<harnessId>/<NNN>' — globally unique, human-typable tail
+  id: string // '<harnessId>/<canonical number>' — globally unique, human-typable tail
   projectKey: string
   number: number
   path: string // workspace-relative authored path
@@ -103,13 +103,75 @@ export const ruleRecordSchema = z.object({
   chapter: z.number().int().positive().optional(),
 })
 
+/**
+ * Rule identity is a positive integer rendered with a minimum width of three
+ * digits (`001`…`999`, then `1000`, `12345`, …). The canonical token is what
+ * filenames and ids contain; parsing accepts any digit length and canonicalizes.
+ */
+export const canonicalRuleNumber = (n: number): string => String(n).padStart(3, '0')
+
+export const canonicalRuleId = (harnessId: string, n: number): string =>
+  `${harnessId}/${canonicalRuleNumber(n)}`
+
+/** A positive safe integer from a decimal token, or null for invalid input. */
+export function parseRuleNumber(raw: string | number | undefined): number | null {
+  const s = typeof raw === 'number' ? String(raw) : (raw ?? '').trim()
+  if (!/^\d+$/.test(s)) return null
+  const n = Number(s)
+  return Number.isSafeInteger(n) && n >= 1 ? n : null
+}
+
+/** Parse `<harness>/<digits>` (or a bare number with defaultHarness) to its canonical id. */
+export function normalizeRuleId(raw: string, defaultHarness?: string): { id: string; harness: string; number: number } | null {
+  const text = raw.trim()
+  if (text === '') return null
+  const slash = text.indexOf('/')
+  const hasSlash = slash >= 0
+  if (hasSlash && text.indexOf('/', slash + 1) >= 0) return null
+  const harness = hasSlash ? text.slice(0, slash) : (defaultHarness ?? '')
+  const token = hasSlash ? text.slice(slash + 1) : text
+  if (harness === '' || token === '') return null
+  const number = parseRuleNumber(token)
+  if (number === null) return null
+  return { id: canonicalRuleId(harness, number), harness, number }
+}
+
+export interface RuleCollision {
+  id: string
+  /** distinct stored/mirror paths resolving to this id, sorted */
+  paths: string[]
+}
+
+/** One collision predicate for collection, list/view and rendering paths. */
+export function findRuleIdCollisions(
+  rules: readonly { id: string; relPath: string }[],
+): RuleCollision[] {
+  const byId = new Map<string, Set<string>>()
+  for (const r of rules) {
+    const paths = byId.get(r.id) ?? new Set<string>()
+    paths.add(r.relPath)
+    byId.set(r.id, paths)
+  }
+  return [...byId.entries()]
+    .filter(([, paths]) => paths.size > 1)
+    .map(([id, paths]) => ({ id, paths: [...paths].sort() }))
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+}
+
+export function formatRuleCollisions(collisions: readonly RuleCollision[]): string {
+  if (collisions.length === 0) return ''
+  return collisions
+    .map((c) => `${c.id} -> ${c.paths.join(' | ')}`)
+    .join('; ')
+}
+
 export const ruleSlug = (category: string, title: string): string => {
   const s = (t: string): string => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)
   return `${s(category) || 'rule'}-${s(title) || 'untitled'}`
 }
 
 export const rulePath = (storeRoot: string, harnessId: string, number: number, category: string, title: string): string =>
-  path.posix.join(storeRoot, 'rules', harnessId, `${String(number).padStart(3, '0')}-${ruleSlug(category, title)}.md`)
+  path.posix.join(storeRoot, 'rules', harnessId, `${canonicalRuleNumber(number)}-${ruleSlug(category, title)}.md`)
 
 /** one write, ever: rules are proposed by their author and never rewritten (status rides facts) */
 export function renderRuleFile(input: {
@@ -126,6 +188,8 @@ export function renderRuleFile(input: {
   reviewOnly?: boolean | undefined
   basis?: RuleBasis | undefined
   chapter?: number | undefined
+  /** Preserve an existing file status on migration successors; new rules stay proposed. */
+  status?: RuleStatus | undefined
 }): string {
   // §7.1 byte-compatibility: a project rule derived from a human and unpinned
   // emits NOTHING extra, so every rule file written before #50 keeps rendering
@@ -144,7 +208,7 @@ export function renderRuleFile(input: {
     'kind: rule',
     `category: ${JSON.stringify(input.category)}`,
     `title: ${JSON.stringify(input.title)}`,
-    'status: proposed',
+    `status: ${input.status ?? 'proposed'}`,
     ...extras,
     `sourceSession: ${JSON.stringify(input.sourceSession)}`,
     `authoredAt: ${JSON.stringify(input.at)}`,
@@ -168,6 +232,8 @@ export interface ParsedRule {
   reviewOnly: boolean
   basis: RuleBasis
   chapter: number
+  /** original authoredAt token, preserved when a migration successor is created */
+  authoredAt: string
 }
 
 export function parseRuleFile(text: string): ParsedRule | null {
@@ -184,7 +250,7 @@ export function parseRuleFile(text: string): ParsedRule | null {
     const rawScope = unq(fm.get('scope'), 'project')
     const rawDerived = unq(fm.get('derivedFrom'), 'human')
     return {
-      number: Number(fm.get('number') ?? '0'),
+      number: parseRuleNumber(unq(fm.get('number'), '')) ?? 0,
       category: unq(fm.get('category'), 'general'),
       title: unq(fm.get('title'), ''),
       fileStatus: (RULE_STATUS as readonly string[]).includes(rawStatus) ? rawStatus as RuleStatus : 'proposed',
@@ -199,6 +265,7 @@ export function parseRuleFile(text: string): ParsedRule | null {
       reviewOnly: unq(fm.get('reviewOnly'), '') === 'true',
       basis: (RULE_BASIS as readonly string[]).includes(unq(fm.get('basis'), '')) ? unq(fm.get('basis'), '') as RuleBasis : 'human',
       chapter: Number(unq(fm.get('chapter'), '0')) > 0 ? Number(unq(fm.get('chapter'), '0')) : 0,
+      authoredAt: unq(fm.get('authoredAt'), ''),
     }
   } catch {
     return null
@@ -267,7 +334,7 @@ export function loadRulePins(mirrorDir: string, harnessId: string): Set<string> 
 }
 
 export interface MirrorRule {
-  id: string // '<harness>/<NNN>' as authored
+  id: string // '<harness>/<canonical number>' as authored
   relPath: string
   status: RuleStatus
   category: string
@@ -302,9 +369,9 @@ export function collectMirrorRules(mirrorDir: string, projectKey: string, harnes
       if (!e.name.endsWith('.md')) continue
       const relPath = path.posix.join('rules', projectKey, rel === '' ? e.name : `${rel}/${e.name}`)
       const rule = parseRuleFile(fs.readFileSync(p, 'utf8'))
-      if (rule === null) continue
+      if (rule === null || rule.number < 1) continue
       const harness = e.name === '' ? harnessId : path.basename(path.dirname(p))
-      const id = `${harness}/${String(rule.number).padStart(3, '0')}`
+      const id = canonicalRuleId(harness, rule.number)
       const status = effectiveStatus(id, facts, rule.fileStatus)
       out.push({
         id, relPath, status, category: rule.category, title: rule.title,
@@ -317,13 +384,14 @@ export function collectMirrorRules(mirrorDir: string, projectKey: string, harnes
     }
   }
   walk(root, '')
-  return out.sort((a, b) => a.category < b.category ? -1 : a.category > b.category ? 1 : a.id < b.id ? -1 : 0)
+  return out.sort((a, b) => a.category < b.category ? -1 : a.category > b.category ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : a.relPath < b.relPath ? -1 : a.relPath > b.relPath ? 1 : 0)
 }
 
 export type RulesSectionResult =
   | { kind: 'none' }
   | { kind: 'ok'; text: string; tokens: number; shown: { project: number; session: number }; withheld: { project: number; session: number } }
   | { kind: 'refusal'; reason: string; perRule: Array<{ id: string; tokens: number }>; cap: number; total: number }
+  | { kind: 'collision'; reason: string; collisions: RuleCollision[] }
 
 /** §7.3 options. Every #50 field is optional: with none of them supplied the
  * builder renders exactly what it rendered before #50 — which is what keeps the
@@ -341,11 +409,64 @@ export interface RulesSectionOptions {
   sessionCap?: number | undefined
   /** §7.4 relevance input: the archived span's topic signatures (or a query). */
   relevanceTopics?: readonly string[] | undefined
+  /** P2 #786: render the project tier (default true; false is a session-only view). */
+  includeProject?: boolean | undefined
+  /** P2 #786: exact category slug filter, already normalized or normalized here. */
+  category?: string | undefined
 }
 
-/** deterministic term set for overlap scoring — no clock, no locale surprises */
-const ruleTerms = (r: MirrorRule): Set<string> =>
-  new Set(`${r.category} ${r.title} ${r.body}`.toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length > 2))
+const singularTerm = (t: string): string => t.length > 3 && t.endsWith('s') ? t.slice(0, -1) : t
+const ruleSideTokens = (text: string): Set<string> =>
+  new Set(text.toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length > 2).map(singularTerm))
+const queryTokens = (topics?: readonly string[]): Set<string> => {
+  const out = new Set<string>()
+  for (const topic of topics ?? []) {
+    for (const t of topic.toLowerCase().split(/[^a-z0-9]+/)) {
+      if (t.length > 2) out.add(singularTerm(t))
+    }
+  }
+  return out
+}
+
+/**
+ * P2 #786 deterministic relevance score: category matches weigh 4, title
+ * matches 2, body-only matches 1, counted once per distinct normalized query
+ * term. A pure function of the rule fields and topics.
+ */
+export function ruleRelevanceScore(
+  rule: Pick<MirrorRule, 'category' | 'title' | 'body'>,
+  topics?: readonly string[],
+): number {
+  const query = queryTokens(topics)
+  if (query.size === 0) return 0
+  const category = ruleSideTokens(rule.category)
+  const title = ruleSideTokens(rule.title)
+  const body = ruleSideTokens(rule.body)
+  let score = 0
+  for (const t of query) {
+    if (category.has(t)) score += 4
+    if (title.has(t)) score += 2
+    if (body.has(t)) score += 1
+  }
+  return score
+}
+
+/**
+ * P1 #785 deterministic body tokenization for mined-rule near duplicates. A
+ * pure function of the body only: lowercased ASCII alphanumeric tokens longer
+ * than two, no stemming, no stopword list, no locale-dependent folding.
+ */
+export function ruleBodyTokens(body: string): Set<string> {
+  return new Set(body.toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length > 2))
+}
+
+/** Jaccard overlap of two token sets; 0 for an empty union. */
+export function ruleBodySimilarity(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
+  if (a.size === 0 || b.size === 0) return 0
+  let intersection = 0
+  for (const t of a) if (b.has(t)) intersection += 1
+  return intersection / (a.size + b.size - intersection)
+}
 
 /**
  * §7.4 selection: pinned first (ground rules are OLD — anything that ranks by
@@ -355,19 +476,12 @@ const ruleTerms = (r: MirrorRule): Set<string> =>
  * stable.
  */
 export function selectRules(rules: readonly MirrorRule[], topics?: readonly string[]): MirrorRule[] {
-  const bag = topics === undefined || topics.length === 0 ? null : new Set(topics.map((t) => t.toLowerCase()))
-  const overlap = (r: MirrorRule): number => {
-    if (bag === null) return 0
-    const terms = ruleTerms(r)
-    let n = 0
-    for (const t of bag) if (terms.has(t) || terms.has(t.replace(/s$/, ''))) n += 1
-    return n
-  }
-  return [...rules].sort((a, b) =>
-    (a.pinned === b.pinned ? 0 : a.pinned ? -1 : 1)
-    || (overlap(b) - overlap(a))
-    || (a.category < b.category ? -1 : a.category > b.category ? 1 : 0)
-    || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  const scored = rules.map((r) => ({ r, score: ruleRelevanceScore(r, topics) }))
+  return scored.sort((a, b) =>
+    (a.r.pinned === b.r.pinned ? 0 : a.r.pinned ? -1 : 1)
+    || (b.score - a.score)
+    || (a.r.category < b.r.category ? -1 : a.r.category > b.r.category ? 1 : 0)
+    || (a.r.id < b.r.id ? -1 : a.r.id > b.r.id ? 1 : 0)).map(({ r }) => r)
 }
 
 /** the rule ids a human switched off on THIS machine (both tiers) */
@@ -401,9 +515,9 @@ export function collectStoreRules(
       if (!e.name.endsWith('.md')) continue
       const relPath = path.posix.join('rules', rel === '' ? e.name : `${rel}/${e.name}`)
       const rule = parseRuleFile(fs.readFileSync(p, 'utf8'))
-      if (rule === null) continue
+      if (rule === null || rule.number < 1) continue
       const harness = rel === '' ? harnessId : path.basename(path.dirname(p))
-      const id = `${harness}/${String(rule.number).padStart(3, '0')}`
+      const id = canonicalRuleId(harness, rule.number)
       out.push({
         id, relPath, status: facts === undefined ? rule.fileStatus : effectiveStatus(id, facts, rule.fileStatus),
         category: rule.category, title: rule.title,
@@ -414,7 +528,7 @@ export function collectStoreRules(
     }
   }
   walk(root, '')
-  return out.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  return out.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : a.relPath < b.relPath ? -1 : a.relPath > b.relPath ? 1 : 0))
 }
 
 /**
@@ -507,20 +621,37 @@ export function buildRulesSection(
   const statusFacts = loadRuleStatusFacts(mirrorDir, opts.harnessId)
   const revoked = new Set<string>([...statusFacts].filter(([, f]) => f.status === 'revoked').map(([id]) => id))
   const all = collectMirrorRules(mirrorDir, opts.projectKey, opts.harnessId)
-  const projectActive = all.filter((r) => r.scope === 'project' && r.status === 'core')
+  const includeProject = opts.includeProject !== false
+  const categoryFilter = (opts.category ?? '').trim().toLowerCase()
+  const matchesCategory = (r: { category: string }): boolean => categoryFilter === '' || r.category.toLowerCase() === categoryFilter
+  const projectActive = includeProject
+    ? all.filter((r) => r.scope === 'project' && r.status === 'core').filter(matchesCategory)
+    : []
   const sessionActive = opts.storeDir !== undefined && opts.ancestorSessions !== undefined
     ? collectActiveSessionRules(opts.storeDir, opts.harnessId, { ancestorSessions: opts.ancestorSessions, revoked, facts: statusFacts })
+      .filter(matchesCategory)
     : []
+  // §7.1/§7.5 identity: never choose one colliding file. A collision among the
+  // active candidate set refuses the block loudly; unrelated collisions remain
+  // visible to list/collection but do not block a head that cannot render them.
+  const activeCollisions = findRuleIdCollisions([...projectActive, ...sessionActive])
+  if (activeCollisions.length > 0) {
+    const reason = `rule id collision: ${formatRuleCollisions(activeCollisions)} — no rule was selected or overwritten; run /chapters-rule migrate-ids (dry-run first) or repair the duplicate files.`
+    diagnostic('rule-id-collision', reason)
+    return { kind: 'collision', reason, collisions: activeCollisions }
+  }
 
   const categories = new Map<string, { count: number; essence: string; samplePath: string }>()
-  for (const r of all) {
-    if (r.status === 'revoked' || r.scope !== 'project') continue
-    const prev = categories.get(r.category)
-    categories.set(r.category, {
-      count: (prev?.count ?? 0) + 1,
-      essence: prev?.essence ?? r.title,
-      samplePath: prev?.samplePath ?? r.relPath,
-    })
+  if (includeProject && categoryFilter === '') {
+    for (const r of all) {
+      if (r.status === 'revoked' || r.scope !== 'project') continue
+      const prev = categories.get(r.category)
+      categories.set(r.category, {
+        count: (prev?.count ?? 0) + 1,
+        essence: prev?.essence ?? r.title,
+        samplePath: prev?.samplePath ?? r.relPath,
+      })
+    }
   }
   if (projectActive.length === 0 && sessionActive.length === 0 && categories.size === 0) return { kind: 'none' }
 

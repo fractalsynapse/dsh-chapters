@@ -3,11 +3,13 @@
  * module so the lifecycle is testable without a commands service.
  *
  *   /chapters-rule add <category> <text…>          # the PROJECT tier only
+ *   /chapters-rule promote <session-rule-id>       # human-approved promotion to PROJECT tier
  *   /chapters-rule list [--all | --proposed | --category <c> | --scope <t>]
  *   /chapters-rule active                          # what a rebuilt head will show
  *   /chapters-rule approve <id> | revoke <id>
  *   /chapters-rule pin <id> | unpin <id>
  *   /chapters-rule conflicts [--model <route>]
+ *   /chapters-rule migrate-ids [apply | rollback <migration-id>]
  *
  * Identity: '<harnessId>/<NNN>'. Files are write-once; status is a per-machine
  * curation fact (§15 amendment) appended to the mirror's own edits/<harness>/
@@ -26,10 +28,14 @@ import path from 'node:path'
 import {
   renderRuleFile, rulePath, collectMirrorRules, appendRuleStatusFact, appendRulePinFact, loadRulePins,
   collectStoreRules, loadRuleStatusFacts, sessionRuleActive, buildRulesSection, revokedRuleIds, parseRuleFile,
+  canonicalRuleId, findRuleIdCollisions, formatRuleCollisions, normalizeRuleId,
   type RuleRecord, type RuleStatus,
 } from './rules.ts'
+import { nextRuleNumber } from './session-rules.ts'
+import { applyRuleIdMigration, formatMigrationPlan, planRuleIdMigration, rollbackRuleIdMigration } from './rule-migration.ts'
 import type { ProjectRecord } from './sync.ts'
 import { resolveStoreRoot } from './store.ts'
+import { diagnostic } from './diag.ts'
 
 export interface RulesIo {
   cwd(): string
@@ -73,7 +79,7 @@ export interface RulesIo {
 
 export interface RulesReply { kind: 'success' | 'error'; text: string }
 
-const HELP = 'usage: /chapters-rule add <category> <text> | list [--all|--proposed|--category <c>|--scope project|session] | view <id> | active | approve <id> | revoke <id> | pin <id> | unpin <id> | model [<provider/model|clear>] | conflicts | reprocess [n]'
+const HELP = 'usage: /chapters-rule add <category> <text> | promote <session-rule-id> | list [--all|--proposed|--category <c>|--scope project|session] | view <id> | active | approve <id> | revoke <id> | pin <id> | unpin <id> | model [<provider/model|clear>] | conflicts | reprocess [n] | migrate-ids [apply|rollback <migration-id>]'
 
 /** one row per rule, both tiers, with the effective status of THIS machine */
 interface RuleRow {
@@ -87,6 +93,8 @@ interface RuleRow {
   pinned: boolean
   body: string
   sourceSession: string
+  /** stored/mirror path for collision reporting and single-id refusal */
+  sourcePath?: string | undefined
   /** §7.5: held for review by policy — inert until this machine approves it */
   reviewOnly?: boolean | undefined
   /** §7.5 warrant shown to the human: stated (a human sentence) vs inferred */
@@ -116,6 +124,44 @@ export async function rulesCommand(io: RulesIo, args: string): Promise<RulesRepl
     return { kind: 'success', text: 'reprocessing RULES across ' + String(r.total) + ' chapter(s) in the background — ' + limited + 'mining only, annotations untouched; progress: a second /chapters-rule reprocess' }
   }
 
+  if (verb === 'migrate-ids') {
+    // P0 #784: human-only operator repair for collided local SESSION rule files.
+    // Dry-run is the default and writes nothing; apply and rollback are explicit.
+    const storeDir = resolveStoreRoot(cwd, io.storeRoot)
+    const sub = parts[1] ?? ''
+    const deps = {
+      storeDir,
+      mirrorDir: io.mirrorDir(cwd),
+      records: [...io.store.rules()],
+      now: () => io.now().toISOString(),
+    }
+    try {
+      if (sub === 'rollback') {
+        const migrationId = parts[2] ?? ''
+        if (migrationId === '') return { kind: 'error', text: 'migrate-ids rollback needs a migration id — /chapters-rule migrate-ids shows the journal directory on apply' }
+        const res = rollbackRuleIdMigration({ storeDir, migrationId, now: deps.now })
+        if (!res.ok) return { kind: 'error', text: `migrate-ids rollback failed: ${res.error}` }
+        return { kind: 'success', text: `migrate-ids rollback ${migrationId}: ${res.idempotent === true ? 'already rolled back (no-op)' : `${String(res.restored ?? 0)} item(s) restored`} — original bytes preserved, journal retained` }
+      }
+      if (sub === 'apply') {
+        const res = applyRuleIdMigration({
+          ...deps,
+          allowAmbiguousFacts: parts.includes('--allow-ambiguous-facts'),
+        })
+        if (!res.ok) return { kind: 'error', text: `migrate-ids apply refused: ${res.error}` }
+        if (res.idempotent === true) return { kind: 'success', text: 'migrate-ids apply: no duplicate rule ids remain — no-op' }
+        return { kind: 'success', text: `migrate-ids apply complete: ${String(res.applied ?? 0)} rule file(s) renumbered${res.migrationId !== undefined ? `, migration ${res.migrationId}` : ''}${res.journalPath !== undefined ? `, journal ${res.journalPath}` : ''} — originals quarantined; run rollback ${res.migrationId ?? '<id>'} to reverse` }
+      }
+      if (sub === '' || sub === 'dry-run') {
+        const plan = planRuleIdMigration(deps)
+        return { kind: 'success', text: formatMigrationPlan(plan) }
+      }
+      return { kind: 'error', text: `migrate-ids: unknown verb "${sub}" — usage: /chapters-rule migrate-ids [apply|rollback <migration-id>]` }
+    } catch (error) {
+      return { kind: 'error', text: `migrate-ids failed: ${String((error as Error)?.message ?? error).slice(0, 200)}` }
+    }
+  }
+
   const project = io.projectFor(cwd)
   if (project === undefined) {
     return { kind: 'error', text: 'no knowledge repository is linked for this workspace — link one with /chapters-link first (rules are shared state)' }
@@ -126,43 +172,64 @@ export async function rulesCommand(io: RulesIo, args: string): Promise<RulesRepl
 
   // every rule known to THIS machine: mirror files (all authors) ∪ own domain
   // records (pre-sync) ∪ the LOCAL session tier (§7.5 — those never reach the
-  // pool, so the mirror walk cannot see them)
-  const known = async (): Promise<RuleRow[]> => {
-    const byId = new Map<string, RuleRow>()
+  // pool, so the mirror walk cannot see them). Keyed by RESOURCE (scope + id +
+  // basename) so a mirror copy and its local registry record merge, while two
+  // distinct files sharing one id stay separate and become a loud collision.
+  const known = async (): Promise<{ rows: RuleRow[]; collisions: ReturnType<typeof findRuleIdCollisions> }> => {
+    const byResource = new Map<string, RuleRow>()
     const ancestorSet = io.ancestors !== undefined ? await io.ancestors() : new Set<string>()
-    const lineageTruncated = io.ancestryTruncated !== undefined && await io.ancestryTruncated()
     const statusFacts = loadRuleStatusFacts(mirror, io.harnessId)
     // §7.5: `revoke` is the one fact the session tier writes, and it lives in
     // curation.jsonl — the FILE stays `proposed` forever (write-once). Reading
     // file status instead of facts would keep a revoked rule rendering.
     const revokedHere = revokedRuleIds(mirror, io.harnessId)
+    const baseName = (p: string): string => path.posix.basename(p.replace(/\\/g, '/'))
     for (const r of collectMirrorRules(mirror, project.projectKey, io.harnessId)) {
-      byId.set(r.id, {
+      const scope = r.scope === 'session' ? 'session' : 'project'
+      byResource.set(`${scope}:${r.id}:${baseName(r.relPath)}`, {
         id: r.id, scope: r.scope === 'session' ? 'session' : 'project', category: r.category, title: r.title,
         status: r.status, pinned: r.pinned || pins.has(r.id), body: r.body, sourceSession: '',
+        sourcePath: r.relPath,
       })
     }
     for (const [, rec] of io.store.rules()) {
       if (rec.projectKey !== project.projectKey) continue
-      const prev = byId.get(rec.id)
-      byId.set(rec.id, {
-        id: rec.id, scope: (rec.scope ?? 'project') === 'session' ? 'session' : 'project', category: rec.category, title: rec.title,
-        status: prev?.status ?? 'proposed', pinned: prev?.pinned === true || pins.has(rec.id), body: prev?.body ?? '',
+      const parsed = normalizeRuleId(rec.id, io.harnessId)
+      const id = parsed?.id ?? rec.id
+      const scope = (rec.scope ?? 'project') === 'session' ? 'session' : 'project'
+      const key = `${scope}:${id}:${baseName(rec.path)}`
+      const prev = byResource.get(key)
+      byResource.set(key, {
+        id, scope, category: rec.category, title: rec.title,
+        status: prev?.status ?? 'proposed', pinned: prev?.pinned === true || pins.has(id), body: prev?.body ?? '',
         sourceSession: io.sourceSession ?? 'manual',
+        sourcePath: prev?.sourcePath ?? rec.path,
       })
     }
     // the session tier comes off disk, activated by the ancestor predicate
     for (const r of collectStoreRules(storeDir, io.harnessId, statusFacts)) {
       if (r.scope !== 'session') continue
-      byId.set(r.id, {
+      byResource.set(`session:${r.id}:${baseName(r.relPath)}`, {
         id: r.id, scope: 'session', category: r.category, title: r.title, status: r.status,
         active: sessionRuleActive(r, { ancestorSessions: ancestorSet, revoked: revokedHere, facts: statusFacts }),
         pinned: r.pinned || pins.has(r.id), body: r.body, sourceSession: r.session,
-        reviewOnly: r.reviewOnly, basis: r.basis,
+        reviewOnly: r.reviewOnly, basis: r.basis, sourcePath: r.relPath,
       })
     }
-    return [...byId.values()].sort((a, b) => (a.scope < b.scope ? -1 : a.scope > b.scope ? 1 : a.id < b.id ? -1 : 1))
+    const rows = [...byResource.values()].sort((a, b) =>
+      (a.scope < b.scope ? -1 : a.scope > b.scope ? 1 : 0)
+      || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+      || ((a.sourcePath ?? '') < (b.sourcePath ?? '') ? -1 : (a.sourcePath ?? '') > (b.sourcePath ?? '') ? 1 : 0))
+    const collisions = findRuleIdCollisions(rows.map((r) => ({ id: r.id, relPath: r.sourcePath ?? '(unknown path)' })))
+    if (collisions.length > 0) diagnostic('rule-id-collision', collisions.map((c) => `${c.id}: ${c.paths.join(' | ')}`).join('; '))
+    return { rows, collisions }
   }
+
+  const normalizeIdArg = (raw: string): string | null => normalizeRuleId(raw, io.harnessId)?.id ?? null
+  const idCollisionRefusal = (id: string, rows: RuleRow[]): RulesReply => ({
+    kind: 'error',
+    text: `rule id collision for ${id}: ${rows.map((r) => r.sourcePath ?? '(unknown path)').join(' | ')} — refusing to choose one; run /chapters-rule migrate-ids (dry-run first) or repair the duplicate files`,
+  })
 
   if (verb === 'add') {
     const category = parts[1]
@@ -170,11 +237,8 @@ export async function rulesCommand(io: RulesIo, args: string): Promise<RulesRepl
     if (category === undefined || body.length < 10) {
       return { kind: 'error', text: `add needs a category and at least a sentence of rule text. ${HELP}` }
     }
-    let number = 1
-    for (const [id] of io.store.rules()) {
-      const m = new RegExp(`^${io.harnessId}/(\\d{3})$`).exec(id)
-      if (m !== null) number = Math.max(number, Number(m[1]) + 1)
-    }
+    const rulesDir = path.join(storeDir, 'rules', io.harnessId)
+    let number = nextRuleNumber({ records: io.store.rules(), harnessId: io.harnessId, rulesDir })
     const title = body.split(/[.!?\n]/)[0]!.trim().slice(0, 60)
     let rel = rulePath(io.storeRoot, io.harnessId, number, category, title)
     let abs = path.isAbsolute(rel) ? rel : path.join(cwd, rel)
@@ -186,9 +250,8 @@ export async function rulesCommand(io: RulesIo, args: string): Promise<RulesRepl
     // rule (its title killed, its domain record gone) still owns its number —
     // reusing that number for a different title would mint two files sharing
     // one id (approve-by-id would be ambiguous).
-    const rulesDir = path.join(storeDir, 'rules', io.harnessId)
     const numberTaken = (n: number): boolean => {
-      const prefix = `${String(n).padStart(3, '0')}-`
+      const prefix = `${canonicalRuleId(io.harnessId, n).split('/')[1]}-`
       try { return fs.readdirSync(rulesDir).some((f) => f.startsWith(prefix)) } catch { return false }
     }
     for (let hops = 0; (numberTaken(number) || fs.existsSync(abs)) && hops < 200; hops += 1) {
@@ -197,7 +260,7 @@ export async function rulesCommand(io: RulesIo, args: string): Promise<RulesRepl
       abs = path.isAbsolute(rel) ? rel : path.join(cwd, rel)
     }
     if (numberTaken(number) || fs.existsSync(abs)) return { kind: 'error', text: `refusing to overwrite ${rel} (rule files are write-once; 200 number slots exhausted?)` }
-    const id = `${io.harnessId}/${String(number).padStart(3, '0')}`
+    const id = canonicalRuleId(io.harnessId, number)
     const rec: RuleRecord = {
       id, projectKey: project.projectKey, number, path: rel,
       category: category.toLowerCase(), title, sourceSession: io.sourceSession ?? 'manual', at: io.now().toISOString(),
@@ -213,6 +276,89 @@ export async function rulesCommand(io: RulesIo, args: string): Promise<RulesRepl
     return { kind: 'success', text: `rule ${id} proposed (PROJECT tier, category ${rec.category}) — approve it into this machine's core set with: /chapters-rule approve ${id}. Session rules are not authored here: they are captured from your own messages (ADD RULE:), and /chapters-rule list --scope session shows them.` }
   }
 
+  if (verb === 'promote') {
+    const rawId = parts[1] ?? ''
+    if (rawId === '') return { kind: 'error', text: `promote needs a session rule id (see /chapters-rule list --scope session). ${HELP}` }
+    const id = normalizeIdArg(rawId)
+    if (id === null) return { kind: 'error', text: `promote: not a rule id "${rawId}" — expected <harness>/<number> or a positive number` }
+    const knownView = await known()
+    const matches = knownView.rows.filter((r) => r.id === id)
+    if (matches.length > 1) return idCollisionRefusal(id, matches)
+    const row = matches[0]
+    if (row === undefined) return { kind: 'error', text: `no rule ${id} in project ${project.slug} — unknown id` }
+    if (row.scope !== 'session') {
+      return { kind: 'error', text: `promote: ${id} is a ${row.scope.toUpperCase()} rule — only a session rule can be promoted` }
+    }
+    const sourceRel = row.sourcePath ?? ''
+    const sourceAbs = sourceRel === '' ? '' : (path.isAbsolute(sourceRel) ? sourceRel : path.join(storeDir, sourceRel))
+    let parsed: ReturnType<typeof parseRuleFile> = null
+    try {
+      parsed = sourceAbs === '' ? null : parseRuleFile(fs.readFileSync(sourceAbs, 'utf8'))
+    } catch { parsed = null }
+    if (parsed === null) {
+      return { kind: 'error', text: `promote: cannot read the source session rule file for ${id}` }
+    }
+    const normalizeBody = (s: string): string => s.toLowerCase().replace(/\s+/g, ' ').trim()
+    const bodyNorm = normalizeBody(parsed.body)
+    const existingProject = new Map<string, string>()
+    for (const r of collectStoreRules(storeDir, io.harnessId)) {
+      if (r.scope === 'project' && normalizeBody(r.body) === bodyNorm) existingProject.set(r.id, r.relPath)
+    }
+    for (const r of collectMirrorRules(mirror, project.projectKey, io.harnessId)) {
+      if (r.scope === 'project' && normalizeBody(r.body) === bodyNorm) existingProject.set(r.id, r.relPath)
+    }
+    if (existingProject.size > 0) {
+      if (existingProject.size === 1) {
+        const existingId = [...existingProject.keys()][0]!
+        return { kind: 'success', text: `project rule ${existingId} already carries this body — promotion is a no-op (no new file); approve it into this machine's core set with: /chapters-rule approve ${existingId}` }
+      }
+      return { kind: 'error', text: `promote refused: this body already resolves to multiple project rules (${[...existingProject.keys()].sort().join(' | ')}) — repair the collision first` }
+    }
+    const rulesDir = path.join(storeDir, 'rules', io.harnessId)
+    let number = nextRuleNumber({ records: io.store.rules(), harnessId: io.harnessId, rulesDir })
+    // Mirror project rules may not have a local registry/disk record yet; still
+    // never allocate an id that already exists in the shared project corpus.
+    for (const r of collectMirrorRules(mirror, project.projectKey, io.harnessId)) {
+      const parsedId = normalizeRuleId(r.id, io.harnessId)
+      if (parsedId !== null && parsedId.harness === io.harnessId) number = Math.max(number, parsedId.number + 1)
+    }
+    const category = row.category.toLowerCase()
+    const title = row.title
+    let rel = rulePath(io.storeRoot, io.harnessId, number, category, title)
+    let abs = path.isAbsolute(rel) ? rel : path.join(cwd, rel)
+    const numberTaken = (n: number): boolean => {
+      const prefix = `${canonicalRuleId(io.harnessId, n).split('/')[1]}-`
+      try { return fs.readdirSync(rulesDir).some((f) => f.startsWith(prefix)) } catch { return false }
+    }
+    for (let hops = 0; (numberTaken(number) || fs.existsSync(abs)) && hops < 200; hops += 1) {
+      number += 1
+      rel = rulePath(io.storeRoot, io.harnessId, number, category, title)
+      abs = path.isAbsolute(rel) ? rel : path.join(cwd, rel)
+    }
+    if (numberTaken(number) || fs.existsSync(abs)) return { kind: 'error', text: `promote refused: could not allocate a free project rule number (200 slots exhausted)` }
+    const newId = canonicalRuleId(io.harnessId, number)
+    const sourceSession = parsed.sourceSession !== '' ? parsed.sourceSession : row.sourceSession
+    const at = parsed.authoredAt !== '' ? parsed.authoredAt : io.now().toISOString()
+    const rec: RuleRecord = {
+      id: newId, projectKey: project.projectKey, number, path: rel,
+      category, title, sourceSession, at: io.now().toISOString(),
+    }
+    try {
+      fs.mkdirSync(path.dirname(abs), { recursive: true })
+      fs.writeFileSync(abs, renderRuleFile({
+        number, category, title, sourceSession, at, body: parsed.body,
+        derivedFrom: parsed.derivedFrom,
+        ...(parsed.basis !== 'human' ? { basis: parsed.basis } : {}),
+        ...(parsed.chapter > 0 ? { chapter: parsed.chapter } : {}),
+      }), { flag: 'wx' })
+      await io.store.putRule(newId, rec)
+    } catch (error) {
+      return { kind: 'error', text: `rule promotion failed: ${String((error as Error)?.message ?? error).slice(0, 160)}` }
+    }
+    await io.syncNow(cwd)
+    return { kind: 'success', text: `promoted session rule ${id} to PROJECT rule ${newId} (proposed, category ${category}) — the session rule is untouched; approve the project rule into this machine's core set with: /chapters-rule approve ${newId} (each machine approves independently)` }
+  }
+
   if (verb === 'list') {
     const all = parts.includes('--all')
     const proposedOnly = parts.includes('--proposed')
@@ -223,14 +369,20 @@ export async function rulesCommand(io: RulesIo, args: string): Promise<RulesRepl
     if (scope !== 'all' && scope !== 'project' && scope !== 'session') {
       return { kind: 'error', text: `--scope wants project, session or all (got ${scope})` }
     }
-    let rows = await known()
+    const knownView = await known()
+    const collidedIds = new Set(knownView.collisions.map((c) => c.id))
+    let rows = knownView.rows
     if (scope !== 'all') rows = rows.filter((r) => r.scope === scope)
     if (cat !== '') rows = rows.filter((r) => r.category === cat)
     if (!all && !proposedOnly) rows = rows.filter((r) => r.status !== 'revoked')
     if (proposedOnly) rows = rows.filter((r) => r.status === 'proposed')
-    if (rows.length === 0) return { kind: 'success', text: scope === 'all' ? 'no rules match' : `no ${scope}-tier rules match` }
-    const text = rows.map((r) => `${r.id.padEnd(12)} ${r.scope.padEnd(8)} ${(r.scope === 'session' ? (r.status === 'revoked' ? 'revoked' : (r.active === true ? 'active' : (r.reviewOnly === true ? 'review   ' : 'inactive'))) : r.status).padEnd(10)} ${(r.pinned ? 'pin ' : '    ')}${r.category.padEnd(14)} ${r.title}`).join('\n')
-    return { kind: 'success', text: `id           scope    status     pin   category       title\n${text}` }
+    const collisionBlock = knownView.collisions.length === 0
+      ? ''
+      : `\n\nRULE ID COLLISION — ${knownView.collisions.length} id(s) resolve to multiple files (no rule was overwritten):\n`
+        + knownView.collisions.map((c) => `- ${c.id}: ${c.paths.join(' | ')}`).join('\n')
+    if (rows.length === 0 && collisionBlock === '') return { kind: 'success', text: scope === 'all' ? 'no rules match' : `no ${scope}-tier rules match` }
+    const text = rows.map((r) => `${r.id.padEnd(12)} ${r.scope.padEnd(8)} ${(r.scope === 'session' ? (r.status === 'revoked' ? 'revoked' : (r.active === true ? 'active' : (r.reviewOnly === true ? 'review   ' : 'inactive'))) : r.status).padEnd(10)} ${(r.pinned ? 'pin ' : '    ')}${r.category.padEnd(14)} ${r.title}${collidedIds.has(r.id) ? ` — ${r.sourcePath ?? '(unknown path)'}` : ''}`).join('\n')
+    return { kind: knownView.collisions.length > 0 ? 'error' : 'success', text: `id           scope    status     pin   category       title\n${text}${collisionBlock}` }
   }
 
   // #174: `view` is the reading surface `approve` was missing. `list` shows titles, and a title is the
@@ -239,11 +391,14 @@ export async function rulesCommand(io: RulesIo, args: string): Promise<RulesRepl
   // and a reading verb that clips is neither), plus identity, this machine's effective status, and the
   // session-tier warrant (basis/reviewOnly/active) the approve decision is supposed to weigh.
   if (verb === 'view') {
-    let id = parts[1] ?? ''
-    if (id === '') return { kind: 'error', text: `view needs a rule id (see /chapters-rule list). ${HELP}` }
-    if (!id.includes('/')) id = `${io.harnessId}/${id.padStart(3, '0')}`
-    const rows = await known()
-    const row = rows.find((r) => r.id === id)
+    const rawId = parts[1] ?? ''
+    if (rawId === '') return { kind: 'error', text: `view needs a rule id (see /chapters-rule list). ${HELP}` }
+    const id = normalizeIdArg(rawId)
+    if (id === null) return { kind: 'error', text: `view: not a rule id "${rawId}" — expected <harness>/<number> or a positive number` }
+    const knownView = await known()
+    const matches = knownView.rows.filter((r) => r.id === id)
+    if (matches.length > 1) return idCollisionRefusal(id, matches)
+    const row = matches[0]
     if (row === undefined) return { kind: 'error', text: `no rule ${id} in project ${project.slug} — unknown id (list shows what exists)` }
     const rec = io.store.getRule(id)
     // Locate the file for the fields the flattened row does not carry (authoredAt, derivedFrom,
@@ -299,7 +454,7 @@ export async function rulesCommand(io: RulesIo, args: string): Promise<RulesRepl
   }
 
   if (verb === 'active') {
-    const rows = await known()
+    const rows = (await known()).rows
     const ancestorsNote = io.ancestors === undefined ? ' (no session context — the session tier is reported unresolved, never guessed)' : ''
     if (io.harnessId === undefined) return { kind: 'error', text: 'rules surface not configured (harnessId absent)' }
     // #52: one walk, two answers — the set the block renders with and whether it
@@ -322,6 +477,7 @@ export async function rulesCommand(io: RulesIo, args: string): Promise<RulesRepl
       + `activation: a session rule reaches its own tree, its continuation children, and its delegated subagents (#52); a parent never inherits from a child\n`
       + `${lineageTruncated ? 'LINEAGE TRUNCATED: the ancestry walk hit its cap, so some ancestors were not consulted\n' : ''}\n`
     if (built.kind === 'refusal') return { kind: 'success', text: `${head}RENDERED: nothing — ${built.reason}` }
+    if (built.kind === 'collision') return { kind: 'error', text: `${head}RENDERED: nothing — ${built.reason}` }
     if (built.kind === 'none') return { kind: 'success', text: `${head}RENDERED: zero rule bytes (an empty tier injects NOTHING — the tape-safe shape)` }
     return {
       kind: 'success',
@@ -331,18 +487,21 @@ export async function rulesCommand(io: RulesIo, args: string): Promise<RulesRepl
   }
 
   if (verb === 'approve' || verb === 'revoke') {
-    let id = parts[1] ?? ''
-    if (id === '') return { kind: 'error', text: `${verb} needs a rule id (see /chapters-rule list)` }
-    if (!id.includes('/')) id = `${io.harnessId}/${id.padStart(3, '0')}`
-    const rows = await known()
-    const row = rows.find((r) => r.id === id)
+    const rawId = parts[1] ?? ''
+    if (rawId === '') return { kind: 'error', text: `${verb} needs a rule id (see /chapters-rule list)` }
+    const id = normalizeIdArg(rawId)
+    if (id === null) return { kind: 'error', text: `${verb}: not a rule id "${rawId}" — expected <harness>/<number> or a positive number` }
+    const knownView = await known()
+    const matches = knownView.rows.filter((r) => r.id === id)
+    if (matches.length > 1) return idCollisionRefusal(id, matches)
+    const row = matches[0]
     if (row === undefined) return { kind: 'error', text: `no rule ${id} in project ${project.slug} — unknown id (list shows what exists)` }
     // §7.5: a SUGGESTED model rule is exactly what approve is FOR; a marker rule
     // is already active, so approving it would be theatre.
     if (verb === 'approve' && row.scope === 'session' && row.reviewOnly !== true) {
       // §7.1: the session tier does not approve. Promoting it to the shared tier
       // is the human act, and it is a NEW rule file with its own id (§1.3).
-      return { kind: 'error', text: `${id} is a SESSION rule already active for this session tree — there is nothing to approve. To make it bind your team: /chapters-rule add ${row.category} "${row.body.replace(/\s+/g, ' ').slice(0, 160)}"` }
+      return { kind: 'error', text: `${id} is a SESSION rule already active for this session tree — there is nothing to approve. To make it bind your team: /chapters-rule promote ${id} (creates a proposed project rule; approve it per machine)` }
     }
     try {
       // 'approve' is the verb; 'core' is the status — conflating them writes a
@@ -362,11 +521,14 @@ export async function rulesCommand(io: RulesIo, args: string): Promise<RulesRepl
   }
 
   if (verb === 'pin' || verb === 'unpin') {
-    let id = parts[1] ?? ''
-    if (id === '') return { kind: 'error', text: `${verb} needs a rule id (see /chapters-rule list)` }
-    if (!id.includes('/')) id = `${io.harnessId}/${id.padStart(3, '0')}`
-    const rows = await known()
-    if (!rows.some((r) => r.id === id)) return { kind: 'error', text: `no rule ${id} in project ${project.slug} — unknown id` }
+    const rawId = parts[1] ?? ''
+    if (rawId === '') return { kind: 'error', text: `${verb} needs a rule id (see /chapters-rule list)` }
+    const id = normalizeIdArg(rawId)
+    if (id === null) return { kind: 'error', text: `${verb}: not a rule id "${rawId}" — expected <harness>/<number> or a positive number` }
+    const knownView = await known()
+    const matches = knownView.rows.filter((r) => r.id === id)
+    if (matches.length > 1) return idCollisionRefusal(id, matches)
+    if (matches.length === 0) return { kind: 'error', text: `no rule ${id} in project ${project.slug} — unknown id` }
     try {
       // §7.4: a pin is a per-machine FACT, never a rewrite of a write-once file.
       appendRulePinFact(mirror, io.harnessId, { rule: id, pinned: verb === 'pin', at: io.now().toISOString() })
@@ -387,14 +549,15 @@ export async function rulesCommand(io: RulesIo, args: string): Promise<RulesRepl
   if (verb === 'model') {
     // §7.5: rule mining may deserve a better model than annotation does. Persisted
     // in the shared settings table so both planes see it, exactly like the
-    // enrichment override; `clear` falls back to riding the annotation call.
+    // enrichment override; `clear` falls back to the conversation route. P1 #785
+    // mining is its own dedicated call either way.
     if (io.settings === undefined) return { kind: 'error', text: 'the settings table is unavailable on this plane' }
     const arg = parts[1] ?? ''
     if (arg === '') {
       const cur = io.settings.get('rules.model') ?? ''
       return { kind: 'success', text: cur === ''
-        ? `rules.model: (unset) — mining rides the enrichment call (${depsRoute()}), costing no extra inference`
-        : `rules.model: ${cur} — one extra bounded call per chapter` }
+        ? `rules.model: (unset) — dedicated mining uses the conversation route (${depsRoute()})`
+        : `rules.model: ${cur} — dedicated mining uses this route` }
     }
     try {
       await io.settings.put('rules.model', arg === 'clear' ? '' : arg)
@@ -402,13 +565,19 @@ export async function rulesCommand(io: RulesIo, args: string): Promise<RulesRepl
       return { kind: 'error', text: `model failed: ${String((error as Error)?.message ?? error).slice(0, 160)}` }
     }
     return { kind: 'success', text: arg === 'clear'
-      ? 'rules.model cleared — mining rides the enrichment call again'
-      : `rules.model set to ${arg} — each chapter now costs one extra bounded call to mine its rules` }
+      ? 'rules.model cleared — dedicated mining uses the conversation route again'
+      : `rules.model set to ${arg} — dedicated mining uses this route` }
   }
 
   if (verb === 'conflicts') {
     if (io.ask === undefined) return { kind: 'error', text: 'conflicts needs the conversation model route (not available on this plane)' }
-    const rows = (await known()).filter((r) => (r.scope === 'project' && r.status === 'core') || r.active === true)
+    const knownView = await known()
+    const rows = knownView.rows.filter((r) => (r.scope === 'project' && r.status === 'core') || r.active === true)
+    const activeIds = new Set(rows.map((r) => r.id))
+    const activeCollisions = knownView.collisions.filter((c) => activeIds.has(c.id))
+    if (activeCollisions.length > 0) {
+      return { kind: 'error', text: `rule id collision in the active set: ${formatRuleCollisions(activeCollisions)} — refusing to compare ambiguous rules` }
+    }
     if (rows.length < 2) return { kind: 'success', text: `only ${rows.length} active rule(s) — nothing to compare yet` }
     const listing = rows.map((r) => `[${r.id}] (${r.scope}/${r.category}) ${r.body.replace(/\s+/g, ' ')}`).join('\n')
     const prompt = 'These are the rules currently governing one agent session. Report ONLY genuine contradictions — pairs where following one means breaking the other — as lines "CONFLICT: <idA> vs <idB> — <one sentence>". Say "NO CONFLICTS" if there are none. Do not rewrite or merge any rule; do not add advice.\n\n' + listing

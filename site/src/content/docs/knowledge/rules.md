@@ -79,14 +79,18 @@ damage).
   session rule immediately, with **zero model tokens** — a deterministic parse on the same turn
   boundary the topic signatures use. The rule body is your sentence, verbatim — with the one
   exception every written text shares: credential redaction (`⟦redacted:credential sha256=…⟧`)
-- **Model capture** rides the enrichment pass (`rulesEnrichment`, on by default), which since
-  #529 runs the whole backlog after every archive moment (not on idle alone). **The route it uses is a printed fact** — `/chapters-enrich report` names the resolved mining route
-  (dedicated `rules.model` when set, riding the annotation call otherwise), and
-  `/chapters-rule reprocess [n]` (#578) re-runs rule mining ALONE across every existing chapter —
-  the human repair verb for "the model setting changed and I want the corpus re-observed", never
-  touching annotations, dedupe-gated against what disk already holds. It runs *after* a
-  chapter is archived, so a mined rule arrives at the next boundary, not mid-turn — the local model server is single-slot and per-turn work would queue against your
-  own conversation. **A mined rule governs your session tree as soon as it is written.** It does
+- **Model capture** runs as its own bounded, idle-batched call (`rulesEnrichment`, on by default)
+  over a larger chapter slice; it is not part of the annotation completion. Since #529 the enrichment
+  queue runs the whole backlog after every archive moment (not on idle alone). **The route it uses is
+  a printed fact** — `/chapters-enrich report` names the resolved mining route (the conversation
+  route unless `rules.model` overrides it), and `/chapters-rule reprocess [n]` (#578) re-runs rule
+  mining ALONE across every existing chapter — the human repair verb for "the model setting changed
+  and I want the corpus re-observed", never touching annotations. Exact and near-duplicate checks
+  are scoped to the target session's activation tree (project-tier dedupe stays global), and
+  per-chapter mining receipts (chapter hash + model + prompt version) make reprocessing idempotent.
+  It runs *after* a chapter is archived, so a mined rule arrives at the next boundary, not mid-turn —
+  the local model server is single-slot and per-turn work would queue against your own conversation.
+  **A mined rule governs your session tree as soon as it is written.** It does
   not need to have been said by you first; that was an earlier design and it was dropped, because
   a rule you already stated is a rule you could have written with `ADD RULE:` — the point of asking
   a model to look is that it may see a standing order nobody has articulated. If you would rather
@@ -104,7 +108,21 @@ you, who can revoke it in one command.
 
 Two caps bound the damage regardless: at most 3 mined rules per chapter, and a per-tier display
 cap on how many rules any head shows (with the withheld count announced, so you always know the
-ceiling is what limited it, not the store running dry).
+ceiling is what limited it, not the store running dry). The `chapters_rules` door can request a
+different per-tier `limit` for one call, filter by `scope` or `category`, and always reports what it
+withheld — including when nothing was withheld.
+
+### Duplicate ids fail loudly, and the operator migration is journaled
+
+A rule id is `<harness>/<number>`, and the number is not limited to three digits (`001`…`999`, then
+`1000`, `12345`, …). Two distinct rule files resolving to one id are a collision, never a
+last-write-wins map: `chapters_rules` and a rebuilt head refuse the ambiguous set, `view`, `approve`,
+`revoke` and `pin` refuse the ambiguous id, and `/chapters-rule list` shows every colliding row plus
+a `RULE ID COLLISION` error. The human-only `/chapters-rule migrate-ids` dry-run prints the planned
+renumbering without writing anything; `apply` quarantines every original, writes a fresh-numbered
+successor, and journals each step; `rollback <migration-id>` verifies hashes before restoring the
+original bytes. Project/shared-pool collisions are reported but never rewritten by this local
+migration.
 
 ### Ancestry crosses the delegation edge
 
@@ -134,8 +152,9 @@ could not survive was the rebuild, and that is what is fixed.
 Automatic capture means the active set grows on its own, so "render everything" stops being
 affordable. Selection has three classes: **pinned** rules (a human pins them; always rendered —
 ground rules are old, and any topical or recency ranking evicts them first), **relevance-selected**
-rules (a topical-overlap selector of its own — pinned first, then overlap count, then category,
-then id; `search.rankEntries` scores the corpus, `selectRules` picks the head, and a test row
+  rules (a deterministic weighted selector of its own — pinned first, then category match 4, title
+  match 2, body match 1, then category and id; `search.rankEntries` scores the corpus, `selectRules`
+  picks the head, and a test row
 fails if a THIRD rule-picker appears), and **index-only** rules shown as a one-line category
 entry with a path (the category index is built from project-tier rules; withheld session rules
 get the count line). Per-tier counts are configurable, and anything the caps drop is
@@ -149,21 +168,24 @@ never clips.
 
 ```
 /chapters-rule add <category> "<text>"      # PROJECT tier, write-once proposal — the reply teaches ADD RULE:
+/chapters-rule promote <session-rule-id>    # P2: create a NEW proposed PROJECT rule from a session rule; approve per machine
 /chapters-rule list [--all|--proposed|--category <c>|--scope project|session]
 /chapters-rule view <id>                    # ONE rule completely: full text, status, basis (#174 — approve deserves a reading surface)
 /chapters-rule active                       # exactly what a rebuilt head will show, + withheld counts + mining posture + lineage-bound notes
 /chapters-rule approve <id> | revoke <id>   # per-machine curation facts, never a shared rewrite
 /chapters-rule pin <id> | unpin <id>        # the always-rendered class (human-set only)
-/chapters-rule model [<provider/model> | clear]   # #506/#510: dedicated mining model at runtime — bare `model` SHOWS the route; /chapters-models lists its current value with the other model keys
+/chapters-rule model [<provider/model> | clear]   # #506/#510: dedicated mining route at runtime — bare `model` SHOWS it; /chapters-models lists its current value with the other model keys
 /chapters-rule conflicts                    # contradictory pairs with ids — one bounded call, report-only
 ```
 
 ### Promotion stays a human act
 
 Nothing about the softer posture changed the boundary that matters: a session rule never overrides a
-project rule, and a session rule never becomes one. Promotion is you typing `add`; approval of a
-held rule is you typing `approve`. A model may govern the session tree it is working in — it may not
-govern your team.
+project rule, and a session rule never becomes one on its own. Promotion is you typing
+`/chapters-rule promote <session-rule-id>`: it writes a NEW proposed project rule with the source
+body/category/title and preserved provenance, leaves the session file untouched, and does not
+approve it. Approval is still you typing `/chapters-rule approve <new-id>` on each machine. A model
+may govern the session tree it is working in — it may not govern your team.
 
 ## Conflicts
 
@@ -180,9 +202,10 @@ promote a fix to the project rule or revoke the session rule; nothing resolves i
 Deliberately little. Capture, activation, budgeting and carriage happen without the model doing
 anything — no bookkeeping it can get wrong, no command it has to remember. The one behavior that
 *is* encouraged, in every rebuilt head, is to **look the rules up before starting a task**:
-`chapters_rules` with the task description returns the text of the rules that actually apply. That is
-the only rule verb a session is asked to reach for, because a tool an instruction never names does not
-exist to a small model.
+`chapters_rules` with the task description returns the text of the rules that actually apply; it can
+also narrow by `scope` (`all` / `project` / `session`), exact `category`, and a per-tier `limit`,
+while always naming withheld counts. That is the only rule verb a session is asked to reach for,
+because a tool an instruction never names does not exist to a small model.
 
 ## Search tie-in
 

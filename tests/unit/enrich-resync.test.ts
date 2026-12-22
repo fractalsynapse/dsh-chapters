@@ -10,7 +10,7 @@ import { withMutate } from '../fake-store.ts'
 // #571 HEAL rows: file-enriched / registry-stale records get their receipt resynced WITHOUT a
 // model call; true corruption (declared body anchor not matching the body) is NOT healed — the
 // guard's loud refusal survives for real damage.
-test('#571: stale registry receipt is healed from the file (no model call) and the queue drains past it', async () => {
+test('#571: stale registry receipt is healed from the file (no annotation model call) and the queue drains past it', async () => {
   const { createEnrichWiring } = await import('../../src/enrich-wire.ts')
   const { sha256 } = await import('../../src/render.ts')
   const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'heal-571-'))
@@ -37,7 +37,8 @@ test('#571: stale registry receipt is healed from the file (no model call) and t
     chapters: [{ number: 38, path: rel, title: 'Conversation span (part 8)', summary: 'deterministic summary', topics: [], sha256: 'stale-hash-from-before-the-enrichment-write' }],
   }
   const settings = new Map<string, string>()
-  let fetchCalled = false
+  let annotationFetchCalled = false
+  let miningFetchCalled = false
   const store = withMutate({
     get: async () => state,
     put: async (_id: string, next: Record<string, unknown>) => { Object.assign(state, next) },
@@ -50,13 +51,18 @@ test('#571: stale registry receipt is healed from the file (no model call) and t
       store, cwd: () => ws,
       planeId: 'host',
       config: { enabled: true, model: 'qwen-token-plan/qwen3.8-flash', trigger: 'both', idleMs: 10, batchCap: 5, mineCap: 3 },
-      fetch: async () => { fetchCalled = true; throw new Error('the heal must not call the model') },
+      fetch: async (prompt) => {
+        if (/STANDING ORDERS/.test(prompt)) { miningFetchCalled = true; return '{"rules":[]}' }
+        annotationFetchCalled = true
+        throw new Error('the heal must not call the annotation model')
+      },
       conversationRoute: () => ({ provider: 'qwen-token-plan', model: 'qwen3.8-flash' }),
       log: () => {}, warn: () => {}, setTimer: () => ({ cancel: () => {} }),
     })
     w.runNow()
     for (let i = 0; i < 400 && w.isDraining(); i += 1) for (let j = 0; j < 6; j += 1) await Promise.resolve()
-    assert.equal(fetchCalled, false, 'the heal rides the file, not a new model call')
+    assert.equal(annotationFetchCalled, false, 'the heal rides the file, not a new annotation model call')
+    assert.equal(miningFetchCalled, true, 'P1 dedicated mining is its own call and is not the annotation heal')
     const c = (state.chapters as Array<Record<string, unknown>>)[0]!
     assert.equal(c.title, 'Looks good — what remains on the ink integration', 'registry title resynced from file')
     const gen = (c.generated as { title?: Array<{ by: string; model: string }> } | undefined)?.title?.[0]

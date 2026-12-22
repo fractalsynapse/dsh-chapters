@@ -78,7 +78,7 @@ test('failure ladder: garbage -> one nudge retry -> deterministic values kept, p
   assert.equal((h.state.chapters[0] as unknown as { title: string }).title, 'legacy fragment')
   const fmText = fs.readFileSync(path.join(h.ws, h.rel), 'utf8')
   assert.ok(!fmText.includes('generated:'), 'no provenance written for a failed ladder')
-  assert.equal(h.fetchCount(), 2, 'initial attempt + exactly one nudge retry')
+  assert.equal(h.fetchCount(), 3, 'one dedicated mining call + initial annotation attempt + exactly one nudge retry')
   assert.equal(await w.pendingCount(), 1)
   h.dispose()
 })

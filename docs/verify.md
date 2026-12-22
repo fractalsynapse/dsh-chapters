@@ -356,6 +356,179 @@ three consecutive combined runs since then are 800 pass / 0 fail. Lesson for the
 repo's own style: a pre-existing failure is still a failure.
 Ledger on this branch: **93.16% statements / 85.53% branches / 90.01% functions** — the gate holds.
 
+## Rules Identity and Capture Scope — P0 (#784)
+
+**SPEC rows.** These are the deterministic acceptance rows for Amendment 2026-12-21 (record §15).
+Live host/dev-instance journey evidence for the new operator verb is a separate claim and is not
+asserted by this table.
+
+| Row | Claim | Status | Evidence |
+|---|---|---|---|
+| P0-1 | Marker and mined session capture dedupe only against the target's activation tree (self/ancestor), while project-tier body dedupe stays global | ✅ deterministic | `session-rules.test.ts` rows *session marker capture — identical body in an unrelated/same/ancestor session tree*; `rules-mining.test.ts` rows *mined session capture — identical body in an unrelated/same/ancestor session tree* and *session capture — project-scoped body dedupe remains global across session trees* |
+| P0-2 | An unresolved or truncated ancestry walk falls back to own-session dedupe and reports it; it never suppresses against an unseen tree | ✅ deterministic | `session-rules.test.ts` *session capture — unresolved or truncated ancestry dedupes only against the own session* |
+| P0-3 | Rule numbers and ids accept arbitrary digit lengths and canonicalize (no 3-digit ceiling), including command resolution and allocation | ✅ deterministic | `session-rules.test.ts` *rule numbering — four-digit / five-digit numbers allocate and parse without reuse*; `rules-commands.test.ts` *rule id parsing — four- and five-digit ids canonicalize in command resolution* |
+| P0-4 | Duplicate ids are retained by collection and fail loudly on every single-id/read surface; no Map overwrite | ✅ deterministic | `rules.test.ts` *rule id collision — collection reports the id and all paths without overwriting*; `rules-commands.test.ts` *list shows every colliding row and a collision error* and *view/approve/revoke/pin refuse an ambiguous id*; `rules-doors.test.ts` *chapters_rules and the rebuilt head refuse the ambiguous set* |
+| P0-5 | The local session-rule migration is dry-runnable/read-only, journals apply, quarantines originals, writes unique successors, is idempotent, and rolls back only verified hashes; ambiguous facts and project-scoped collisions refuse apply | ✅ deterministic + live-store dry-run + disposable-store journey | `rule-migration.test.ts` (seven rows); a read-only plan over this workspace's live `.dsh-chapters` reported 4,257 colliding `1000-*` files, 4,256 files to renumber (`dev2/1001`…`dev2/5256`), 0 out-of-scope collisions, 0 ambiguous facts, and created no migration directory; the disposable-store apply/rerun/rollback journey is recorded below |
+| P0-6 | The default annotation mining contract matches Amendment 2026-10-21: inference allowed, quote optional, quote check classifies and `rulesAutoActivate` authorizes | ✅ deterministic | `rules-mining.test.ts` *annotation mining contract — prompt allows inference and an optional quote* and *a quote-less inferred rule parses and is labelled inferred*; existing quote/reversal rows remain green |
+| P0-7 | Candidate checks and relevant suites | ✅ observed with stated limits | `npm run typecheck`, `typecheck:client`, `build` green; unit suite 1740 tests / 1739 pass / 0 fail / 1 todo; non-live integration 201/201 pass; full `npm test` 1940/1945 executed pass, 5 failures are `treedx-live.test.ts` because the configured TreeDX at `127.0.0.1:4000` is unreachable; `typecheck:e2e` remains red in untouched e2e files; `corpus:check` passes with its build-stamp advisory |
+| P0-8 | Live host/browser journey for the P0 user-visible surfaces, in a disposable workspace store and without touching the live `.dsh-chapters` store | ✅ live dev instance (real model) | Session `session-0e8e1995-0ad1-40ee-bd75-4c91d6fac45c` in a second dev-image web container on `127.0.0.1:3082` with `/workspace` bound to `var/p0-web-workspace`; provider `qwen-token-plan` / `qwen3.8-flash`; transcript and file-state hashes below |
+
+**Live dev-instance journey (2026-12-21, candidate `342acc6`).**
+
+- Image: `dsh-chapters-dev:latest` rebuilt from candidate `342acc6` with `DSH_HOST_VERSION=0.2.2-rc.5`
+  (the maintained pin; the checked-in `dev/install/.env` still carries the stale `0.2.1-rc.2` value and
+  was overridden for the build). `./dev.sh proof` passed on this image: `initialize OK`, `prompt
+  accepted, streaming…`, `proof: PASS — … one roundtrip`.
+- Workspace: a second web container from the same dev image, same entrypoint, live profile patch and
+  credentials, with `/workspace` bound to the scratch directory `var/p0-web-workspace`. The live
+  `.dsh-chapters` store was not read or written by this journey. The browser journey ran through the
+  dev web UI; the SDK gateway path does not dispatch custom plugin slash commands on host 0.2.2-rc.5
+  (`session/query` recognizes built-in commands only).
+- The workspace's session was created through the UI with one real model turn and recorded
+  `agentPreset: "chapters"`. Two colliding session rules (`dev2/1000`, same session) were then seeded
+  into the disposable store. `/chapters-link /workspace/kb-pool.git` returned
+  `Linked to local upstream /workspace/kb-pool.git` and `Sync: synced`.
+- Collision listing and refusal:
+  - `/chapters-rule list --scope session` returned `[error]` with both rows and
+    `RULE ID COLLISION — 1 id(s) resolve to multiple files (no rule was overwritten)`.
+  - `/chapters-rule view dev2/1000` returned `[error] rule id collision for dev2/1000: … — refusing to
+    choose one; run /chapters-rule migrate-ids (dry-run first) or repair the duplicate files`.
+  - A model prompt to call `chapters_rules` recorded `tool/call` name `chapters_rules` and the tool
+    result `{"ok":false,"error":"rule id collision: dev2/1000 -> rules/dev2/1000-deploy-beta-collided-rule.md | rules/dev2/1000-general-alpha-collided-rule.md — no rule was selected or overwritten; …"}`.
+- Migration journey:
+  - `/chapters-rule migrate-ids` (dry-run) reported `1 collided id(s); 1 session file(s) would be
+    renumbered by migration 20261222T033516902Z-0e00d3a2`, survivor
+    `rules/dev2/1000-deploy-beta-collided-rule.md`, and `rules/dev2/1000-general-alpha-collided-rule.md
+    -> rules/dev2/1001-general-alpha-collided-rule.md (dev2/1001)`. Rule bytes were unchanged.
+  - `/chapters-rule migrate-ids apply` reported `migrate-ids apply complete: 1 rule file(s) renumbered,
+    migration 20261222T033518426Z-2514330e, journal … — originals quarantined`. After apply the store
+    held the unchanged survivor (`1000-deploy…`, sha256 `eb36af674d6c`), the new successor
+    (`1001-general…`, `b3806900e8d6`), the quarantined original (`1000-general…`, `6f5b61276cd1`), and
+    the journal.
+  - Re-running `/chapters-rule migrate-ids apply` returned `migrate-ids apply: no duplicate rule ids
+    remain — no-op`.
+  - `/chapters-rule migrate-ids rollback 20261222T033518426Z-2514330e` returned `1 item(s) restored —
+    original bytes preserved, journal retained`. The original `1000-general…` returned with sha256
+    `6f5b61276cd1`; the `1001-general…` bytes moved to `rolled-back/`; the survivor was unchanged.
+  - `/chapters-rule list --scope session` again returned the collision error with both `dev2/1000`
+    rows, proving rollback restored the user-visible state.
+
+All P0 user-visible surfaces behaved as specified on the live dev instance; no P0 defect was found.
+The live workspace store remains unmigrated; only the read-only dry-run plan reported in P0-5 has
+examined it.
+
+After the journey the focused suites (`rules.test.ts`, `rules-commands.test.ts`, `rules-doors.test.ts`,
+`rule-migration.test.ts`, `rules-mining.test.ts`, `session-rules.test.ts`) were rerun: 93 tests / 93
+passed / 0 failed; `npm run typecheck` exited 0; `git diff --check` was clean.
+
+## Rules Generation — P1 (#785)
+
+Candidate: `a6f27f1` (P1 implementation). The P1 contract is the Amendment 2026-12-22 in
+`docs/knowledge-repo.md`; the 16 named regression rows are implemented in
+`tests/unit/rules-mining.test.ts`.
+
+| Row | Claim | Status | Evidence |
+|---|---|---|---|
+| P1-1 | Mining is a dedicated bounded idle-batched call; annotation neither asks for nor parses rules; default route is conversation unless `rulesModel` overrides | ✅ deterministic | `rule mining — dedicated call is used by default and annotation rules are ignored`; `rule mining — empty rulesModel and conversation use the conversation route; an explicit route overrides it`; `rule mining — the dedicated call is idle-batched and never per-turn` |
+| P1-2 | The dedicated slice and completion budget are larger than the annotation slice, bounded, and separately configurable | ✅ deterministic | `rule mining — the dedicated slice and budgets are bounded and separate from annotation`; host/realm schemas declare `rulesMiningSliceChars`, `rulesMiningInputChars`, `rulesMiningMaxTokens`, `rulesNearDuplicateThreshold` |
+| P1-3 | Per-chapter funnel counters distinguish no candidates, schema-invalid, length/quote drops, exact dedupe, other-tree matches, near-duplicates, written, and cap | ✅ deterministic + live | `rule mining funnel — counters distinguish no candidates, schema-invalid, length/quote drops, exact dedupe, near-duplicate, and cap`; `rule mining funnel — other-tree matches are counted but do not suppress (P0 tree scope)` |
+| P1-4 | Near-duplicate detection is deterministic token-set Jaccard, scoped like exact dedupe, and suppresses same-tree/project paraphrases while allowing other-tree ones | ✅ deterministic + live | `rule mining — near-duplicate detection suppresses same-tree paraphrases and allows other-tree paraphrases`; `rule mining — near-duplicate threshold and token normalization are deterministic and pinned` |
+| P1-5 | Local append-only chapter-mining receipts record chapter body hash, model, prompt version, and funnel; a fresh receipt skips the call and changed chapter/model/prompt version re-mines | ✅ deterministic + live | `rule mining — a receipt records chapter hash, model, prompt version, and funnel counters`; `rule mining — a fresh receipt skips the call; a changed chapter, model, or prompt version re-mines`; `rule mining — a valid empty answer writes a receipt; malformed output writes none`; `rule mining — receipts are local and never enter the sync plan or model context` |
+| P1-6 | Mining prompt has durable/general positive examples, rejected one-off examples, and an explicit `{"rules":[]}` empty answer; prompt version is carried and recorded | ✅ deterministic | `rule mining — prompt examples separate durable/general rules from one-off task details`; `rule mining — the prompt requires an explicit empty answer when nothing durable applies`; `rule mining — the prompt version constant changes when the prompt changes`; `rule mining — a dedicated mining failure does not block or roll back annotation` |
+| P1-7 | Candidate checks | ✅ observed | Focused rule/mining suites: 107 tests / 107 pass / 0 fail. Full unit suite: 1754 tests / 1753 pass / 0 fail / 1 todo. Integration suite excluding the unreachable TreeDX-live file: 201/201 pass. `npm run typecheck`, `typecheck:client`, `build`, and `corpus:check` exit 0; `git diff --check` clean. |
+| P1-8 | Live dev-instance journey | ✅ live dev instance (real model) | Candidate `a6f27f1` image rebuilt with host `0.2.2-rc.5`; disposable web container (`127.0.0.1:3082`, `/workspace` = scratch `var/p1-web-workspace`), model `qwen-token-plan/deepseek-v4.1-flash-1214`, session `session-85fd56e9-7844-48f4-8318-1009f32e24f3` |
+
+**Live P1 journey.** `/chapters-save` archived one chapter (`Saved: 1 chapter(s) archived (seqs 0..20)`).
+`/chapters-enrich run` drained it; the first receipt was recorded with
+`model: "qwen-token-plan/deepseek-v4.1-flash-1214"`, `promptVersion: "rules-mine-v1"`, and funnel
+`candidates=2, schemaValid=2, droppedLength=0, droppedQuote=0, dedupedSameTree=0, dedupedOtherTree=0,
+nearDuplicateSameTree=0, nearDuplicateOtherTree=0, written=2, capped=0`, writing
+`a1d572d3d29d/001` and `a1d572d3d29d/002`.
+
+`/chapters-rule reprocess` was deferred twice while the host enrichment drain held the lease, then
+started. Its state closed with `rules.reprocess ended: 1 chapter(s) mined, 0 rule(s) written, 0
+deduped/capped, 1 skipped`, and the receipt file still held one line — the fresh receipt skipped the
+call. For the near-duplicate leg, one mined rule was replaced in the disposable store with a close
+paraphrase, the original file and receipt were removed, and reprocess ran again. The new receipt had
+`nearDuplicateSameTree=1, written=1`, with written id `a1d572d3d29d/1000`; the funnel caught the
+paraphrase rather than accumulating it. The live store was not used or modified.
+
+Remaining P1 scope note: automatic idle-batch processing still follows the existing annotation-pending
+queue; chapters annotated before P1 need the explicit `/chapters-rule reprocess` repair to receive
+mining and receipts (or a fresh annotation-model change). The dedicated offer/call itself is
+independent and runs before annotation whenever the ladder processes a chapter.
+
+## Rules Generation — P2 (#786)
+
+Candidate: `5254ab8` (P2 implementation), corpus re-record `5ec82c2`, edge coverage `e01942d`, and
+verified stack head `8531baf`; docs-first contract `aea8075`. The P2 contract is the Amendment
+2026-12-22 in `docs/knowledge-repo.md`; the 15 named regression rows are implemented in
+`tests/unit/rules.test.ts`, `tests/unit/rules-doors.test.ts`, and `tests/unit/rules-commands.test.ts`,
+with 15 additional edge rows in `tests/unit/rule-migration-edge.test.ts` and
+`tests/unit/rules-edge-coverage.test.ts`.
+
+| Row | Claim | Status | Evidence |
+|---|---|---|---|
+| P2-1 | `chapters_rules` filters by `scope` and exact `category`, overrides per-tier display caps with `limit`, and always reports the filtered shown/withheld counts | ✅ deterministic + live | `chapters_rules — scope project/session/all filters the rendered tiers`; `chapters_rules — category filter applies to both tiers and withholds over the filtered set`; `chapters_rules — limit overrides per-tier caps and still announces withheld counts`; `chapters_rules — invalid scope or limit is refused by name`; `chapters_rules — token budget still refuses rather than clips when limit is high` |
+| P2-2 | Category-directory visibility follows the selected scope and is omitted under a category filter | ✅ deterministic | `chapters_rules — category directory follows scope and is omitted under a category filter` |
+| P2-3 | Relevance is deterministic weighted category 4 / title 2 / body 1 with singular/plural normalization, pinned-first and category/id tie order | ✅ deterministic | `rules relevance — category and title matches outrank body-only matches`; `rules relevance — singular/plural normalization is deterministic and pinned`; `rules relevance — pinned rules remain first and ties keep category/id order` |
+| P2-4 | `/chapters-rule promote` creates a NEW proposed project rule preserving body/category/title/provenance, leaves the session rule untouched, and is idempotent for an identical project body | ✅ deterministic + live | `rule promotion — promote creates a new proposed project rule and leaves the session rule untouched`; `rule promotion — promote preserves source session, category, body, and provenance`; `rule promotion — promote is idempotent for an identical existing project rule`; `rule promotion — allocate past mirror project numbers that have no local record yet` |
+| P2-5 | Promotion never approves or activates the new project rule; per-machine approve remains a separate fact | ✅ deterministic + live | `rule promotion — promote never approves or activates the new project rule`; `rule promotion — promote refuses unknown/colliding ids and non-session rules`; live command/result evidence below |
+| P2-6 | No model-visible tool auto-promotes a session rule | ✅ deterministic | `rule promotion — no model-visible tool auto-promotes a session rule` (`src/tools.ts` exposes no promotion verb; `chapters_rule_propose` still calls the proposal/add path) |
+| P2-7 | Candidate checks | ✅ deterministic + CI | Focused P2 suites 63/63 and the 15 edge rows pass; full unit suite 1785 tests / 1784 pass / 0 fail / 1 todo; integration excluding the unreachable TreeDX-live file 201/201; `npm run typecheck`, `npm run typecheck:client`, and `npm run build` exit 0; `git diff --check` clean. The corpus was re-distilled and stamped (`lib=08de5986e9bab1a4`, `promptAnchor=c4fdb3032399cb5b`); `npm run corpus:check` exits 0. GitHub CI run `50992992206` is green on all jobs, including `typecheck · build · unit + integration` and `acceptance — tape-replay legs, no LLM` (9m29s). |
+| P2-8 | Live dev-instance journey | ✅ live dev instance (real model) | Candidate `5254ab8` image `dsh-chapters-dev:p2`, disposable container `dsh-p2-web` (`127.0.0.1:3082`), scratch workspace `var/p2-web-workspace`, host `0.2.2-rc.5`, model `qwen-token-plan/deepseek-v4.1-flash-1214`, session `session-2b04322a-2e7f-45f3-8332-55675985c7c3`; the live workspace store was not used or modified. |
+
+**Live P2 journey.** The disposable session linked a local pool (`/chapters-link ./kb.git`, project key
+`6d0d42e1-5abe-5826-993e-ebf87d7fcd22`, harness `e0c523dd33a7`) and seeded three session rules plus
+five project rules (one proposed, four core) through the disposable workspace. Durable events:
+
+- `command/done` seq 6 for `/chapters-rule list --scope session` showed `e0c523dd33a7/101`, `102`,
+  and `103` as active session rules.
+- `command/done` seq 8 for `/chapters-rule promote e0c523dd33a7/101` replied `promoted session rule
+  e0c523dd33a7/101 to PROJECT rule e0c523dd33a7/206 (proposed, category testing)` and named the
+  per-machine approve command. The new file `206-testing-session-test-matrix.md` carried
+  `status: proposed`, `derivedFrom: marker`, the original `sourceSession` and `authoredAt`; the
+  source session rule was untouched; no core fact existed for `e0c523dd33a7/206` before approval.
+- `command/done` seq 10 for `/chapters-rule approve e0c523dd33a7/206` replied `CORE on THIS machine`;
+  the local `curation.jsonl` then held
+  `{"type":"rule-status","rule":"e0c523dd33a7/206","status":"core",...}`.
+- A real-model turn called `chapters_rules` with
+  `{"query":"focused test suite","scope":"session","category":"testing","limit":5}` (events 25–27);
+  the tool returned `shown: {project: 0, session: 1}` and `withheld: {project: 0, session: 0}` and
+  the model answered `shown: project 0, session 1; withheld: project 0, session 0`.
+- A second real-model turn called `chapters_rules` with
+  `{"query":"test","scope":"all","limit":1}` (events 38–40); the tool returned
+  `shown: {project: 1, session: 1}`, `withheld: {project: 4, session: 2}`, and the rendered block
+  announced `4 more project rule(s) active but not shown` and `2 more session rule(s) active but not
+  shown`. This shows both the per-call cap override and the mandatory withheld announcement.
+
+**Corpus re-record.** After the `chapters_rules` parameter descriptions moved `promptAnchor`
+(`627d8f99fabfca8e` → `c4fdb3032399cb5b`), the hosted-route tape legs were re-distilled with
+`E2E_UPSTREAM_MODEL=qwen3.8-flash`: `suite` 3, `heavy` 9, `arrival` 5, `enrich` 7, `fanout` 18,
+`rules` 3, `fork` 3, `plans` 5, `prompt-off` 2, `reload` 4, `compose` 18 entries. The `prompt` and
+`prompt-revival` legs kept their recorded tapes: their request bytes do not carry the changed
+parameter text and CI acceptance replayed both green with them. Local record of those two
+`promptModel` boots is blocked by a pre-existing host prompt-push receiver-instance error
+(`Receiver must be an instance of class Session`), not by P2; no other P2 corpus leg is left
+unverified. `npm run corpus:stamp` wrote the new anchor and `npm run corpus:check` passes.
+
+**Final plan measurement (P0→P2).** Generation funnel from the P1 real-model journey: 1 chapter,
+2 candidates, 2 schema-valid, 0 dropped for length/quote, 0 exact dedupes, 0 near-duplicate
+suppressions, 2 written, 0 capped; receipt `rules-mine-v1` under
+`qwen-token-plan/deepseek-v4.1-flash-1214`; the reprocess rerun skipped the fresh receipt, and a
+deliberate near-duplicate rerun recorded `nearDuplicateSameTree=1, written=1`. Dedupe outcomes:
+same-tree/project exact and near matches suppress, other-tree matches do not (P0/P1 rows); ID
+uniqueness: four-digit parsing, duplicate-id refusal and journaled migration covered by P0 rows,
+with P2 promotion allocating past local and mirror numbers; a fresh read-only dry-run over this
+workspace's live `.dsh-chapters` on the P2 head reported 1 colliding id (`dev2/1000`) across 4,326
+files, 4,325 files that would be renumbered, 0 out-of-scope collisions, 0 ambiguous facts, and no
+migration directory created (migration was not applied). Visible-rule coverage: P2 live tool
+journeys above (1/1 shown with 4/2 withheld at `limit:1`; session test rule 101 rendered and the
+promoted/approved project rule 206 became core). P0/P1 CI was also refreshed with the shared edge
+coverage rows and their enrich tape re-records: P0 run `50992797751` and P1 run `50992936407` are
+green on typecheck/coverage and acceptance, as is P2 run `50992992206` (all green before this
+docs-only verification update).
+
 ## The Cache Metric, Before You Trust a Number
 
 `usage.inputTokens` is the **uncached delta** and `usage.cacheReadTokens` is the cached prefix, so:
@@ -955,3 +1128,15 @@ The release removes the three spike `.credentials.yaml` files from `origin/main`
 published tarball; the dead-grant audit and scrub assessment are in
 [security-credentials-audit.md](security-credentials-audit.md). Release evidence (CI, tarball
 verifier, removed worktrees and feature branch) is recorded on #780.
+
+**0.2.86 rules-generation release (2026-12-22).** Forward release from `staging` after merging
+P0 #787, P1 #788, and P2 #789 to `main`. The three version carriers move together to `0.2.86`
+(`package.json`, `package-lock.json` root/packages[""], `src/version.ts`); the changelog covers
+`0.2.85 → 0.2.86`. Model-facing bytes are unchanged by the version bump: `promptAnchor` stays
+`c4fdb3032399cb5b` while the build hash moves to `14aa7dff9ac88f61`. The P0/P1/P2 sections above
+carry the release evidence: full unit 1785 tests / 1784 pass / 0 fail / 1 todo, non-live
+integration 201/201, coverage gate green, `corpus:check` green (with the build-stamp advisory),
+and the live P0/P1/P2 dev-instance journeys. The live `.dsh-chapters` store remains unmigrated;
+the fresh read-only dry-run found one colliding id (`dev2/1000`, 4,326 files, 4,325 would
+renumber) and created no migration directory. Release CI, tarball verification and publication
+evidence are recorded on #790.

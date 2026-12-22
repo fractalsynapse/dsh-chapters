@@ -104,10 +104,10 @@ test('#578: command surface — limit parsing, junk refusal, already-running and
   assert.match(deferred.text ?? '', /realm holds the drain lease/)
 })
 
-test('#578: the enrichment report PRINTS the resolved mining route — dedicated or riding, never silent', async () => {
+test('#578: the enrichment report PRINTS the resolved dedicated mining route, never silent', async () => {
   const h = mineWorld()
   const w = createEnrichWiring(h.deps)
   assert.match(w.statusLine(), /mining dedicated\/pro-v \(dedicated\)/, h.deps.store.getSetting('rules.model'))
   h.settings.delete('rules.model')
-  assert.match(w.statusLine(), /mining rides annotation route/)
+  assert.match(w.statusLine(), /mining p\/m \(dedicated\)/, 'empty rulesModel uses the conversation route as a dedicated call')
 })
