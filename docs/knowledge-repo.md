@@ -485,6 +485,13 @@ pre-existing record keeps working byte-identically), `session: <sessionId>` (ses
 `derivedFrom: human | marker | model`, `pinned: true` (§7.4). Same `category`, `status`,
 `sha256`, provenance chain as before.
 
+**Identity.** A rule id is `<harnessId>/<canonical number>`, where the canonical number is the
+positive decimal integer zero-padded to minimum width 3 (`001`…`999`, then `1000`, `12345`, … —
+numbers are unbounded). The file stem uses the same canonical token. Parsing accepts arbitrary
+digit lengths and canonicalizes them; a duplicate canonical id is a loud collision, never a
+last-write-wins map. Amendment 2026-12-21 (§15) owns the exact grammar, collision behavior and
+the operator migration for existing collided files.
+
 **Why the split is safe.** A rule that only ever governs one machine's session tree is not shared
 state, so §11.3's blast-radius argument does not apply to it — and the per-machine approval
 boundary of §7.2 is left exactly as the 2026-09-20 amendment set it. Cross-checkout carry of
@@ -668,6 +675,13 @@ everything else in it. The marker half re-derives deterministically by replaying
 the durable log (invariant 1 is what makes that possible); the enrichment half re-derives by
 re-running the pass. The correct description of that event is "the ruleset was rebuilt", never
 "sessions were corrupted".
+
+**Capture dedupe is tree-scoped** (Amendment 2026-12-21, #784). A session-scoped candidate is
+compared only against session rules whose session is the target's own session or an ancestor in
+the activation tree, plus project-scoped rules in the same project corpus (whose body dedupe
+stays global). An identical body in an unrelated session tree never suppresses capture for the
+target, because that rule could not activate for it. If the ancestry walk fails or truncates,
+capture falls back to own-session dedupe and says so; it never guesses an ancestor match.
 
 ### 7.6 Carriage: where rules reach the model
 
@@ -1323,6 +1337,164 @@ Implementation: `src/rules.ts` (`basis`/`chapter`/`reviewOnly`, `sessionRuleActi
 (`rulesAutoActivate`, `rulesModel`, dedicated mining call), `src/rules-commands.ts` (`model` verb,
 `active` posture). Reversal pinned by a test row, not just described: *"THE REVERSAL, PINNED: an
 inferred rule governs on arrival — no human said it."*
+
+### Amendment 2026-12-21 — P0 rules identity and capture scope (#784)
+
+Accepted with the P0 rules-generation correctness plan. The trigger was a measured local store
+(`.dsh-chapters/rules/dev2`: 5,250 files, 4,251 named `1000-*`, 5,250 files resolving to only
+1,000 ids) and two independent losses: session capture deduped against rules in session trees
+that could never activate for the target, and rule identity assumed a three-digit number. This
+amendment defines the corrected contract. Code lands separately under #784; this entry is the
+docs-first contract.
+
+**Capture tree.** For a session id S, `tree(S)` is `{S} ∪ ancestors(S)` using the SAME
+`ruleAncestorSet` walk that activation uses: registry `parentSession` edges (our continuation
+lineage) ∪ host-header `parentSession` edges (delegation), transitively, read-only, bounded by
+`RULE_LINEAGE_MAX_EXPANSIONS`, root-first. It is a set of session ids; it is not a directory, a
+harness namespace or a project. Activation keeps using the resolved ancestor subset exactly as
+today (including its truncation flag). For capture dedupe, an unresolved or truncated walk is not
+evidence of an ancestor match: capture falls back to S-only body dedupe and reports a diagnostic
+naming the failure. It may write a harmless duplicate of an unseen ancestor, but it never
+suppresses against an unresolved or unrelated tree.
+
+**Body dedupe follows activation, not storage.** Normalized body comparison is the existing
+lowercasing/whitespace collapse; status, pin, review and warrant facts are not inputs to dedupe.
+For a capture targeting session S:
+
+| Existing rule | Scope / location | Effect on capture for S |
+|---|---|---|
+| same normalized body | `scope: session`, `session ∈ tree(S)` (same or ancestor) | dedupes; no new file |
+| same normalized body | `scope: session`, `session ∉ tree(S)` | does NOT suppress; write a new session rule for S |
+| same normalized body | `scope: project`, same project corpus | dedupes globally (project-rule dedupe stays global) |
+| no match | — | write a new session rule for S |
+
+Both capture paths (the deterministic marker and enrichment/mined rules) use this one predicate.
+A project-scoped candidate dedupes only against project-scoped rules of the same project, globally;
+session rules never suppress project capture. Project-tier body dedupe remains global and is not
+narrowed by session ancestry. A session candidate's existing-rule check covers session rules in
+the local store (all harness partitions) whose session is in `tree(S)`, plus project-scoped rules
+in the same project corpus on this machine (local store/registry and, where available, the linked
+mirror).
+
+Why: a rule in an unrelated session tree cannot activate for S (`sessionRuleActive` requires
+`session ∈ tree(S)`), so letting it suppress capture silently discards a rule S could use. A rule
+already in an ancestor tree is already active for S and must still dedupe. Self-only is the safe
+fallback: it may allow a harmless duplicate of an ancestor rule, but it never suppresses a usable
+rule.
+
+**Number and ID grammar.** A rule number is a positive decimal integer `n >= 1`, represented
+canonically by `String(n).padStart(3, '0')`: `001`…`999`, then `1000`, `12345`, … (minimum width
+3, no upper digit ceiling). A rule id is `<harnessId>/<canonical number>`; a rule file stem is
+`<canonical number>-<slug>.md`. Parsing accepts any non-empty ASCII digit string in an id tail or
+filename prefix, rejects zero and non-decimal input, requires a safe positive integer, and
+canonicalizes to the form above (so `10` and `010` both resolve to canonical `010`; canonical
+tokens are what files and ids contain). `nextRuleNumber` scans ALL digit lengths in both the
+registry records and the on-disk rule files for that harness and returns `max + 1`; there is no
+three-digit wrap or reuse. All id parsing and command resolution (`add`, `list`, `view`, `approve`,
+`revoke`, `pin`, `active`, migration) uses this grammar, not a `\d{3}` assumption.
+
+**Duplicate IDs fail loudly.** A duplicate id exists when two or more distinct rule files (or
+distinct registry records with different paths) in the same collection scope resolve to one
+canonical `<harness>/<number>`. A mirror copy and its local registry record for the same authored
+rule are one resource, not a duplicate. Collection retains every entry; no `Map` keyed by id may
+silently overwrite one with another. On collision:
+
+- emit a `rule-id-collision` diagnostic naming the canonical id and every colliding path;
+- `/chapters-rule list` shows every colliding row (with path) and returns an error reply whose
+  text includes a `RULE ID COLLISION` block naming all paths — it never collapses to one row;
+- `view`, `approve`, `revoke`, `pin` and any single-id operation refuse the ambiguous id with an
+  error naming every candidate path; they never choose one;
+- `chapters_rules` and the rebuilt-head rules block refuse to render when a colliding id is in
+  the active candidate set (before display caps/selection), returning a named refusal with the
+  ids and paths; collisions outside the active candidate set do not block the head, but
+  collection/diagnostics/list still report them. Rules stay additive and non-fatal to
+  continuation, like the over-budget refusal;
+- existing curation facts keyed by a collided id remain ambiguous and are not guessed at.
+
+**Operator migration for existing collided session rules.** The migration is a human-only operator
+operation (no model-visible tool, no auto-run). It targets machine-local `scope: session` files
+under `<storeRoot>/rules/**`; the shared mirror is never edited, and a collision group containing
+a project-scoped file causes apply to refuse with a loud report (project collisions travel through
+the shared pool and need their own decision). The observed `1000-*` files are in this local scope.
+It does not run against the maintainer's live store without an explicit operator invocation.
+
+- **Plan.** Group local session rules by canonical id. Within a group, the survivor is the
+  lexicographically smallest stored relative path, untouched. Every other file gets a fresh
+  canonical number in its harness namespace: allocate from one past the maximum number found in
+  the local store and registry records for that harness (all digit lengths), in deterministic
+  relative-path order, never reusing a number. A successor is a newly authored rule file with the
+  new number/path and the same parsed metadata (including file status, scope, session, provenance,
+  warrant, pins and chapter) and byte-identical body; the original write-once file is never
+  rewritten in place. Existing numbers not in collision groups are untouched.
+- **Dry-run (default).** Read-only: prints collision groups, survivor, every old→new id/path
+  mapping, ambiguous curation facts, out-of-scope groups and counts; writes no files, creates no
+  migration directory and no journal. It reports an error only on scan/allocation failure (a CLI
+  entry point exits non-zero). Apply requires the explicit `apply` verb.
+- **Apply and journal.** A migration directory
+  `<storeRoot>/rule-migrations/<migrationId>/` holds `journal.jsonl` (append-only JSON Lines,
+  `v: 1`) and `quarantine/<original relative path>`. Journal paths are store-root-relative POSIX
+  paths; every `sha256` field is the lowercase SHA-256 hex of the exact bytes named. Each event is
+  appended and flushed before the next mutation. Minimum events:
+  - `migration-start` — `migrationId`, `at`, `storeRoot`, counts planned;
+  - `item-intent` — `fromId`, `fromPath`, `toId`, `toPath`, `quarantinePath`,
+    `originalSha256`, `successorSha256`, `bodySha256` (written before the first file mutation);
+  - `item-quarantined` — `quarantinePath`, verified `sha256`;
+  - `item-written` — `toPath`, verified `sha256`;
+  - `item-done` — `fromPath` unlinked;
+  - `warning` — e.g. ambiguous curation fact or skipped out-of-scope group;
+  - `migration-end` — `status: complete | failed`, counts, first failure if any.
+  Per item the order is: append `item-intent` → copy the original byte-for-byte to quarantine and
+  verify hash → append `item-quarantined` → create the successor with `flag: wx` and verify
+  successor hash → append `item-written` → unlink the original only after both copies verify →
+  append `item-done`. Any failure stops the run and leaves a journal for rollback; it never
+  continues silently. An item with only an intent/quarantine record and no successor leaves its
+  original active and is a no-op for rollback cleanup. Apply refuses while another apply lock or an
+  incomplete journal exists; with no collision remaining it is an idempotent no-op. If a collided
+  id has `rule-status` or `rule-pin` facts, dry-run reports them; apply refuses unless the
+  operator explicitly acknowledges ambiguity, in which case facts stay keyed to the survivor id,
+  successors receive none, and every fact is journaled as a warning.
+- **Rollback.** `rollback <migrationId>` reads the journal in reverse item order. It verifies every
+  recorded hash before touching anything: a successor whose bytes changed is refused, never
+  deleted or overwritten; an original path holding different bytes is refused, never overwritten.
+  For a verified item it moves the successor into the migration directory's `rolled-back/`
+  (preserving bytes) and restores the original from quarantine to its original path, verifying
+  the original hash; if the original is already present with the recorded hash it is left alone.
+  It appends `rollback-start`, `rollback-item-done`, `rollback-refused` (if any) and
+  `rollback-end`; quarantine evidence is retained. Rollback is idempotent and restores the
+  pre-migration active-store bytes, never a modified write-once record.
+
+**Regression rows (exact names to add in implementation).**
+
+- `session marker capture — identical body in an unrelated session tree still captures`
+- `session marker capture — identical body in the same session tree dedupes`
+- `session marker capture — identical body in an ancestor session tree dedupes`
+- `mined session capture — identical body in an unrelated session tree still captures`
+- `mined session capture — identical body in the same session tree dedupes`
+- `mined session capture — identical body in an ancestor session tree dedupes`
+- `session capture — project-scoped body dedupe remains global across session trees`
+- `session capture — unresolved or truncated ancestry dedupes only against the own session`
+- `rule numbering — four-digit numbers allocate and parse without reuse`
+- `rule numbering — five-digit numbers allocate and parse without reuse`
+- `rule id parsing — four- and five-digit ids canonicalize in command resolution`
+- `rule id collision — collection reports the id and all paths without overwriting`
+- `rule id collision — /chapters-rule list shows every colliding row and a collision error`
+- `rule id collision — view/approve/revoke/pin refuse an ambiguous id`
+- `rule id collision — chapters_rules and the rebuilt head refuse the ambiguous set`
+- `rule id migration — dry-run is read-only and prints the complete renumber plan`
+- `rule id migration — apply quarantines originals, writes unique successors, and journals every step`
+- `rule id migration — apply is idempotent when no collision remains`
+- `rule id migration — rollback restores original bytes and verifies successor hashes`
+- `rule id migration — rollback refuses changed successors and preserves evidence`
+- `rule id migration — ambiguous curation facts and project-scoped collisions refuse apply`
+
+**Implementation surfaces and writers/readers ledger.** `src/session-rules.ts` owns numbering,
+marker/mined capture and their dedupe predicate; `src/rules.ts` owns collectors, canonical ids,
+session activation and the one rules-block builder; `src/rules-commands.ts` owns `add`, `list`,
+`view`, `approve`, `revoke`, `pin`, `active` and the known-rule merge; `src/tools.ts` owns the
+`chapters_rules` door; `src/engine.ts` and `src/index.ts` own the capture wiring and rebuilt-head
+renders; a new migration module/operator verb owns plan/apply/rollback. `src/client/` holds no
+rule-id cache, so no client mirror is expected to change. The implementation PR carries the full
+writers/readers ledger for these facts, including any additional reader found by grep.
 
 ---
 
