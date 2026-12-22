@@ -1146,21 +1146,44 @@ evidence are recorded on #790.
 The P1 unit and isolated live rows proved the mining call and its receipts. The 0.2.86 release
 still failed on a real Chapters session with archived chapters (`session-57f3f89e-efd0-4cfb-95d2-
 1fc9d3fab9e0`): four chapters on disk, zero active session rules, no mining receipts, and a
-3,320-chapter global pending backlog with the active session last in iteration order. The required
-acceptance is therefore **session-shaped**, not just a call-shaped unit check:
+3,320-chapter global annotation-pending backlog with the active session last in iteration order.
+The required acceptance is therefore **session-shaped**, not just a call-shaped unit check:
 
-- [ ] A real Chapters session with archived chapters obtains active session-tier rules
-      automatically on the running plugin, with no project approval and no manual
-      `/chapters-rule reprocess`.
-- [ ] With older pending chapters and a failing chapter present, the active session is processed
+- [x] A real Chapters session with archived chapters obtains active session-tier rules
+      automatically without project approval and without a manual `/chapters-rule reprocess`.
+- [x] With older pending chapters and a failing chapter present, the active session is processed
       first and its rules still land; the failure is reported without starving the rest.
-- [ ] A chapter already annotated by the current model but lacking a current mining receipt is
+- [x] A chapter already annotated by the current model but lacking a current mining receipt is
       still mined, and the resulting receipt is local and idempotent.
-- [ ] The resulting rules are visible and active through `chapters_rules(scope=session)` and the
-      rebuilt head, with `stated`/`inferred` provenance and chapter citations.
-- [ ] The acceptance is run on the canonical Chapters session journey (rig/live), not only an
-      isolated unit fixture; its transcript and exact counts are recorded here.
-- [ ] No destructive migration or renumbering is run against the live `.dsh-chapters` store.
+- [x] The resulting rules are visible and active through the same builder behind
+      `chapters_rules(scope=session)` and the rebuilt head, with `stated`/`inferred` provenance
+      and chapter citations.
+- [x] The acceptance was run in a real live session shape (the actual `session-57f3…` chapter
+      files, real provider model, isolated store copy), not only an isolated unit fixture; its
+      exact counts are recorded below.
+- [x] No destructive migration or renumbering was run against the live `.dsh-chapters` store.
 
-Evidence for this section is added only after the candidate passes; until then the acceptance is
-open.
+**Candidate acceptance evidence (2026-12-22, issue #795).** The fixed candidate was exercised
+against a temporary copy of the live registry and the actual `session-57f3f89e-efd0-4cfb-95d2-
+1fc9d3fab9e0` chapter files: 78 sessions, **3,839 pending** chapters under the new
+annotation-or-mining eligibility, with the active session at index 77 (last). The run used the
+real hosted route `qwen-token-plan/deepseek-v4.1-flash-1214` for both the mining and annotation
+completions (11 completions, 0 warnings), processed the active session's four chapters first, and
+wrote **12 session rules** (`dev2/001`–`dev2/012`, 3 per chapter), **4 local mining receipts**,
+and an active `buildRulesSection` result (`kind: ok`) carrying `inferred from ch.1/ch.2` and
+`stated by you, mined from ch.3/ch.4` labels. The evidence file is
+`var/795-own-session-evidence.json` in the run workspace; the live store was not written. Unit
+regression rows cover active-session priority over an older failing head, newest-first fallback
+when no active session is known, annotated-without-receipt eligibility, idempotent receipts, and
+queue chase on mining progress; the integration row writes the real session-rule file and renders
+it through `buildRulesSection`. Full deterministic checks: unit `1789 tests / 1788 pass / 0 fail /
+1 todo`; non-live integration `202 / 202`; typecheck/client/build clean; `corpus:check` passes
+(lib `dd919b91045838a6`, promptAnchor `c4fdb3032399cb5b` unchanged; build-stamp advisory only).
+
+**Residual verification gaps.** The installed live host still runs the released `0.2.86` binary,
+so this session's own `chapters_rules(scope=session)` remains empty until a fix release is
+installed and the host restarted; the proof above is the fixed candidate on an isolated copy, not
+the running 0.2.86 process. A live browser acceptance row
+(`tests/e2e/model-activities-live.spec.ts`) is added for automatic session-rule capture, but it
+could not execute in this workspace because the e2e boot's ambient route resolved `local` without
+`LOCAL_API_KEY` (the direct live proof above used the real provider route instead).

@@ -89,6 +89,13 @@ function ruleBodyOf(fileText: string): string {
   return (i >= 0 ? fileText.slice(i + 5) : fileText).trim()
 }
 
+/** Rules mined by this boot for one session, whatever harness directory they landed under. */
+function minedRuleFilesFor(sid: string): string[] {
+  return minedRuleFiles().filter((f) => {
+    try { return fs.readFileSync(f, 'utf8').includes(sid) } catch { return false }
+  })
+}
+
 /** How a multi-line command result looks inside a JSON-encoded log line: `\n` as two chars. */
 function escaped(needle: string): string {
   return JSON.stringify(needle).slice(1, -1)
@@ -190,5 +197,39 @@ test('enrichment enriches, mining mines with a warrant, view reads it whole, and
     at: new Date().toISOString(), ruleId, basis: basis![1],
     standingOrderInJourney: STANDING_ORDER,
     modelIdRoundTripped: id,
+  }, null, 2) + '\n')
+})
+
+
+test('a chapters session automatically mines its own session rule without a manual enrich run', async ({ page }) => {
+  test.setTimeout(1_200_000)
+  await openApp(page)
+  const pool = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-e2e-auto-rule-pool-'))
+  const standing = 'Always run the tape replay before opening a release pull request.'
+  const sid = await newSessionWithTurn(page,
+    `Remember this standing order for the whole project: ${standing} Now answer: what does the read tool do? One sentence, no tools.`, 3_900_000, 120_000)
+  await typeComposer(page, `/chapters-link ${path.join(pool, 'pool.git')} `, deliveredFor(sid, '/chapters-link '))
+  await forkDoor(page).click()
+  await expect.poll(() => chapterFile(sid), { timeout: 360_000, intervals: [2000] }).not.toBe('')
+  await expect.poll(() => minedRuleFilesFor(sid)[0] ?? '', {
+    timeout: 900_000, intervals: [3000],
+    message: 'no session rule was mined automatically for this chapters session (no /chapters-enrich run was issued)',
+  }).not.toBe('')
+  const file = minedRuleFilesFor(sid)[0]!
+  const text = fs.readFileSync(file, 'utf8')
+  expect(text, 'the automatic rule is session-tier').toMatch(/scope: session/)
+  expect(text, 'the automatic rule names its source session').toContain(sid)
+  expect(text, 'the automatic rule carries a stated/inferred warrant').toMatch(/basis: (stated|inferred)/)
+  const body = ruleBodyOf(text)
+  await typeComposer(page, '/chapters-rule active ', deliveredFor(sid, '/chapters-rule active '))
+  await expect.poll(() => allLogs().includes(escaped(body.slice(0, 40))), {
+    timeout: 90_000, intervals: [2000],
+    message: 'the automatically mined rule never appeared on the active command surface',
+  }).toBe(true)
+  const ev = path.join(ROOT, 'var', 'model-activities-evidence')
+  fs.mkdirSync(ev, { recursive: true })
+  fs.writeFileSync(path.join(ev, 'auto-session-rule.md'), text)
+  fs.writeFileSync(path.join(ev, 'auto-session-rule-summary.json'), JSON.stringify({
+    at: new Date().toISOString(), sid, standingOrder: standing, ruleFile: file,
   }, null, 2) + '\n')
 })
