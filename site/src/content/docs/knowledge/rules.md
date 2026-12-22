@@ -124,18 +124,6 @@ successor, and journals each step; `rollback <migration-id>` verifies hashes bef
 original bytes. Project/shared-pool collisions are reported but never rewritten by this local
 migration.
 
-### Duplicate ids fail loudly, and the operator migration is journaled
-
-A rule id is `<harness>/<number>`, and the number is not limited to three digits (`001`…`999`, then
-`1000`, `12345`, …). Two distinct rule files resolving to one id are a collision, never a
-last-write-wins map: `chapters_rules` and a rebuilt head refuse the ambiguous set, `view`, `approve`,
-`revoke` and `pin` refuse the ambiguous id, and `/chapters-rule list` shows every colliding row plus
-a `RULE ID COLLISION` error. The human-only `/chapters-rule migrate-ids` dry-run prints the planned
-renumbering without writing anything; `apply` quarantines every original, writes a fresh-numbered
-successor, and journals each step; `rollback <migration-id>` verifies hashes before restoring the
-original bytes. Project/shared-pool collisions are reported but never rewritten by this local
-migration.
-
 ### Ancestry crosses the delegation edge
 
 A rule you set in a session also governs the work that session delegates. Rule ancestry walks BOTH
