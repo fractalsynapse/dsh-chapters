@@ -1692,6 +1692,113 @@ typecheck/build, the focused rule/enrichment suites, and an applicable real-mode
 journey showing a dedicated mining call, funnel output, a fresh-receipt skip, and near-duplicate
 suppression. Until that evidence exists, P1 behavior is not verified.
 
+### Amendment 2026-12-22 — P2 rules visibility and distribution (#786)
+
+This is the docs-first contract for #786. Behavior lands separately under that issue. It builds on
+the P0 and P1 contracts: per-machine approval facts, tree-scoped capture and display remain the
+baseline. P2 changes the reading surface and adds an explicit human promotion path; it does not
+change capture or mining.
+
+**`chapters_rules` scope, category, and limit.**
+
+- `scope` is `'all'` (default), `'project'`, or `'session'`; any other value is refused with an
+  error naming the three allowed values. `project` renders only approved-core project rules;
+  `session` renders only the activating session tier; `all` renders both, in the existing project-
+  then-session order.
+- `category` is an optional case-insensitive exact slug match against the parsed rule category
+  (trim whitespace and lowercase before comparing; no substring matching). It applies to both
+  tiers after activation and scope, before relevance ranking and caps. `shown` and `withheld` are
+  computed over the filtered candidate set.
+- `limit` is an optional positive whole number of rules **per tier** for this call. Omitted, it
+  uses the configured `projectRulesDisplayCap` / `sessionRulesDisplayCap`. Supplied, it overrides
+  both tiers' display caps; zero, negative, fractional, or non-numeric values are refused by name.
+  A large limit is never silently clamped; the existing token ceiling still refuses rather than
+  clipping, and reports its per-rule token counts.
+- Every successful response retains `shown` and `withheld` per tier. The note always says
+  `nothing withheld: this is the complete active set` when both counts are zero and names both
+  withheld counts otherwise, including when filters or `limit` were supplied. When no rule matches
+  a filter/scope, the note names the active scope and category rather than claiming the tier is
+  empty.
+- The project category directory is included only when the scope includes project AND no `category`
+  filter is supplied. `scope: 'session'` omits it (session rules are local directives, not a repo
+  category index); a category-filtered response omits it to avoid advertising unselected
+  categories.
+- The query still feeds relevance; the returned rules are selected from the filtered active set,
+  and the existing pinned-first rule is preserved.
+
+**Relevance scoring.**
+
+`selectRules` keeps pinned rules first, then ranks by a deterministic weighted match over the
+lowercased query terms:
+
+- query terms are lowercased ASCII alphanumeric tokens of length greater than two, deduplicated;
+  a trailing `s` on a term of length greater than three is reduced for comparison on both the query
+  and rule-side terms (singular/plural normalization);
+- each distinct query term contributes 4 when it matches the rule category, 2 when it matches the
+  title, and 1 when it matches the body; the sources are compared as token sets, so a term matching
+  category and body contributes both;
+- ties keep the existing category ascending, then canonical id ascending order; selection is a pure
+  function of rules and topics (no clock, filesystem, or map iteration order).
+
+The weights are fixed in the contract so two machines rank for the same task identically.
+
+**Human-approved promotion of a session rule.**
+
+- A new host-plane operator verb, `/chapters-rule promote <session-rule-id>`, is the deliberate
+  promotion path. It is human-typed (no model-visible tool invokes it) and exists in addition to
+  the existing `/chapters-rule approve`, which does not promote session rules.
+- The id must resolve to exactly one existing row whose scope is `session`; unknown ids, colliding
+  ids, and non-session ids are refused with the existing id/collision diagnostics. The source may be
+  active or held for review; promotion never changes its active state.
+- Promotion creates a NEW project-tier rule file in the local store with a fresh canonical id and
+  number (allocated past both tiers' used numbers), `status: proposed`, the source rule's exact body,
+  category and title, and preserved provenance fields (`sourceSession`, `derivedFrom`, `basis`,
+  `chapter`, `authoredAt`). The source session-rule file is left untouched (write-once). The new
+  file is recorded in the local rule registry and synced through the normal project-rule path; it is
+  never staged through a session-tier write.
+- Promotion never writes a `core` status fact and never activates the project rule. A machine,
+  including the promoting machine, still runs `/chapters-rule approve <new-id>` for that rule to
+  enter its approved core set. Other machines approve independently after sync.
+- If a project-tier rule in the same project corpus already has the same normalized body
+  (lowercase + collapsed whitespace), promotion is idempotent: it creates no new file and returns
+  that existing project rule's id (or refuses by id collision if that body is itself ambiguous).
+  Existing session rules never satisfy this project-tier lookup.
+- The model-visible `chapters_rule_propose` tool remains a proposal writer only; P2 adds no
+  model-visible auto-promotion, and a session rule is never promoted by mining, approval of the
+  session rule, or any background path.
+
+**Regression rows (exact names to add in implementation).**
+
+- `chapters_rules — scope project/session/all filters the rendered tiers`
+- `chapters_rules — category filter applies to both tiers and withholds over the filtered set`
+- `chapters_rules — limit overrides per-tier caps and still announces withheld counts`
+- `chapters_rules — invalid scope or limit is refused by name`
+- `chapters_rules — category directory follows scope and is omitted under a category filter`
+- `chapters_rules — token budget still refuses rather than clips when limit is high`
+- `rules relevance — category and title matches outrank body-only matches`
+- `rules relevance — singular/plural normalization is deterministic and pinned`
+- `rules relevance — pinned rules remain first and ties keep category/id order`
+- `rule promotion — promote creates a new proposed project rule and leaves the session rule untouched`
+- `rule promotion — promote preserves source session, category, body, and provenance`
+- `rule promotion — promote never approves or activates the new project rule`
+- `rule promotion — promote refuses unknown/colliding ids and non-session rules`
+- `rule promotion — promote is idempotent for an identical existing project rule`
+- `rule promotion — no model-visible tool auto-promotes a session rule`
+
+**Implementation surfaces and writers/readers ledger.** `src/rules.ts` owns scope/category
+filtering, the weighted relevance scorer, cap/withheld accounting and section rendering;
+`src/session-rules.ts` passes the new options through the shared `renderRulesBlock`; `src/tools.ts`
+owns the `scope`/`category`/`limit` argument validation and `chapters_rules` response notes;
+`src/rules-commands.ts` owns `promote`, the project-rule file/record write, idempotence lookup and
+the changed approve refusal text; `src/index.ts` exposes the host command surface. No new config
+key is required (the per-call limit is an argument). The implementation PR carries the
+writers/readers ledger for rule rows, relevance selection, cap/withheld counts and promotion.
+
+**Verification when behavior lands.** Add the named rows to the focused suites; update the site
+command/rule references; run the exact-candidate typecheck/build and focused + full unit and
+integration checks; record the deterministic evidence and an applicable dev-instance journey in
+`docs/verify.md`. Until then P2 behavior is not verified.
+
 ---
 
 *Cross-references: invariants and the four invariants — `AGENTS.md`; budget math —
