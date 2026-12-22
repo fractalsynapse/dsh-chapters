@@ -357,3 +357,69 @@ test('view: a registry-only rule with no file says the body is not on this machi
   assert.match(v.text, /not on this machine/i, 'explicit absence — never an empty body rendered as if it were the rule')
   h.dispose()
 })
+
+test('rule id parsing — four- and five-digit ids canonicalize in command resolution', async () => {
+  const h = harness({ ancestors: async () => new Set(['sess']) })
+  const dir = path.join(h.cwd, '.dsh-chapters', 'rules', 'hA')
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, '1000-general-four.md'), renderRuleFile({
+    number: 1000, category: 'general', title: 'Four digit rule', sourceSession: 'sess', at: 'a',
+    body: 'A four-digit rule body that is long enough.\n', scope: 'session', session: 'sess', derivedFrom: 'model',
+  }))
+  fs.writeFileSync(path.join(dir, '10000-general-five.md'), renderRuleFile({
+    number: 10000, category: 'general', title: 'Five digit rule', sourceSession: 'sess', at: 'a',
+    body: 'A five-digit rule body that is long enough.\n', scope: 'session', session: 'sess', derivedFrom: 'model',
+  }))
+  const four = await rulesCommand(h.io, 'view 1000')
+  assert.equal(four.kind, 'success', four.text)
+  assert.match(four.text, /rule hA\/1000/)
+  const five = await rulesCommand(h.io, 'view 10000')
+  assert.equal(five.kind, 'success', five.text)
+  assert.match(five.text, /rule hA\/10000/)
+  const added = await rulesCommand(h.io, 'add security A fresh project rule after five-digit history')
+  assert.equal(added.kind, 'success', added.text)
+  assert.match(added.text, /rule hA\/10001 proposed/, added.text)
+  h.dispose()
+})
+
+function duplicateRuleFixture() {
+  const h = harness({ ancestors: async () => new Set(['sess']) })
+  const dir = path.join(h.cwd, '.dsh-chapters', 'rules', 'hA')
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, '1000-general-first.md'), renderRuleFile({
+    number: 1000, category: 'general', title: 'First collided rule', sourceSession: 'sess', at: 'a',
+    body: 'The first body that collides on identity.\n', scope: 'session', session: 'sess', derivedFrom: 'model',
+  }))
+  fs.writeFileSync(path.join(dir, '1000-deploy-second.md'), renderRuleFile({
+    number: 1000, category: 'deploy', title: 'Second collided rule', sourceSession: 'sess', at: 'a',
+    body: 'The second body that collides on identity.\n', scope: 'session', session: 'sess', derivedFrom: 'model',
+  }))
+  return h
+}
+
+test('rule id collision — /chapters-rule list shows every colliding row and a collision error', async () => {
+  const h = duplicateRuleFixture()
+  const listed = await rulesCommand(h.io, 'list --scope session')
+  assert.equal(listed.kind, 'error', listed.text)
+  assert.match(listed.text, /First collided rule/)
+  assert.match(listed.text, /Second collided rule/)
+  assert.match(listed.text, /rules\/hA\/1000-general-first\.md/)
+  assert.match(listed.text, /rules\/hA\/1000-deploy-second\.md/)
+  assert.match(listed.text, /RULE ID COLLISION/)
+  assert.match(listed.text, /hA\/1000:/)
+  h.dispose()
+})
+
+test('rule id collision — view/approve/revoke/pin refuse an ambiguous id', async () => {
+  const h = duplicateRuleFixture()
+  for (const command of ['view 1000', 'approve 1000', 'revoke 1000', 'pin 1000']) {
+    const r = await rulesCommand(h.io, command)
+    assert.equal(r.kind, 'error', `${command}: ${r.text}`)
+    assert.match(r.text, /rule id collision for hA\/1000/)
+    assert.match(r.text, /rules\/hA\/1000-general-first\.md/)
+    assert.match(r.text, /rules\/hA\/1000-deploy-second\.md/)
+  }
+  assert.ok(!fs.existsSync(path.join(h.cwd, '.dsh-knowledge', 'edits', 'hA', 'curation.jsonl')),
+    'no ambiguous fact was written')
+  h.dispose()
+})

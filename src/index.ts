@@ -39,7 +39,7 @@ import { readDurableSession, wireSubagentAutoSave } from './auto-save.ts'
 import { createEnrichWiring } from './enrich-wire.ts'
 import { ENRICH_MAX_TOKENS_DEFAULT } from './enrich.ts'
 import { carryActivePlan, detectPlans } from './plans.ts'
-import { buildRulesSection } from './rules.ts'
+import { buildRulesSection, collectMirrorRules } from './rules.ts'
 import { createPromptSurface, promptChaptersForLineage, PROMPT_SETTING_KEY } from './prompt.ts'
 import type { ModelsLlm } from './models-command.ts'
 import { isSuggestedProducer, makePromptLoop, steeredPromptMessage, suggestPromptMessage } from './prompt-loop.ts'
@@ -522,6 +522,18 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
       // mines exactly like the realm's auto pass. Local files only — nothing is
       // armed on the scheduler, because session rules never travel (§7.5).
       onMinedRules: async ({ cwd, sessionId, chapterNumber, humanText, rules, max, autoActivate }) => {
+        const parentOf = makeHeaderParentReader((name) => { try { return ctx.get?.(name) } catch { return undefined } })
+        const walk = await ruleAncestorSet({
+          seeds: [sessionId],
+          registryAncestors: async (id) => await ancestorSessionIds(async (s) => await store.get(s), id),
+          ...(parentOf !== undefined ? { parentOf } : {}),
+        })
+        const project = projectForCwd(store.projects(), cwd)
+        const projectRuleBodies = project === undefined
+          ? []
+          : collectMirrorRules(join(cwd, DEFAULT_CLONE_DIR), project.projectKey, config.harnessId)
+            .filter((r) => r.scope === 'project')
+            .map((r) => r.body)
         const res = captureMinedRules({
           storeDir: resolveStoreRoot(cwd, config.artifactStoreRoot),
           harnessId: config.harnessId,
@@ -532,6 +544,10 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
           maxPerChapter: max,
           chapterNumber,
           autoActivate,
+          ancestorSessions: walk.ancestors,
+          ancestryTruncated: walk.truncated,
+          projectRuleBodies,
+          warn: (message) => { ctx.logger?.warn?.(`dsh-chapters: ${message}`) },
         })
         return { written: res.ids.length, stated: res.stated, inferred: res.inferred, pending: res.pending }
       },

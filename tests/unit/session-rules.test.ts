@@ -151,6 +151,131 @@ test('§7.5 §9 redaction runs over captured bodies like any other archived byte
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
+test('session marker capture — identical body in an unrelated session tree still captures', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cap-tree-unrelated-'))
+  const storeDir = path.join(dir, '.dsh-chapters')
+  const body = 'always run the tape replay before cutting a tag'
+  captureSessionRules({
+    storeDir, harnessId: 'hA', sessionId: 'tree-a', records: new Map(), prefix: PREFIX,
+    events: [human(1, `ADD RULE: ${body}`), turnEnd(2)],
+  })
+  const res = captureSessionRules({
+    storeDir, harnessId: 'hA', sessionId: 'tree-b', records: new Map(), prefix: PREFIX,
+    events: [human(3, `ADD RULE: ${body}`), turnEnd(4)],
+    ancestorSessions: new Set(['tree-b']),
+  })
+  assert.deepEqual(res.written, ['hA/002'], 'unrelated tree must not suppress capture')
+  assert.equal(collectStoreRules(storeDir, 'hA').filter((r) => r.session === 'tree-b').length, 1)
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+test('session marker capture — identical body in the same session tree dedupes', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cap-tree-same-'))
+  const storeDir = path.join(dir, '.dsh-chapters')
+  const body = 'always pin the host lock before distilling tapes'
+  const first = captureSessionRules({
+    storeDir, harnessId: 'hA', sessionId: 'tree-a', records: new Map(), prefix: PREFIX,
+    events: [human(1, `ADD RULE: ${body}`), turnEnd(2)],
+    ancestorSessions: new Set(['tree-a']),
+  })
+  const second = captureSessionRules({
+    storeDir, harnessId: 'hA', sessionId: 'tree-a', records: new Map(), prefix: PREFIX,
+    events: [human(3, `ADD RULE: ${body}`), turnEnd(4)],
+    ancestorSessions: new Set(['tree-a']),
+  })
+  assert.deepEqual(first.written, ['hA/001'])
+  assert.deepEqual(second.written, [], 'same-tree body dedupes')
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+test('session marker capture — identical body in an ancestor session tree dedupes', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cap-tree-ancestor-'))
+  const storeDir = path.join(dir, '.dsh-chapters')
+  const body = 'never force-push to staging or main'
+  captureSessionRules({
+    storeDir, harnessId: 'hA', sessionId: 'tree-parent', records: new Map(), prefix: PREFIX,
+    events: [human(1, `ADD RULE: ${body}`), turnEnd(2)],
+  })
+  const res = captureSessionRules({
+    storeDir, harnessId: 'hA', sessionId: 'tree-child', records: new Map(), prefix: PREFIX,
+    events: [human(3, `ADD RULE: ${body}`), turnEnd(4)],
+    ancestorSessions: new Set(['tree-parent', 'tree-child']),
+  })
+  assert.deepEqual(res.written, [], 'the ancestor rule already governs this tree')
+  assert.equal(collectStoreRules(storeDir, 'hA').filter((r) => r.session === 'tree-child').length, 0)
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+test('session capture — unresolved or truncated ancestry dedupes only against the own session', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cap-tree-truncated-'))
+  const storeDir = path.join(dir, '.dsh-chapters')
+  const parentBody = 'always run the tape replay before cutting a tag'
+  const ownBody = 'never edit a committed tape by hand'
+  captureSessionRules({
+    storeDir, harnessId: 'hA', sessionId: 'tree-parent', records: new Map(), prefix: PREFIX,
+    events: [human(1, `ADD RULE: ${parentBody}`), turnEnd(2)],
+  })
+  captureSessionRules({
+    storeDir, harnessId: 'hA', sessionId: 'tree-child', records: new Map(), prefix: PREFIX,
+    events: [human(3, `ADD RULE: ${ownBody}`), turnEnd(4)],
+  })
+  let warned = ''
+  const parentCapture = captureSessionRules({
+    storeDir, harnessId: 'hA', sessionId: 'tree-child', records: new Map(), prefix: PREFIX,
+    events: [human(5, `ADD RULE: ${parentBody}`), turnEnd(6)],
+    ancestorSessions: new Set(['tree-parent', 'tree-child']),
+    ancestryTruncated: true,
+    warn: (m) => { warned = m },
+  })
+  assert.deepEqual(parentCapture.written, ['hA/003'], 'truncation forbids an unseen-ancestor match, so own-session fallback captures')
+  assert.match(warned, /ancestry truncated/)
+  const ownCapture = captureSessionRules({
+    storeDir, harnessId: 'hA', sessionId: 'tree-child', records: new Map(), prefix: PREFIX,
+    events: [human(7, `ADD RULE: ${ownBody}`), turnEnd(8)],
+    ancestryTruncated: true,
+  })
+  assert.deepEqual(ownCapture.written, [], 'own-session dedupe still works under truncation')
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+test('rule numbering — four-digit numbers allocate and parse without reuse', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cap-num4-'))
+  const storeDir = path.join(dir, '.dsh-chapters')
+  const rulesDir = path.join(storeDir, 'rules', 'hA')
+  fs.mkdirSync(rulesDir, { recursive: true })
+  fs.writeFileSync(path.join(rulesDir, '1000-general-existing.md'), renderRuleFile({
+    number: 1000, category: 'general', title: 'Existing four digit', sourceSession: 'x', at: 'a',
+    body: 'an existing four-digit rule body\n',
+  }))
+  assert.equal(parseRuleFile(fs.readFileSync(path.join(rulesDir, '1000-general-existing.md'), 'utf8'))?.number, 1000)
+  assert.equal(nextRuleNumber({ records: new Map(), harnessId: 'hA', rulesDir }), 1001)
+  const res = captureSessionRules({
+    storeDir, harnessId: 'hA', sessionId: 's', records: new Map(), prefix: PREFIX,
+    events: [human(1, 'ADD RULE: a four-digit capture must allocate the next number'), turnEnd(2)],
+  })
+  assert.deepEqual(res.written, ['hA/1001'])
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+test('rule numbering — five-digit numbers allocate and parse without reuse', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cap-num5-'))
+  const storeDir = path.join(dir, '.dsh-chapters')
+  const rulesDir = path.join(storeDir, 'rules', 'hA')
+  fs.mkdirSync(rulesDir, { recursive: true })
+  fs.writeFileSync(path.join(rulesDir, '10000-general-existing.md'), renderRuleFile({
+    number: 10000, category: 'general', title: 'Existing five digit', sourceSession: 'x', at: 'a',
+    body: 'an existing five-digit rule body\n',
+  }))
+  assert.equal(parseRuleFile(fs.readFileSync(path.join(rulesDir, '10000-general-existing.md'), 'utf8'))?.number, 10000)
+  assert.equal(nextRuleNumber({ records: new Map(), harnessId: 'hA', rulesDir }), 10001)
+  const res = captureSessionRules({
+    storeDir, harnessId: 'hA', sessionId: 's', records: new Map(), prefix: PREFIX,
+    events: [human(1, 'ADD RULE: a five-digit capture must allocate the next number'), turnEnd(2)],
+  })
+  assert.deepEqual(res.written, ['hA/10001'])
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
 test('§7.5 the listener: gated off, incomplete session, or failure — never throws into the turn', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cap5-'))
   const storeDir = path.join(dir, '.dsh-chapters')

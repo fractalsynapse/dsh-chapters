@@ -58,7 +58,8 @@ import { writeArchive } from './archive.ts'
 import { ENRICH_MAX_TOKENS_DEFAULT } from './enrich.ts'
 import { hostname } from 'node:os'
 import path from 'node:path'
-import { captureMinedRules, makeHeaderParentReader, makeRuleCaptureListener, renderRulesBlock } from './session-rules.ts'
+import { ancestorSessionIds, captureMinedRules, makeHeaderParentReader, makeRuleCaptureListener, renderRulesBlock, ruleAncestorSet } from './session-rules.ts'
+import { collectMirrorRules } from './rules.ts'
 import type { RegistryStore } from './store.ts'
 
 /** Row config: the base's keys (so realm rows validate) plus the archive's own. */
@@ -467,6 +468,18 @@ export class ChaptersCompactionEngine extends BasicCompactionEngine {
     return this.parentOfReader ?? undefined
   }
 
+  /** Project-tier rule bodies this machine can see (local store + linked mirror). */
+  async #projectRuleBodies(cwd: string): Promise<string[]> {
+    const { store } = await this.store()
+    const project = projectForCwd(store.projects(), cwd)
+    if (project === undefined) return []
+    const mirrorDir = resolveStoreRoot(cwd, this.chaptersConfig.knowledgeMirrorDir ?? DEFAULT_CLONE_DIR)
+    const harness = this.ruleCfg.harnessId !== '' ? this.ruleCfg.harnessId : hostname()
+    return collectMirrorRules(mirrorDir, project.projectKey, harness)
+      .filter((r) => r.scope === 'project')
+      .map((r) => r.body)
+  }
+
   constructor(ctx: Context, config: ChaptersRowConfig = {}) {
     // The base's resolveConfig rejects unknown keys at runtime (measured r18:
     // `BasicCompactionConfig: unknown key "artifactStoreRoot"`) — the archive's
@@ -629,6 +642,13 @@ export class ChaptersCompactionEngine extends BasicCompactionEngine {
         const cwd = this.lastCwd ?? undefined
         if (cwd === undefined) return { written: 0, stated: 0, inferred: 0, pending: 0 }
         const { store } = await this.store()
+        const parentOf = this.ruleParentOf()
+        const walk = await ruleAncestorSet({
+          seeds: [sessionId],
+          registryAncestors: async (id) => await ancestorSessionIds(async (s) => await store.get(s), id),
+          ...(parentOf !== undefined ? { parentOf } : {}),
+        })
+        const projectRuleBodies = await this.#projectRuleBodies(cwd).catch(() => undefined)
         const res = captureMinedRules({
           storeDir: resolveStoreRoot(cwd, this.chaptersConfig.artifactStoreRoot),
           harnessId: (this.ruleCfg.harnessId !== '' ? this.ruleCfg.harnessId : hostname()),
@@ -639,6 +659,10 @@ export class ChaptersCompactionEngine extends BasicCompactionEngine {
           maxPerChapter: max,
           chapterNumber,
           autoActivate,
+          ancestorSessions: walk.ancestors,
+          ancestryTruncated: walk.truncated,
+          ...(projectRuleBodies !== undefined ? { projectRuleBodies } : {}),
+          warn: (message) => this.ctx.logger?.warn?.(`dsh-chapters: ${message}`),
         })
         return { written: res.ids.length, stated: res.stated, inferred: res.inferred, pending: res.pending }
       },
@@ -751,6 +775,16 @@ export class ChaptersCompactionEngine extends BasicCompactionEngine {
         harnessId: () => (this.ruleCfg.harnessId !== '' ? this.ruleCfg.harnessId : hostname()),
         storeRoot: (cwd) => resolveStoreRoot(cwd, this.chaptersConfig.artifactStoreRoot),
         store: async () => ({ store: (await this.store()).store as RegistryStore }),
+        ancestors: async (sessionId) => {
+          const { store } = await this.store()
+          const parentOf = this.ruleParentOf()
+          return await ruleAncestorSet({
+            seeds: [sessionId],
+            registryAncestors: async (id) => await ancestorSessionIds(async (s) => await store.get(s), id),
+            ...(parentOf !== undefined ? { parentOf } : {}),
+          })
+        },
+        projectRuleBodies: (cwd) => this.#projectRuleBodies(cwd),
         warn: (error) => { this.ctx.logger?.warn?.(`dsh-chapters: session-rule capture failed (${String(error)})`) },
         onCaptured: (sessionId, ids) => {
           this.ctx.logger?.info?.(`dsh-chapters: ${ids.length} session rule(s) captured for ${sessionId} (${ids.join(', ')})`)
@@ -1385,6 +1419,10 @@ export class ChaptersCompactionEngine extends BasicCompactionEngine {
       ...(() => { const p = this.ruleParentOf(); return p !== undefined ? { parentOf: p } : {} })(),
     })
     if (built.kind === 'none') return null
+    if (built.kind === 'collision') {
+      this.#diagnostic(`dsh-chapters: rule id collision at this checkpoint — ${built.reason}`)
+      return `Rules NOT carried into this checkpoint (rule id collision — nothing was chosen or overwritten): ${built.reason}`
+    }
     if (built.kind === 'refusal') {
       // announced, never clipped: the head says the rules did not fit rather
       // than silently carrying none of them
