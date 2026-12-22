@@ -1384,3 +1384,11 @@ acceptance above and its named regression remain the evidence: a fresh engine wi
 chapter mines its rule without manual reprocess or compaction/sync. The separate shared-rule
 ratification design PR #804 is not part of this release. The live `.dsh-chapters` store remains
 unmigrated; release CI, tarball verification and publication evidence are recorded on #805.
+
+**0.2.89 docs-only release (2026-12-22).** Forward patch from `staging` (`6d86885`) to `main`,
+carrying the remaining P0 verification transcript from #784/#809 and the opt-in shared project-rule
+ratification design amendment from #803/#804. No runtime behavior changed and no live
+`.dsh-chapters` migration was run. Version carriers move together to `0.2.89`; model-facing bytes
+are unchanged (`promptAnchor c4fdb3032399cb5b`, build hash `0af3da50c312e4e7`). The P0 evidence is
+the disposable-store transcript above; #803 remains open for implementation. Release CI, tarball
+verification, publication and post-release sync evidence are recorded on #810.

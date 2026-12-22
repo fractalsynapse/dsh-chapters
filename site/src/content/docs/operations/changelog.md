@@ -8,6 +8,21 @@ Releases publish automatically from a bare-semver tag. Since **#261** the publis
 
 **And one dead VERSION, distinct from the dead tags: 0.2.20** reached the registry via a manual `npm publish` from a stale working tree — manifest `0.2.20`, bundled `lib/version.js` still `0.2.18`. Versions, like tags, are forever; it is deprecated, and the release workflow now verifies every published tarball agrees with its tag before the run may pass, while `prepublishOnly: npm run build` makes the stale-tree failure mode unreachable locally. **Three dead tags, for the record: 0.2.17** (cut mid-migration; the old trusted-publisher binding 404'd it), **0.2.18** (token fix landed, the PUT became authorized — the transparency log then rejected its own earlier entry, which no re-run of the same commit escapes), and **0.2.19** (nothing reached the registry at all: a plain-scalar colon in the release workflow's own text poisoned GitHub's parse — zero jobs. The class is now gated: every CI run parses every workflow file as its first step, because a landmine that only explodes on a tag trigger costs one discovery per number). Pushed tags are immutable; each names its commit forever and the ship steps around them. 0.1.0, the one manual ship, predates attestation.
 
+### 0.2.89 — 2026-12-22 · P0 verification transcript and shared-ratification design docs (#784, #803)
+
+Docs-only patch release. No runtime behavior changed and no migration was run.
+
+- The remaining P0 verification for #784 is recorded in `docs/verify.md`: rule-ID collision listing,
+  the `chapters_rules` ambiguous-active-set refusal, and the `/chapters-rule migrate-ids` dry-run,
+  apply, idempotent rerun, and rollback journey in a disposable workspace store, including command
+  outputs, artifact SHA-256s, and the migration journals.
+- The opt-in shared project-rule ratification ledger design is recorded in
+  `docs/knowledge-repo.md` (Amendment 2026-12-22, #803): append-only records bound to rule id and
+  content hash, human maintainer/CODEOWNERS authority, pool/project scope, advisory/binding
+  semantics, local exceptions/audited overrides, deterministic conflict and offline resolution,
+  revocation, and the reserved binding budget/refused-with-numbers path. #803 remains open for
+  implementation.
+
 ### 0.2.88 — 2026-12-22 · restart wakes the rule-mining queue (#801)
 
 A forward patch for the restart gap found while testing 0.2.87. After a host restart an existing
