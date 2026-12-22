@@ -88,6 +88,12 @@ damage).
   and I want the corpus re-observed", never touching annotations. Exact and near-duplicate checks
   are scoped to the target session's activation tree (project-tier dedupe stays global), and
   per-chapter mining receipts (chapter hash + model + prompt version) make reprocessing idempotent.
+  The queue is **active-session first**: the chapters of the session you are using are considered
+  before unrelated older backlog, with newest sessions first when no active session is known. A
+  chapter already annotated by the current model is still eligible when it has no current mining
+  receipt, so updating the plugin backfills session rules for chapters already in the archive on the
+  session's next activity — no project approval and no manual `/chapters-rule reprocess` needed. A
+  failing chapter is reported and does not starve the active session or the rest of the batch.
   It runs *after* a chapter is archived, so a mined rule arrives at the next boundary, not mid-turn —
   the local model server is single-slot and per-turn work would queue against your own conversation.
   **A mined rule governs your session tree as soon as it is written.** It does

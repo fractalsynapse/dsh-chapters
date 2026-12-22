@@ -343,3 +343,24 @@ test('#577: successes never log as skips (with or without a resynced note)', asy
     q.dispose()
   }
 })
+
+test('#795: a mining receipt is progress for the chase even when annotation failed', async () => {
+  const timers: Array<() => void> = []
+  let calls = 0
+  const q = createEnrichQueue({
+    listPending: async (_m, cap) => Array.from({ length: cap }, (_, i) => ({ key: `k${i}`, label: `k${i}` })),
+    enrichOne: async () => { calls += 1; return { ok: false, skipped: 'error', progressed: true } },
+    resolveModel: async () => 'm',
+    enabled: true, trigger: 'afterPush', idleMs: 1000, batchCap: 2,
+    log: () => undefined,
+    setTimer: (fn) => {
+      timers.push(fn)
+      return { cancel: () => { const i = timers.indexOf(fn); if (i >= 0) timers.splice(i, 1) } }
+    },
+  })
+  q.onSyncDone('test')
+  await flush(30)
+  assert.equal(calls, 2, 'the capped batch ran')
+  assert.equal(timers.length, 1, 'mining progress scheduled the next pass despite zero annotation successes')
+  q.dispose()
+})
