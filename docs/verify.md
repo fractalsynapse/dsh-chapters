@@ -421,6 +421,155 @@ After the journey the focused suites (`rules.test.ts`, `rules-commands.test.ts`,
 `rule-migration.test.ts`, `rules-mining.test.ts`, `session-rules.test.ts`) were rerun: 93 tests / 93
 passed / 0 failed; `npm run typecheck` exited 0; `git diff --check` was clean.
 
+**P0 verification completion — disposable-store command/artifact transcript (2026-12-22, staging `4a026b0`).**
+
+This re-ran the remaining P0 user-visible verification against a disposable workspace store. The
+workspace was created under `var/p0-784-verify-2026-12-22T23-10-34-772Z/workspace`; the live
+workspace `.dsh-chapters` store was not passed to any function, read, or written. The run started
+with two colliding session rule files (`hD/1000`), exercised `/chapters-rule list --scope session`
+and the `chapters_rules` tool refusal over the ambiguous active set, then ran
+`/chapters-rule migrate-ids` dry-run, apply, idempotent re-run, and rollback. The full transcript,
+command outputs, artifact SHA-256s, and migration journal are below. Apply quarantined the original,
+wrote a unique successor, the idempotent re-run was a no-op, and rollback restored the original
+bytes while retaining the journal. Focused P0 suites were rerun in the same candidate:
+`165 tests / 165 pass / 0 fail` (`rule-migration.test.ts`, `rule-migration-edge.test.ts`,
+`rules.test.ts`, `rules-commands.test.ts`, `rules-doors.test.ts`, `rules-edge-coverage.test.ts`,
+`session-rules.test.ts`, `rules-mining.test.ts`, `rules-lineage.test.ts`, `rules-checkpoint.test.ts`,
+`rules-vocab-branches.test.ts`, `rules-transport.test.ts`, `session-rule-backlog.test.ts`);
+`npm run typecheck` and `git diff --check` exited 0. No defect was found; no source behavior changed
+in this verification increment.
+
+```text
+DISPOSABLE_WORKSPACE=/home/adrian/Projects/dsh-chapters/var/p0-784-verify-2026-12-22T23-10-34-772Z/workspace
+LIVE_STORE_REFERENCED=false
+--- setup: two collided session rules (hD/1000) for sess-d
+seeded .dsh-chapters/rules/hD/1000-general-first.md sha256=8de70c7c61aca58c225a9f6f06085257c67843890cd3e0e226b60ce0ebc0869f
+seeded .dsh-chapters/rules/hD/1000-deploy-second.md sha256=182dd924c6f35b3474118a3cee66ef537803ff23d81cb1fa029a311994eb57d6
+$ /chapters-rule list --scope session
+[error] id           scope    status     pin   category       title
+hD/1000      session  inactive       deploy         Second collided rule — rules/hD/1000-deploy-second.md
+hD/1000      session  inactive       general        First collided rule — rules/hD/1000-general-first.md
+
+RULE ID COLLISION — 1 id(s) resolve to multiple files (no rule was overwritten):
+- hD/1000: rules/hD/1000-deploy-second.md | rules/hD/1000-general-first.md
+$ chapters_rules {"query":"verify the collided active set"}
+{
+ "ok": false,
+ "error": "rule id collision: hD/1000 -> rules/hD/1000-deploy-second.md | rules/hD/1000-general-first.md — no rule was selected or overwritten; run /chapters-rule migrate-ids (dry-run first) or repair the duplicate files."
+}
+--- artifacts (before dry-run)
+dir        .dsh-chapters/
+dir        .dsh-chapters/rules/
+dir        .dsh-chapters/rules/hD/
+182dd924c6f35b3474118a3cee66ef537803ff23d81cb1fa029a311994eb57d6  .dsh-chapters/rules/hD/1000-deploy-second.md
+8de70c7c61aca58c225a9f6f06085257c67843890cd3e0e226b60ce0ebc0869f  .dsh-chapters/rules/hD/1000-general-first.md
+dir        .dsh-knowledge/
+$ /chapters-rule migrate-ids
+[success] rule id migration dry-run — read-only, no files written
+1 collided id(s); 1 session file(s) would be renumbered by migration 20261222T000000000Z-9e148b3e
+- hD/1000 — survivor rules/hD/1000-deploy-second.md; files: rules/hD/1000-deploy-second.md | rules/hD/1000-general-first.md
+  rules/hD/1000-general-first.md -> rules/hD/1001-general-first-collided-rule.md (hD/1001)
+journal would live at /home/adrian/Projects/dsh-chapters/var/p0-784-verify-2026-12-22T23-10-34-772Z/workspace/.dsh-chapters/rule-migrations/20261222T000000000Z-9e148b3e/journal.jsonl
+--- artifacts (after dry-run)
+dir        .dsh-chapters/
+dir        .dsh-chapters/rules/
+dir        .dsh-chapters/rules/hD/
+182dd924c6f35b3474118a3cee66ef537803ff23d81cb1fa029a311994eb57d6  .dsh-chapters/rules/hD/1000-deploy-second.md
+8de70c7c61aca58c225a9f6f06085257c67843890cd3e0e226b60ce0ebc0869f  .dsh-chapters/rules/hD/1000-general-first.md
+dir        .dsh-knowledge/
+$ /chapters-rule migrate-ids apply
+[success] migrate-ids apply complete: 1 rule file(s) renumbered, migration 20261222T000000000Z-491194b0, journal /home/adrian/Projects/dsh-chapters/var/p0-784-verify-2026-12-22T23-10-34-772Z/workspace/.dsh-chapters/rule-migrations/20261222T000000000Z-491194b0/journal.jsonl — originals quarantined; run rollback 20261222T000000000Z-491194b0 to reverse
+PARSED_MIGRATION_ID=20261222T000000000Z-491194b0
+--- artifacts (after apply)
+dir        .dsh-chapters/
+dir        .dsh-chapters/rule-migrations/
+dir        .dsh-chapters/rule-migrations/20261222T000000000Z-491194b0/
+c8036fd5a713a8ec5a50ada3680a468c9c4e490815f444fbc2f864569eaa4cc0  .dsh-chapters/rule-migrations/20261222T000000000Z-491194b0/journal.jsonl
+dir        .dsh-chapters/rule-migrations/20261222T000000000Z-491194b0/quarantine/
+dir        .dsh-chapters/rule-migrations/20261222T000000000Z-491194b0/quarantine/rules/
+dir        .dsh-chapters/rule-migrations/20261222T000000000Z-491194b0/quarantine/rules/hD/
+8de70c7c61aca58c225a9f6f06085257c67843890cd3e0e226b60ce0ebc0869f  .dsh-chapters/rule-migrations/20261222T000000000Z-491194b0/quarantine/rules/hD/1000-general-first.md
+dir        .dsh-chapters/rules/
+dir        .dsh-chapters/rules/hD/
+182dd924c6f35b3474118a3cee66ef537803ff23d81cb1fa029a311994eb57d6  .dsh-chapters/rules/hD/1000-deploy-second.md
+f85c438fef41579c80a22f4f3d949671f9463461f965ece8d5ba3896e7463903  .dsh-chapters/rules/hD/1001-general-first-collided-rule.md
+dir        .dsh-knowledge/
+--- migration journal (full, after apply)
+{"v":1,"event":"migration-start","at":"2026-12-22T00:00:00.000Z","migrationId":"20261222T000000000Z-491194b0","storeRoot":"/home/adrian/Projects/dsh-chapters/var/p0-784-verify-2026-12-22T23-10-34-772Z/workspace/.dsh-chapters","counts":{"collisions":1,"items":1}}
+{"v":1,"event":"item-intent","at":"2026-12-22T00:00:00.000Z","fromId":"hD/1000","fromPath":"rules/hD/1000-general-first.md","toId":"hD/1001","toPath":"rules/hD/1001-general-first-collided-rule.md","quarantinePath":"rule-migrations/20261222T000000000Z-491194b0/quarantine/rules/hD/1000-general-first.md","originalSha256":"8de70c7c61aca58c225a9f6f06085257c67843890cd3e0e226b60ce0ebc0869f","successorSha256":"f85c438fef41579c80a22f4f3d949671f9463461f965ece8d5ba3896e7463903","bodySha256":"bd86f567d016fb1d6b9870cd87b34479be247f5d89f52840fdfd6aa1c4544473"}
+{"v":1,"event":"item-quarantined","at":"2026-12-22T00:00:00.000Z","quarantinePath":"rule-migrations/20261222T000000000Z-491194b0/quarantine/rules/hD/1000-general-first.md","sha256":"8de70c7c61aca58c225a9f6f06085257c67843890cd3e0e226b60ce0ebc0869f"}
+{"v":1,"event":"item-written","at":"2026-12-22T00:00:00.000Z","toPath":"rules/hD/1001-general-first-collided-rule.md","sha256":"f85c438fef41579c80a22f4f3d949671f9463461f965ece8d5ba3896e7463903"}
+{"v":1,"event":"item-done","at":"2026-12-22T00:00:00.000Z","fromPath":"rules/hD/1000-general-first.md"}
+{"v":1,"event":"migration-end","at":"2026-12-22T00:00:00.000Z","status":"complete","applied":1}
+$ /chapters-rule list --scope session
+[success] id           scope    status     pin   category       title
+hD/1000      session  inactive       deploy         Second collided rule
+hD/1001      session  inactive       general        First collided rule
+$ /chapters-rule migrate-ids apply
+[success] migrate-ids apply: no duplicate rule ids remain — no-op
+--- artifacts (after idempotent rerun)
+dir        .dsh-chapters/
+dir        .dsh-chapters/rule-migrations/
+dir        .dsh-chapters/rule-migrations/20261222T000000000Z-491194b0/
+c8036fd5a713a8ec5a50ada3680a468c9c4e490815f444fbc2f864569eaa4cc0  .dsh-chapters/rule-migrations/20261222T000000000Z-491194b0/journal.jsonl
+dir        .dsh-chapters/rule-migrations/20261222T000000000Z-491194b0/quarantine/
+dir        .dsh-chapters/rule-migrations/20261222T000000000Z-491194b0/quarantine/rules/
+dir        .dsh-chapters/rule-migrations/20261222T000000000Z-491194b0/quarantine/rules/hD/
+8de70c7c61aca58c225a9f6f06085257c67843890cd3e0e226b60ce0ebc0869f  .dsh-chapters/rule-migrations/20261222T000000000Z-491194b0/quarantine/rules/hD/1000-general-first.md
+dir        .dsh-chapters/rules/
+dir        .dsh-chapters/rules/hD/
+182dd924c6f35b3474118a3cee66ef537803ff23d81cb1fa029a311994eb57d6  .dsh-chapters/rules/hD/1000-deploy-second.md
+f85c438fef41579c80a22f4f3d949671f9463461f965ece8d5ba3896e7463903  .dsh-chapters/rules/hD/1001-general-first-collided-rule.md
+dir        .dsh-knowledge/
+$ /chapters-rule migrate-ids rollback 20261222T000000000Z-491194b0
+[success] migrate-ids rollback 20261222T000000000Z-491194b0: 1 item(s) restored — original bytes preserved, journal retained
+--- artifacts (after rollback)
+dir        .dsh-chapters/
+dir        .dsh-chapters/rule-migrations/
+dir        .dsh-chapters/rule-migrations/20261222T000000000Z-491194b0/
+ab8e5ede964c4c643367bc2e81a0112d4c1e5fe3d85134a55a62e0af600e5041  .dsh-chapters/rule-migrations/20261222T000000000Z-491194b0/journal.jsonl
+dir        .dsh-chapters/rule-migrations/20261222T000000000Z-491194b0/quarantine/
+dir        .dsh-chapters/rule-migrations/20261222T000000000Z-491194b0/quarantine/rules/
+dir        .dsh-chapters/rule-migrations/20261222T000000000Z-491194b0/quarantine/rules/hD/
+8de70c7c61aca58c225a9f6f06085257c67843890cd3e0e226b60ce0ebc0869f  .dsh-chapters/rule-migrations/20261222T000000000Z-491194b0/quarantine/rules/hD/1000-general-first.md
+dir        .dsh-chapters/rule-migrations/20261222T000000000Z-491194b0/rolled-back/
+dir        .dsh-chapters/rule-migrations/20261222T000000000Z-491194b0/rolled-back/rules/
+dir        .dsh-chapters/rule-migrations/20261222T000000000Z-491194b0/rolled-back/rules/hD/
+f85c438fef41579c80a22f4f3d949671f9463461f965ece8d5ba3896e7463903  .dsh-chapters/rule-migrations/20261222T000000000Z-491194b0/rolled-back/rules/hD/1001-general-first-collided-rule.md
+dir        .dsh-chapters/rules/
+dir        .dsh-chapters/rules/hD/
+182dd924c6f35b3474118a3cee66ef537803ff23d81cb1fa029a311994eb57d6  .dsh-chapters/rules/hD/1000-deploy-second.md
+8de70c7c61aca58c225a9f6f06085257c67843890cd3e0e226b60ce0ebc0869f  .dsh-chapters/rules/hD/1000-general-first.md
+dir        .dsh-knowledge/
+--- migration journal (full, after rollback)
+{"v":1,"event":"migration-start","at":"2026-12-22T00:00:00.000Z","migrationId":"20261222T000000000Z-491194b0","storeRoot":"/home/adrian/Projects/dsh-chapters/var/p0-784-verify-2026-12-22T23-10-34-772Z/workspace/.dsh-chapters","counts":{"collisions":1,"items":1}}
+{"v":1,"event":"item-intent","at":"2026-12-22T00:00:00.000Z","fromId":"hD/1000","fromPath":"rules/hD/1000-general-first.md","toId":"hD/1001","toPath":"rules/hD/1001-general-first-collided-rule.md","quarantinePath":"rule-migrations/20261222T000000000Z-491194b0/quarantine/rules/hD/1000-general-first.md","originalSha256":"8de70c7c61aca58c225a9f6f06085257c67843890cd3e0e226b60ce0ebc0869f","successorSha256":"f85c438fef41579c80a22f4f3d949671f9463461f965ece8d5ba3896e7463903","bodySha256":"bd86f567d016fb1d6b9870cd87b34479be247f5d89f52840fdfd6aa1c4544473"}
+{"v":1,"event":"item-quarantined","at":"2026-12-22T00:00:00.000Z","quarantinePath":"rule-migrations/20261222T000000000Z-491194b0/quarantine/rules/hD/1000-general-first.md","sha256":"8de70c7c61aca58c225a9f6f06085257c67843890cd3e0e226b60ce0ebc0869f"}
+{"v":1,"event":"item-written","at":"2026-12-22T00:00:00.000Z","toPath":"rules/hD/1001-general-first-collided-rule.md","sha256":"f85c438fef41579c80a22f4f3d949671f9463461f965ece8d5ba3896e7463903"}
+{"v":1,"event":"item-done","at":"2026-12-22T00:00:00.000Z","fromPath":"rules/hD/1000-general-first.md"}
+{"v":1,"event":"migration-end","at":"2026-12-22T00:00:00.000Z","status":"complete","applied":1}
+{"v":1,"event":"rollback-start","at":"2026-12-22T00:00:00.000Z","migrationId":"20261222T000000000Z-491194b0"}
+{"v":1,"event":"rollback-item-done","at":"2026-12-22T00:00:00.000Z","fromPath":"rules/hD/1000-general-first.md","toPath":"rules/hD/1001-general-first-collided-rule.md"}
+{"v":1,"event":"rollback-end","at":"2026-12-22T00:00:00.000Z","status":"complete","restored":1}
+$ /chapters-rule list --scope session
+[error] id           scope    status     pin   category       title
+hD/1000      session  inactive       deploy         Second collided rule — rules/hD/1000-deploy-second.md
+hD/1000      session  inactive       general        First collided rule — rules/hD/1000-general-first.md
+
+RULE ID COLLISION — 1 id(s) resolve to multiple files (no rule was overwritten):
+- hD/1000: rules/hD/1000-deploy-second.md | rules/hD/1000-general-first.md
+$ chapters_rules {"query":"verify the restored collided active set"}
+{
+ "ok": false,
+ "error": "rule id collision: hD/1000 -> rules/hD/1000-deploy-second.md | rules/hD/1000-general-first.md — no rule was selected or overwritten; run /chapters-rule migrate-ids (dry-run first) or repair the duplicate files."
+}
+--- verification result
+dry-run kind=success expected=success
+apply first/rerun kind=success/success
+rollback kind=success
+migrationId=20261222T000000000Z-491194b0
+```
+
 ## Rules Generation — P1 (#785)
 
 Candidate: `a6f27f1` (P1 implementation). The P1 contract is the Amendment 2026-12-22 in
@@ -1235,3 +1384,11 @@ acceptance above and its named regression remain the evidence: a fresh engine wi
 chapter mines its rule without manual reprocess or compaction/sync. The separate shared-rule
 ratification design PR #804 is not part of this release. The live `.dsh-chapters` store remains
 unmigrated; release CI, tarball verification and publication evidence are recorded on #805.
+
+**0.2.89 docs-only release (2026-12-22).** Forward patch from `staging` (`6d86885`) to `main`,
+carrying the remaining P0 verification transcript from #784/#809 and the opt-in shared project-rule
+ratification design amendment from #803/#804. No runtime behavior changed and no live
+`.dsh-chapters` migration was run. Version carriers move together to `0.2.89`; model-facing bytes
+are unchanged (`promptAnchor c4fdb3032399cb5b`, build hash `0af3da50c312e4e7`). The P0 evidence is
+the disposable-store transcript above; #803 remains open for implementation. Release CI, tarball
+verification, publication and post-release sync evidence are recorded on #810.
