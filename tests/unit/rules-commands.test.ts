@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { rulesCommand, type RulesIo } from '../../src/rules-commands.ts'
-import { renderRuleFile, collectMirrorRules } from '../../src/rules.ts'
+import { renderRuleFile, collectMirrorRules, parseRuleFile } from '../../src/rules.ts'
 import type { RuleRecord } from '../../src/rules.ts'
 import type { ProjectRecord } from '../../src/sync.ts'
 
@@ -192,7 +192,7 @@ test('§7.1 a SESSION rule cannot be approved — and the answer names the promo
   const r = await rulesCommand(h.io, 'approve hA/009')
   assert.equal(r.kind, 'error', r.text)
   assert.match(r.text, /already active for this session tree/, r.text)
-  assert.match(r.text, /chapters-rule add/, r.text, 'promotion is the human door it points at')
+  assert.match(r.text, /chapters-rule promote/, r.text, 'promotion is the human door it points at')
   // and revoke DOES work on the session tier (§7.5: the one fact it writes)
   const rev = await rulesCommand(h.io, 'revoke hA/009')
   assert.equal(rev.kind, 'success', rev.text)
@@ -422,4 +422,114 @@ test('rule id collision — view/approve/revoke/pin refuse an ambiguous id', asy
   assert.ok(!fs.existsSync(path.join(h.cwd, '.dsh-knowledge', 'edits', 'hA', 'curation.jsonl')),
     'no ambiguous fact was written')
   h.dispose()
+})
+
+// -------------------------------------------------- P2 #786: human-approved promotion
+
+test('rule promotion — promote creates a new proposed project rule and leaves the session rule untouched', async () => {
+  const h = twoTierIo()
+  const rulesDir = path.join(h.cwd, '.dsh-chapters', 'rules', 'hA')
+  const sourceFile = path.join(rulesDir, '009-general-run-the-tape.md')
+  const before = fs.readFileSync(sourceFile, 'utf8')
+  const r = await rulesCommand(h.io, 'promote hA/009')
+  assert.equal(r.kind, 'success', r.text)
+  const newId = /to PROJECT rule (hA\/\d+)/.exec(r.text)?.[1]
+  assert.ok(newId !== undefined, r.text)
+  assert.equal(fs.readFileSync(sourceFile, 'utf8'), before, 'the write-once session rule is untouched')
+  const number = Number(newId.split('/')[1])
+  const file = fs.readdirSync(rulesDir).find((f) => f.startsWith(`${String(number).padStart(3, '0')}-`))
+  assert.ok(file !== undefined, fs.readdirSync(rulesDir).join(','))
+  const parsed = parseRuleFile(fs.readFileSync(path.join(rulesDir, file), 'utf8'))!
+  assert.equal(parsed.scope, 'project')
+  assert.equal(parsed.fileStatus, 'proposed')
+  assert.equal(parsed.category, 'general')
+  assert.equal(parsed.title, 'Run the tape')
+  assert.match(parsed.body, /Run the tape replay before cutting a tag\./)
+  assert.ok(h.table.get(newId) !== undefined, 'local project record written')
+  assert.equal(h.syncCount(), 1, 'the promoted rule is offered to sync')
+  h.dispose()
+})
+
+test('rule promotion — allocate past mirror project numbers that have no local record yet', async () => {
+  const h = twoTierIo()
+  const mdir = path.join(h.cwd, '.dsh-knowledge', 'rules', 'PKC', 'hA')
+  fs.writeFileSync(path.join(mdir, '020-general-mirror-high.md'), renderRuleFile({
+    number: 20, category: 'general', title: 'Mirror high', sourceSession: 'other', at: '2026-10-01',
+    body: 'A rule that only exists in the shared mirror so far.\n',
+  }))
+  const r = await rulesCommand(h.io, 'promote hA/009')
+  assert.equal(r.kind, 'success', r.text)
+  assert.match(r.text, /PROJECT rule hA\/021\b/, 'the promoted id skips the mirror-only number')
+  h.dispose()
+})
+
+test('rule promotion — promote preserves source session, category, body, and provenance', async () => {
+  const h = twoTierIo()
+  const r = await rulesCommand(h.io, 'promote hA/010')
+  assert.equal(r.kind, 'success', r.text)
+  const newId = /to PROJECT rule (hA\/\d+)/.exec(r.text)?.[1] ?? ''
+  const rulesDir = path.join(h.cwd, '.dsh-chapters', 'rules', 'hA')
+  const number = Number(newId.split('/')[1])
+  const file = fs.readdirSync(rulesDir).find((f) => f.startsWith(`${String(number).padStart(3, '0')}-`))!
+  const parsed = parseRuleFile(fs.readFileSync(path.join(rulesDir, file), 'utf8'))!
+  assert.equal(parsed.sourceSession, 'sess-parent')
+  assert.equal(parsed.category, 'general')
+  assert.equal(parsed.title, 'Inherited order')
+  assert.match(parsed.body, /Merge staging into the feature branch before opening a PR\./)
+  assert.equal(parsed.derivedFrom, 'marker')
+  assert.equal(parsed.authoredAt, '2026-10-19')
+  h.dispose()
+})
+
+test('rule promotion — promote never approves or activates the new project rule', async () => {
+  const h = twoTierIo()
+  const r = await rulesCommand(h.io, 'promote hA/009')
+  const newId = /to PROJECT rule (hA\/\d+)/.exec(r.text)?.[1] ?? ''
+  const facts = path.join(h.cwd, '.dsh-knowledge', 'edits', 'hA', 'curation.jsonl')
+  assert.ok(!fs.existsSync(facts) || !fs.readFileSync(facts, 'utf8').includes(newId),
+    'promotion must not write a core fact')
+  const approved = await rulesCommand(h.io, `approve ${newId}`)
+  assert.equal(approved.kind, 'success', approved.text)
+  assert.match(fs.readFileSync(facts, 'utf8'), new RegExp(`"rule":"${newId.replace('/', '\\/')}","status":"core"`))
+  h.dispose()
+})
+
+test('rule promotion — promote refuses unknown/colliding ids and non-session rules', async () => {
+  const h = twoTierIo()
+  const unknown = await rulesCommand(h.io, 'promote hA/999')
+  assert.equal(unknown.kind, 'error')
+  assert.match(unknown.text, /unknown id/)
+  const projectRule = await rulesCommand(h.io, 'promote hA/001')
+  assert.equal(projectRule.kind, 'error')
+  assert.match(projectRule.text, /only a session rule can be promoted/)
+  const rulesDir = path.join(h.cwd, '.dsh-chapters', 'rules', 'hA')
+  fs.writeFileSync(path.join(rulesDir, '009-general-duplicate.md'), renderRuleFile({
+    number: 9, category: 'general', title: 'Second collided rule', sourceSession: 'sess-me', at: '2026-10-21',
+    body: 'A second session rule with a different body.\n', scope: 'session', session: 'sess-me', derivedFrom: 'marker',
+  }))
+  const collided = await rulesCommand(h.io, 'promote hA/009')
+  assert.equal(collided.kind, 'error')
+  assert.match(collided.text, /rule id collision/)
+  h.dispose()
+})
+
+test('rule promotion — promote is idempotent for an identical existing project rule', async () => {
+  const h = twoTierIo()
+  const rulesDir = path.join(h.cwd, '.dsh-chapters', 'rules', 'hA')
+  const first = await rulesCommand(h.io, 'promote hA/009')
+  const newId = /to PROJECT rule (hA\/\d+)/.exec(first.text)?.[1] ?? ''
+  const files = fs.readdirSync(rulesDir).length
+  const second = await rulesCommand(h.io, 'promote hA/009')
+  assert.equal(second.kind, 'success', second.text)
+  assert.match(second.text, new RegExp(`project rule ${newId.replace('/', '\\/')} already carries this body`))
+  assert.equal(fs.readdirSync(rulesDir).length, files, 'no new file on the idempotent path')
+  assert.equal(h.syncCount(), 1, 'the no-op does not arm another sync')
+  h.dispose()
+})
+
+test('rule promotion — no model-visible tool auto-promotes a session rule', () => {
+  const tools = fs.readFileSync(path.join(process.cwd(), 'src', 'tools.ts'), 'utf8')
+  assert.doesNotMatch(tools, /\bpromote\b/i, 'the model-facing tool surface has no promotion verb')
+  assert.match(tools, /name: 'chapters_rule_propose'[\s\S]*?`add \$\{args\.category\} \$\{args\.text\}`/,
+    'the model proposal tool remains the proposal/add path only')
 })

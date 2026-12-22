@@ -7,7 +7,7 @@ import {
   renderRuleFile, parseRuleFile, rulePath, buildRulesSection,
   appendRuleStatusFact, loadRuleStatusFacts, effectiveStatus,
   collectStoreRules, sessionRuleActive, collectActiveSessionRules, parseRuleMarkers,
-  collectMirrorRules, selectRules, findRuleIdCollisions,
+  collectMirrorRules, selectRules, ruleRelevanceScore, findRuleIdCollisions,
   type MirrorRule,
 } from '../../src/rules.ts'
 
@@ -333,4 +333,58 @@ test('rule id collision — collection reports the id and all paths without over
     paths: ['rules/hA/1000-general-first.md', 'rules/hA/1000-general-second.md'],
   }])
   fs.rmSync(dir, { recursive: true, force: true })
+})
+
+// -------------------------------------------------- P2 #786: weighted relevance
+
+test('rules relevance — category and title matches outrank body-only matches', () => {
+  const m = mirrorWith([
+    { harness: 'hA', number: 1, category: 'misc', title: 'Unrelated', body: 'testing appears only in this body here' },
+    { harness: 'hA', number: 2, category: 'testing', title: 'Label', body: 'nothing matching in this body here' },
+    { harness: 'hA', number: 4, category: 'misc', title: 'Other', body: 'deploy appears only in this body here' },
+    { harness: 'hA', number: 5, category: 'misc', title: 'Deploy', body: 'body without the matching keyword' },
+  ])
+  const rules = collectMirrorRules(m, 'PK', 'hA')
+  const byId = (id: string): MirrorRule => rules.find((r) => r.id === id)!
+  assert.equal(ruleRelevanceScore(byId('hA/002'), ['testing']), 4, 'category match weighs 4')
+  assert.equal(ruleRelevanceScore(byId('hA/005'), ['deploy']), 2, 'title match weighs 2')
+  assert.equal(ruleRelevanceScore(byId('hA/001'), ['testing']), 1, 'body-only match weighs 1')
+  const testing = selectRules(rules, ['testing']).map((r) => r.id)
+  assert.ok(testing.indexOf('hA/002') < testing.indexOf('hA/001'), 'category outranks a body-only hit despite id order')
+  const deploy = selectRules(rules, ['deploy']).map((r) => r.id)
+  assert.ok(deploy.indexOf('hA/005') < deploy.indexOf('hA/004'), 'title outranks a body-only hit despite id order')
+  fs.rmSync(m, { recursive: true, force: true })
+})
+
+test('rules relevance — singular/plural normalization is deterministic and pinned', () => {
+  const rule: MirrorRule = {
+    id: 'hA/001', relPath: 'rules/hA/001.md', status: 'core', category: 'misc',
+    title: 'Tests', body: 'Run the focused tests before tagging.', bodyTokens: 8,
+    scope: 'project', session: '', derivedFrom: 'human', pinned: false, reviewOnly: false,
+    basis: 'human', chapter: 0,
+  }
+  assert.equal(ruleRelevanceScore(rule, ['test']), 3, 'title and body both match the singular query')
+  assert.equal(ruleRelevanceScore(rule, ['tests']), 3, 'the plural query normalizes the same way')
+  assert.equal(ruleRelevanceScore(rule, ['TESTING', 'tests']), 3, 'distinct terms dedupe; unrelated terms do not add')
+})
+
+test('rules relevance — pinned rules remain first and ties keep category/id order', () => {
+  const m = mirrorWith([
+    { harness: 'hA', number: 1, category: 'b', title: 'One', body: 'shared body term here' },
+    { harness: 'hA', number: 2, category: 'a', title: 'Two', body: 'shared body term here' },
+    { harness: 'hA', number: 3, category: 'a', title: 'Three', body: 'shared body term here' },
+    { harness: 'hA', number: 4, category: 'z', title: 'Pinned', body: 'no shared term at all' },
+  ])
+  const rules = collectMirrorRules(m, 'PK', 'hA')
+  const pinned = rules.find((r) => r.id === 'hA/004')!
+  // The fixture writer has no pinned input; the rendered file stays unpinned, so
+  // exercise the comparator with the exact pinned flag the selector reads.
+  const withPin = rules.map((r) => r.id === pinned.id ? { ...r, pinned: true } : r)
+  const ids = selectRules(withPin, ['shared']).map((r) => r.id)
+  assert.equal(ids[0], 'hA/004', 'pinned stays first regardless of relevance')
+  assert.deepEqual(ids.slice(1), ['hA/002', 'hA/003', 'hA/001'], 'ties order by category then canonical id')
+  const forward = selectRules(withPin, ['shared']).map((r) => r.id).join(',')
+  const backward = selectRules([...withPin].reverse(), ['shared']).map((r) => r.id).join(',')
+  assert.equal(forward, backward, 'input order cannot change the ranking')
+  fs.rmSync(m, { recursive: true, force: true })
 })

@@ -533,6 +533,10 @@ export interface RenderRulesOpts {
   relevance: boolean
   /** §7.6: a BRANCH head carries the project tier only — zero session bytes. */
   includeSession: boolean
+  /** P2 #786: include the project tier (default true). */
+  includeProject?: boolean | undefined
+  /** P2 #786: exact category slug filter. */
+  category?: string | undefined
   /** When supplied, selection uses THESE terms (the assembly door passes the
    * task query) instead of the session's own recent signatures. */
   topicsOverride?: readonly string[] | undefined
@@ -574,6 +578,8 @@ export async function renderRulesBlock(opts: RenderRulesOpts): Promise<RulesSect
     projectCap: opts.projectCap,
     sessionCap: opts.sessionCap,
     ...(opts.includeSession ? { storeDir: opts.storeDir, ancestorSessions: ancestors } : {}),
+    ...(opts.includeProject !== undefined ? { includeProject: opts.includeProject } : {}),
+    ...(opts.category !== undefined ? { category: opts.category } : {}),
     ...(topics !== undefined ? { relevanceTopics: topics } : {}),
     ...(walk.truncated ? { lineageTruncated: true } : {}),
   })

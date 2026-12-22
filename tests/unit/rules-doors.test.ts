@@ -151,6 +151,168 @@ test('§7.8 the assembly door distinguishes "nothing applies" from "nothing is r
   } finally { f.dispose() }
 })
 
+// -------------------------------------------------- P2 #786: chapters_rules filters and limits
+
+interface P2ToolResult {
+  ok: boolean
+  text?: string
+  note?: string
+  error?: string
+  shown?: { project: number; session: number }
+  withheld?: { project: number; session: number }
+}
+
+function p2ToolWorld(opts: { budgetTokens?: number } = {}) {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'rulesp2-'))
+  const mirrorDir = path.join(cwd, '.dsh-knowledge')
+  const storeDir = path.join(cwd, '.dsh-chapters')
+  const project = { projectKey: 'PKD', slug: 's', remote: 'x', harnessId: 'hD', linkedAt: 'l', cwd }
+  const mdir = path.join(mirrorDir, 'rules', 'PKD', 'hD')
+  fs.mkdirSync(mdir, { recursive: true })
+  const putProject = (number: number, category: string, title: string, body: string, core = true): void => {
+    fs.writeFileSync(path.join(mdir, `${String(number).padStart(3, '0')}-${category}.md`), renderRuleFile({
+      number, category, title, sourceSession: 'p', at: '2026-10-01', body: `${body}\n`,
+    }))
+    if (core) appendRuleStatusFact(mirrorDir, 'hD', { rule: `hD/${String(number).padStart(3, '0')}`, status: 'core', at: 't' })
+  }
+  putProject(1, 'security', 'No raw tokens', 'Never log raw tokens or bearer headers.')
+  putProject(2, 'testing', 'Focused suite', 'Run the focused test suite before claiming a change works.')
+  putProject(3, 'testing', 'Tape replay', 'Run the tape replay before cutting a tag.')
+  putProject(4, 'deploy', 'Freeze window', 'Never deploy during the Friday freeze window.')
+  putProject(5, 'general', 'Proposed guidance', 'A proposed general rule that is not core yet.', false)
+  const sdir = path.join(storeDir, 'rules', 'hD')
+  fs.mkdirSync(sdir, { recursive: true })
+  const putSession = (number: number, category: string, title: string, body: string, session: string): void => {
+    fs.writeFileSync(path.join(sdir, `${String(number).padStart(3, '0')}-${category}.md`), renderRuleFile({
+      number, category, title, sourceSession: session, at: '2026-10-20', body: `${body}\n`,
+      scope: 'session', session, derivedFrom: 'marker',
+    }))
+  }
+  putSession(6, 'testing', 'Session testing', 'Run the session test matrix before release.', 'sess-d')
+  putSession(7, 'security', 'Session security', 'Never log session bearer headers.', 'sess-d')
+  putSession(8, 'workflow', 'Parent sync', 'Merge staging into feature branches first.', 'sess-parent')
+  const rules = new Map<string, RuleRecord>()
+  const store = {
+    get: async (id: string) => ({ parentSession: id === 'sess-d' ? 'sess-parent' : null, rootSession: 'r', collections: [], chapters: [], reservations: {}, plans: {}, finalized: {}, nextChapterNumber: 1, nextPlanNumber: 1 }),
+    put: async () => {},
+    projects: () => [[project.projectKey, project]] as Iterable<[string, typeof project]>,
+    sessions: () => [].entries(),
+    getSetting: () => undefined, putSetting: async () => {},
+    rules: () => rules.entries(), getRule: (id: string) => rules.get(id),
+    putRule: async (id: string, v: RuleRecord) => { rules.set(id, v) },
+  }
+  const ctx = { get: () => undefined, sessionProjections: { stateOf: () => undefined }, logger: { warn: () => {} } }
+  const config = {
+    artifactStoreRoot: '.dsh-chapters', chapterTokenTarget: 8000, toolResultDeferFloorTokens: 200,
+    continuationBudgetRatio: 0.25, fallbackPreset: 'chapters', harnessId: 'hD',
+    coreRulesBudgetTokens: opts.budgetTokens ?? 2000,
+    projectRulesDisplayCap: 1, sessionRulesDisplayCap: 1, rulesRelevance: true,
+    scheduler: { schedule: () => {}, run: async () => ({}), pullFor: async () => ({ ok: true, detail: '' }), hasPending: () => false, drain: async () => {} },
+  }
+  const built = buildChaptersTools(ctx as never, store as never, config as never)
+  const caller = { id: 'sess-d', session: { id: 'sess-d', header: { cwd }, snapshotEvents: () => [] } }
+  const run = (args: Record<string, unknown>): Promise<P2ToolResult> =>
+    built.chaptersRules.execute(args as never, { agent: caller } as never) as Promise<P2ToolResult>
+  return { cwd, run, dispose: () => fs.rmSync(cwd, { recursive: true, force: true }) }
+}
+
+test('chapters_rules — scope project/session/all filters the rendered tiers', async () => {
+  const w = p2ToolWorld()
+  try {
+    const all = await w.run({ query: 'focused test suite', limit: 10 })
+    assert.equal(all.ok, true, all.error)
+    assert.ok((all.text ?? '').includes('## CORE RULES') && (all.text ?? '').includes('## SESSION RULES'))
+    assert.deepEqual(all.shown, { project: 4, session: 3 })
+    assert.deepEqual(all.withheld, { project: 0, session: 0 })
+    assert.match(all.note ?? '', /nothing withheld/)
+
+    const project = await w.run({ query: 'focused test suite', scope: 'project', limit: 10 })
+    assert.equal(project.ok, true, project.error)
+    assert.ok(!(project.text ?? '').includes('## SESSION RULES'))
+    assert.deepEqual(project.shown, { project: 4, session: 0 })
+
+    const session = await w.run({ query: 'focused test suite', scope: 'session', limit: 10 })
+    assert.equal(session.ok, true, session.error)
+    assert.ok((session.text ?? '').includes('## SESSION RULES'))
+    assert.ok(!(session.text ?? '').includes('## CORE RULES'))
+    assert.deepEqual(session.shown, { project: 0, session: 3 })
+    assert.ok(!(session.text ?? '').includes('Rule categories'), 'session scope has no project category directory')
+  } finally { w.dispose() }
+})
+
+test('chapters_rules — category filter applies to both tiers and withholds over the filtered set', async () => {
+  const w = p2ToolWorld()
+  try {
+    const r = await w.run({ query: 'anything', category: 'TESTING' })
+    assert.equal(r.ok, true, r.error)
+    assert.deepEqual(r.shown, { project: 1, session: 1 })
+    assert.deepEqual(r.withheld, { project: 1, session: 0 })
+    assert.match(r.note ?? '', /withheld 1 project \/ 0 session/)
+    assert.match(r.note ?? '', /category filter: testing/)
+    assert.match(r.text ?? '', /Run the (focused test suite|tape replay)/i)
+    assert.ok(!(r.text ?? '').includes('No raw tokens'))
+    assert.ok(!(r.text ?? '').includes('Freeze window'))
+  } finally { w.dispose() }
+})
+
+test('chapters_rules — limit overrides per-tier caps and still announces withheld counts', async () => {
+  const w = p2ToolWorld()
+  try {
+    const defaults = await w.run({ query: 'anything' })
+    assert.deepEqual(defaults.shown, { project: 1, session: 1 })
+    assert.deepEqual(defaults.withheld, { project: 3, session: 2 })
+    assert.match(defaults.note ?? '', /withheld 3 project \/ 2 session/)
+
+    const two = await w.run({ query: 'anything', limit: 2 })
+    assert.deepEqual(two.shown, { project: 2, session: 2 })
+    assert.deepEqual(two.withheld, { project: 2, session: 1 })
+    assert.match(two.note ?? '', /requested limit 2 per tier/)
+
+    const all = await w.run({ query: 'anything', limit: 10 })
+    assert.deepEqual(all.shown, { project: 4, session: 3 })
+    assert.deepEqual(all.withheld, { project: 0, session: 0 })
+    assert.match(all.note ?? '', /nothing withheld/)
+  } finally { w.dispose() }
+})
+
+test('chapters_rules — invalid scope or limit is refused by name', async () => {
+  const w = p2ToolWorld()
+  try {
+    const badScope = await w.run({ query: 'anything', scope: 'global' })
+    assert.equal(badScope.ok, false)
+    assert.match(badScope.error ?? '', /scope must be all, project, or session/)
+    for (const limit of [0, -1, 1.5]) {
+      const badLimit = await w.run({ query: 'anything', limit })
+      assert.equal(badLimit.ok, false)
+      assert.match(badLimit.error ?? '', /limit must be a positive whole number/)
+    }
+  } finally { w.dispose() }
+})
+
+test('chapters_rules — category directory follows scope and is omitted under a category filter', async () => {
+  const w = p2ToolWorld()
+  try {
+    const all = await w.run({ query: 'anything', limit: 10 })
+    assert.ok((all.text ?? '').includes('Rule categories'))
+    const project = await w.run({ query: 'anything', scope: 'project', limit: 10 })
+    assert.ok((project.text ?? '').includes('Rule categories'))
+    const session = await w.run({ query: 'anything', scope: 'session', limit: 10 })
+    assert.ok(!(session.text ?? '').includes('Rule categories'))
+    const filtered = await w.run({ query: 'anything', category: 'testing', limit: 10 })
+    assert.ok(!(filtered.text ?? '').includes('Rule categories'))
+  } finally { w.dispose() }
+})
+
+test('chapters_rules — token budget still refuses rather than clips when limit is high', async () => {
+  const w = p2ToolWorld({ budgetTokens: 20 })
+  try {
+    const r = await w.run({ query: 'anything', limit: 10 })
+    assert.equal(r.ok, false)
+    assert.match(r.error ?? '', /core rules exceed their budget/)
+    assert.equal(r.text, undefined, 'no clipped text is returned')
+  } finally { w.dispose() }
+})
+
 test('§7.9 the child is TOLD to query rules before a task (notice, not persona)', () => {
   const text = assembleNotice({
     title: 'T', handoffNote: 'note', entries: [{ number: 1, title: 'one', path: 'p.md', summary: 's' }],

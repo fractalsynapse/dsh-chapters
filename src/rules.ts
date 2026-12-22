@@ -409,11 +409,47 @@ export interface RulesSectionOptions {
   sessionCap?: number | undefined
   /** §7.4 relevance input: the archived span's topic signatures (or a query). */
   relevanceTopics?: readonly string[] | undefined
+  /** P2 #786: render the project tier (default true; false is a session-only view). */
+  includeProject?: boolean | undefined
+  /** P2 #786: exact category slug filter, already normalized or normalized here. */
+  category?: string | undefined
 }
 
-/** deterministic term set for overlap scoring — no clock, no locale surprises */
-const ruleTerms = (r: MirrorRule): Set<string> =>
-  new Set(`${r.category} ${r.title} ${r.body}`.toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length > 2))
+const singularTerm = (t: string): string => t.length > 3 && t.endsWith('s') ? t.slice(0, -1) : t
+const ruleSideTokens = (text: string): Set<string> =>
+  new Set(text.toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length > 2).map(singularTerm))
+const queryTokens = (topics?: readonly string[]): Set<string> => {
+  const out = new Set<string>()
+  for (const topic of topics ?? []) {
+    for (const t of topic.toLowerCase().split(/[^a-z0-9]+/)) {
+      if (t.length > 2) out.add(singularTerm(t))
+    }
+  }
+  return out
+}
+
+/**
+ * P2 #786 deterministic relevance score: category matches weigh 4, title
+ * matches 2, body-only matches 1, counted once per distinct normalized query
+ * term. A pure function of the rule fields and topics.
+ */
+export function ruleRelevanceScore(
+  rule: Pick<MirrorRule, 'category' | 'title' | 'body'>,
+  topics?: readonly string[],
+): number {
+  const query = queryTokens(topics)
+  if (query.size === 0) return 0
+  const category = ruleSideTokens(rule.category)
+  const title = ruleSideTokens(rule.title)
+  const body = ruleSideTokens(rule.body)
+  let score = 0
+  for (const t of query) {
+    if (category.has(t)) score += 4
+    if (title.has(t)) score += 2
+    if (body.has(t)) score += 1
+  }
+  return score
+}
 
 /**
  * P1 #785 deterministic body tokenization for mined-rule near duplicates. A
@@ -440,19 +476,12 @@ export function ruleBodySimilarity(a: ReadonlySet<string>, b: ReadonlySet<string
  * stable.
  */
 export function selectRules(rules: readonly MirrorRule[], topics?: readonly string[]): MirrorRule[] {
-  const bag = topics === undefined || topics.length === 0 ? null : new Set(topics.map((t) => t.toLowerCase()))
-  const overlap = (r: MirrorRule): number => {
-    if (bag === null) return 0
-    const terms = ruleTerms(r)
-    let n = 0
-    for (const t of bag) if (terms.has(t) || terms.has(t.replace(/s$/, ''))) n += 1
-    return n
-  }
-  return [...rules].sort((a, b) =>
-    (a.pinned === b.pinned ? 0 : a.pinned ? -1 : 1)
-    || (overlap(b) - overlap(a))
-    || (a.category < b.category ? -1 : a.category > b.category ? 1 : 0)
-    || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  const scored = rules.map((r) => ({ r, score: ruleRelevanceScore(r, topics) }))
+  return scored.sort((a, b) =>
+    (a.r.pinned === b.r.pinned ? 0 : a.r.pinned ? -1 : 1)
+    || (b.score - a.score)
+    || (a.r.category < b.r.category ? -1 : a.r.category > b.r.category ? 1 : 0)
+    || (a.r.id < b.r.id ? -1 : a.r.id > b.r.id ? 1 : 0)).map(({ r }) => r)
 }
 
 /** the rule ids a human switched off on THIS machine (both tiers) */
@@ -592,9 +621,15 @@ export function buildRulesSection(
   const statusFacts = loadRuleStatusFacts(mirrorDir, opts.harnessId)
   const revoked = new Set<string>([...statusFacts].filter(([, f]) => f.status === 'revoked').map(([id]) => id))
   const all = collectMirrorRules(mirrorDir, opts.projectKey, opts.harnessId)
-  const projectActive = all.filter((r) => r.scope === 'project' && r.status === 'core')
+  const includeProject = opts.includeProject !== false
+  const categoryFilter = (opts.category ?? '').trim().toLowerCase()
+  const matchesCategory = (r: { category: string }): boolean => categoryFilter === '' || r.category.toLowerCase() === categoryFilter
+  const projectActive = includeProject
+    ? all.filter((r) => r.scope === 'project' && r.status === 'core').filter(matchesCategory)
+    : []
   const sessionActive = opts.storeDir !== undefined && opts.ancestorSessions !== undefined
     ? collectActiveSessionRules(opts.storeDir, opts.harnessId, { ancestorSessions: opts.ancestorSessions, revoked, facts: statusFacts })
+      .filter(matchesCategory)
     : []
   // §7.1/§7.5 identity: never choose one colliding file. A collision among the
   // active candidate set refuses the block loudly; unrelated collisions remain
@@ -607,14 +642,16 @@ export function buildRulesSection(
   }
 
   const categories = new Map<string, { count: number; essence: string; samplePath: string }>()
-  for (const r of all) {
-    if (r.status === 'revoked' || r.scope !== 'project') continue
-    const prev = categories.get(r.category)
-    categories.set(r.category, {
-      count: (prev?.count ?? 0) + 1,
-      essence: prev?.essence ?? r.title,
-      samplePath: prev?.samplePath ?? r.relPath,
-    })
+  if (includeProject && categoryFilter === '') {
+    for (const r of all) {
+      if (r.status === 'revoked' || r.scope !== 'project') continue
+      const prev = categories.get(r.category)
+      categories.set(r.category, {
+        count: (prev?.count ?? 0) + 1,
+        essence: prev?.essence ?? r.title,
+        samplePath: prev?.samplePath ?? r.relPath,
+      })
+    }
   }
   if (projectActive.length === 0 && sessionActive.length === 0 && categories.size === 0) return { kind: 'none' }
 

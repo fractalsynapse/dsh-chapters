@@ -458,6 +458,77 @@ queue; chapters annotated before P1 need the explicit `/chapters-rule reprocess`
 mining and receipts (or a fresh annotation-model change). The dedicated offer/call itself is
 independent and runs before annotation whenever the ladder processes a chapter.
 
+## Rules Generation — P2 (#786)
+
+Candidate: `5254ab8` (P2 implementation), corpus re-record `5ec82c2`, edge coverage `e01942d`, and
+verified stack head `8531baf`; docs-first contract `aea8075`. The P2 contract is the Amendment
+2026-12-22 in `docs/knowledge-repo.md`; the 15 named regression rows are implemented in
+`tests/unit/rules.test.ts`, `tests/unit/rules-doors.test.ts`, and `tests/unit/rules-commands.test.ts`,
+with 15 additional edge rows in `tests/unit/rule-migration-edge.test.ts` and
+`tests/unit/rules-edge-coverage.test.ts`.
+
+| Row | Claim | Status | Evidence |
+|---|---|---|---|
+| P2-1 | `chapters_rules` filters by `scope` and exact `category`, overrides per-tier display caps with `limit`, and always reports the filtered shown/withheld counts | ✅ deterministic + live | `chapters_rules — scope project/session/all filters the rendered tiers`; `chapters_rules — category filter applies to both tiers and withholds over the filtered set`; `chapters_rules — limit overrides per-tier caps and still announces withheld counts`; `chapters_rules — invalid scope or limit is refused by name`; `chapters_rules — token budget still refuses rather than clips when limit is high` |
+| P2-2 | Category-directory visibility follows the selected scope and is omitted under a category filter | ✅ deterministic | `chapters_rules — category directory follows scope and is omitted under a category filter` |
+| P2-3 | Relevance is deterministic weighted category 4 / title 2 / body 1 with singular/plural normalization, pinned-first and category/id tie order | ✅ deterministic | `rules relevance — category and title matches outrank body-only matches`; `rules relevance — singular/plural normalization is deterministic and pinned`; `rules relevance — pinned rules remain first and ties keep category/id order` |
+| P2-4 | `/chapters-rule promote` creates a NEW proposed project rule preserving body/category/title/provenance, leaves the session rule untouched, and is idempotent for an identical project body | ✅ deterministic + live | `rule promotion — promote creates a new proposed project rule and leaves the session rule untouched`; `rule promotion — promote preserves source session, category, body, and provenance`; `rule promotion — promote is idempotent for an identical existing project rule`; `rule promotion — allocate past mirror project numbers that have no local record yet` |
+| P2-5 | Promotion never approves or activates the new project rule; per-machine approve remains a separate fact | ✅ deterministic + live | `rule promotion — promote never approves or activates the new project rule`; `rule promotion — promote refuses unknown/colliding ids and non-session rules`; live command/result evidence below |
+| P2-6 | No model-visible tool auto-promotes a session rule | ✅ deterministic | `rule promotion — no model-visible tool auto-promotes a session rule` (`src/tools.ts` exposes no promotion verb; `chapters_rule_propose` still calls the proposal/add path) |
+| P2-7 | Candidate checks | ✅ deterministic + CI | Focused P2 suites 63/63 and the 15 edge rows pass; full unit suite 1785 tests / 1784 pass / 0 fail / 1 todo; integration excluding the unreachable TreeDX-live file 201/201; `npm run typecheck`, `npm run typecheck:client`, and `npm run build` exit 0; `git diff --check` clean. The corpus was re-distilled and stamped (`lib=08de5986e9bab1a4`, `promptAnchor=c4fdb3032399cb5b`); `npm run corpus:check` exits 0. GitHub CI run `50992992206` is green on all jobs, including `typecheck · build · unit + integration` and `acceptance — tape-replay legs, no LLM` (9m29s). |
+| P2-8 | Live dev-instance journey | ✅ live dev instance (real model) | Candidate `5254ab8` image `dsh-chapters-dev:p2`, disposable container `dsh-p2-web` (`127.0.0.1:3082`), scratch workspace `var/p2-web-workspace`, host `0.2.2-rc.5`, model `qwen-token-plan/deepseek-v4.1-flash-1214`, session `session-2b04322a-2e7f-45f3-8332-55675985c7c3`; the live workspace store was not used or modified. |
+
+**Live P2 journey.** The disposable session linked a local pool (`/chapters-link ./kb.git`, project key
+`6d0d42e1-5abe-5826-993e-ebf87d7fcd22`, harness `e0c523dd33a7`) and seeded three session rules plus
+five project rules (one proposed, four core) through the disposable workspace. Durable events:
+
+- `command/done` seq 6 for `/chapters-rule list --scope session` showed `e0c523dd33a7/101`, `102`,
+  and `103` as active session rules.
+- `command/done` seq 8 for `/chapters-rule promote e0c523dd33a7/101` replied `promoted session rule
+  e0c523dd33a7/101 to PROJECT rule e0c523dd33a7/206 (proposed, category testing)` and named the
+  per-machine approve command. The new file `206-testing-session-test-matrix.md` carried
+  `status: proposed`, `derivedFrom: marker`, the original `sourceSession` and `authoredAt`; the
+  source session rule was untouched; no core fact existed for `e0c523dd33a7/206` before approval.
+- `command/done` seq 10 for `/chapters-rule approve e0c523dd33a7/206` replied `CORE on THIS machine`;
+  the local `curation.jsonl` then held
+  `{"type":"rule-status","rule":"e0c523dd33a7/206","status":"core",...}`.
+- A real-model turn called `chapters_rules` with
+  `{"query":"focused test suite","scope":"session","category":"testing","limit":5}` (events 25–27);
+  the tool returned `shown: {project: 0, session: 1}` and `withheld: {project: 0, session: 0}` and
+  the model answered `shown: project 0, session 1; withheld: project 0, session 0`.
+- A second real-model turn called `chapters_rules` with
+  `{"query":"test","scope":"all","limit":1}` (events 38–40); the tool returned
+  `shown: {project: 1, session: 1}`, `withheld: {project: 4, session: 2}`, and the rendered block
+  announced `4 more project rule(s) active but not shown` and `2 more session rule(s) active but not
+  shown`. This shows both the per-call cap override and the mandatory withheld announcement.
+
+**Corpus re-record.** After the `chapters_rules` parameter descriptions moved `promptAnchor`
+(`627d8f99fabfca8e` → `c4fdb3032399cb5b`), the hosted-route tape legs were re-distilled with
+`E2E_UPSTREAM_MODEL=qwen3.8-flash`: `suite` 3, `heavy` 9, `arrival` 5, `enrich` 7, `fanout` 18,
+`rules` 3, `fork` 3, `plans` 5, `prompt-off` 2, `reload` 4, `compose` 18 entries. The `prompt` and
+`prompt-revival` legs kept their recorded tapes: their request bytes do not carry the changed
+parameter text and CI acceptance replayed both green with them. Local record of those two
+`promptModel` boots is blocked by a pre-existing host prompt-push receiver-instance error
+(`Receiver must be an instance of class Session`), not by P2; no other P2 corpus leg is left
+unverified. `npm run corpus:stamp` wrote the new anchor and `npm run corpus:check` passes.
+
+**Final plan measurement (P0→P2).** Generation funnel from the P1 real-model journey: 1 chapter,
+2 candidates, 2 schema-valid, 0 dropped for length/quote, 0 exact dedupes, 0 near-duplicate
+suppressions, 2 written, 0 capped; receipt `rules-mine-v1` under
+`qwen-token-plan/deepseek-v4.1-flash-1214`; the reprocess rerun skipped the fresh receipt, and a
+deliberate near-duplicate rerun recorded `nearDuplicateSameTree=1, written=1`. Dedupe outcomes:
+same-tree/project exact and near matches suppress, other-tree matches do not (P0/P1 rows); ID
+uniqueness: four-digit parsing, duplicate-id refusal and journaled migration covered by P0 rows,
+with P2 promotion allocating past local and mirror numbers; a fresh read-only dry-run over this
+workspace's live `.dsh-chapters` on the P2 head reported 1 colliding id (`dev2/1000`) across 4,326
+files, 4,325 files that would be renumbered, 0 out-of-scope collisions, 0 ambiguous facts, and no
+migration directory created (migration was not applied). Visible-rule coverage: P2 live tool
+journeys above (1/1 shown with 4/2 withheld at `limit:1`; session test rule 101 rendered and the
+promoted/approved project rule 206 became core). P0/P1 CI was also refreshed with the shared edge
+coverage rows and their enrich tape re-records: P0 run `50992797751` and P1 run `50992936407` are
+green on typecheck/coverage and acceptance, as is P2 run `50992992206` (all green before this
+docs-only verification update).
+
 ## The Cache Metric, Before You Trust a Number
 
 `usage.inputTokens` is the **uncached delta** and `usage.cacheReadTokens` is the cached prefix, so:

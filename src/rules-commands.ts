@@ -3,6 +3,7 @@
  * module so the lifecycle is testable without a commands service.
  *
  *   /chapters-rule add <category> <text…>          # the PROJECT tier only
+ *   /chapters-rule promote <session-rule-id>       # human-approved promotion to PROJECT tier
  *   /chapters-rule list [--all | --proposed | --category <c> | --scope <t>]
  *   /chapters-rule active                          # what a rebuilt head will show
  *   /chapters-rule approve <id> | revoke <id>
@@ -78,7 +79,7 @@ export interface RulesIo {
 
 export interface RulesReply { kind: 'success' | 'error'; text: string }
 
-const HELP = 'usage: /chapters-rule add <category> <text> | list [--all|--proposed|--category <c>|--scope project|session] | view <id> | active | approve <id> | revoke <id> | pin <id> | unpin <id> | model [<provider/model|clear>] | conflicts | reprocess [n] | migrate-ids [apply|rollback <migration-id>]'
+const HELP = 'usage: /chapters-rule add <category> <text> | promote <session-rule-id> | list [--all|--proposed|--category <c>|--scope project|session] | view <id> | active | approve <id> | revoke <id> | pin <id> | unpin <id> | model [<provider/model|clear>] | conflicts | reprocess [n] | migrate-ids [apply|rollback <migration-id>]'
 
 /** one row per rule, both tiers, with the effective status of THIS machine */
 interface RuleRow {
@@ -275,6 +276,89 @@ export async function rulesCommand(io: RulesIo, args: string): Promise<RulesRepl
     return { kind: 'success', text: `rule ${id} proposed (PROJECT tier, category ${rec.category}) — approve it into this machine's core set with: /chapters-rule approve ${id}. Session rules are not authored here: they are captured from your own messages (ADD RULE:), and /chapters-rule list --scope session shows them.` }
   }
 
+  if (verb === 'promote') {
+    const rawId = parts[1] ?? ''
+    if (rawId === '') return { kind: 'error', text: `promote needs a session rule id (see /chapters-rule list --scope session). ${HELP}` }
+    const id = normalizeIdArg(rawId)
+    if (id === null) return { kind: 'error', text: `promote: not a rule id "${rawId}" — expected <harness>/<number> or a positive number` }
+    const knownView = await known()
+    const matches = knownView.rows.filter((r) => r.id === id)
+    if (matches.length > 1) return idCollisionRefusal(id, matches)
+    const row = matches[0]
+    if (row === undefined) return { kind: 'error', text: `no rule ${id} in project ${project.slug} — unknown id` }
+    if (row.scope !== 'session') {
+      return { kind: 'error', text: `promote: ${id} is a ${row.scope.toUpperCase()} rule — only a session rule can be promoted` }
+    }
+    const sourceRel = row.sourcePath ?? ''
+    const sourceAbs = sourceRel === '' ? '' : (path.isAbsolute(sourceRel) ? sourceRel : path.join(storeDir, sourceRel))
+    let parsed: ReturnType<typeof parseRuleFile> = null
+    try {
+      parsed = sourceAbs === '' ? null : parseRuleFile(fs.readFileSync(sourceAbs, 'utf8'))
+    } catch { parsed = null }
+    if (parsed === null) {
+      return { kind: 'error', text: `promote: cannot read the source session rule file for ${id}` }
+    }
+    const normalizeBody = (s: string): string => s.toLowerCase().replace(/\s+/g, ' ').trim()
+    const bodyNorm = normalizeBody(parsed.body)
+    const existingProject = new Map<string, string>()
+    for (const r of collectStoreRules(storeDir, io.harnessId)) {
+      if (r.scope === 'project' && normalizeBody(r.body) === bodyNorm) existingProject.set(r.id, r.relPath)
+    }
+    for (const r of collectMirrorRules(mirror, project.projectKey, io.harnessId)) {
+      if (r.scope === 'project' && normalizeBody(r.body) === bodyNorm) existingProject.set(r.id, r.relPath)
+    }
+    if (existingProject.size > 0) {
+      if (existingProject.size === 1) {
+        const existingId = [...existingProject.keys()][0]!
+        return { kind: 'success', text: `project rule ${existingId} already carries this body — promotion is a no-op (no new file); approve it into this machine's core set with: /chapters-rule approve ${existingId}` }
+      }
+      return { kind: 'error', text: `promote refused: this body already resolves to multiple project rules (${[...existingProject.keys()].sort().join(' | ')}) — repair the collision first` }
+    }
+    const rulesDir = path.join(storeDir, 'rules', io.harnessId)
+    let number = nextRuleNumber({ records: io.store.rules(), harnessId: io.harnessId, rulesDir })
+    // Mirror project rules may not have a local registry/disk record yet; still
+    // never allocate an id that already exists in the shared project corpus.
+    for (const r of collectMirrorRules(mirror, project.projectKey, io.harnessId)) {
+      const parsedId = normalizeRuleId(r.id, io.harnessId)
+      if (parsedId !== null && parsedId.harness === io.harnessId) number = Math.max(number, parsedId.number + 1)
+    }
+    const category = row.category.toLowerCase()
+    const title = row.title
+    let rel = rulePath(io.storeRoot, io.harnessId, number, category, title)
+    let abs = path.isAbsolute(rel) ? rel : path.join(cwd, rel)
+    const numberTaken = (n: number): boolean => {
+      const prefix = `${canonicalRuleId(io.harnessId, n).split('/')[1]}-`
+      try { return fs.readdirSync(rulesDir).some((f) => f.startsWith(prefix)) } catch { return false }
+    }
+    for (let hops = 0; (numberTaken(number) || fs.existsSync(abs)) && hops < 200; hops += 1) {
+      number += 1
+      rel = rulePath(io.storeRoot, io.harnessId, number, category, title)
+      abs = path.isAbsolute(rel) ? rel : path.join(cwd, rel)
+    }
+    if (numberTaken(number) || fs.existsSync(abs)) return { kind: 'error', text: `promote refused: could not allocate a free project rule number (200 slots exhausted)` }
+    const newId = canonicalRuleId(io.harnessId, number)
+    const sourceSession = parsed.sourceSession !== '' ? parsed.sourceSession : row.sourceSession
+    const at = parsed.authoredAt !== '' ? parsed.authoredAt : io.now().toISOString()
+    const rec: RuleRecord = {
+      id: newId, projectKey: project.projectKey, number, path: rel,
+      category, title, sourceSession, at: io.now().toISOString(),
+    }
+    try {
+      fs.mkdirSync(path.dirname(abs), { recursive: true })
+      fs.writeFileSync(abs, renderRuleFile({
+        number, category, title, sourceSession, at, body: parsed.body,
+        derivedFrom: parsed.derivedFrom,
+        ...(parsed.basis !== 'human' ? { basis: parsed.basis } : {}),
+        ...(parsed.chapter > 0 ? { chapter: parsed.chapter } : {}),
+      }), { flag: 'wx' })
+      await io.store.putRule(newId, rec)
+    } catch (error) {
+      return { kind: 'error', text: `rule promotion failed: ${String((error as Error)?.message ?? error).slice(0, 160)}` }
+    }
+    await io.syncNow(cwd)
+    return { kind: 'success', text: `promoted session rule ${id} to PROJECT rule ${newId} (proposed, category ${category}) — the session rule is untouched; approve the project rule into this machine's core set with: /chapters-rule approve ${newId} (each machine approves independently)` }
+  }
+
   if (verb === 'list') {
     const all = parts.includes('--all')
     const proposedOnly = parts.includes('--proposed')
@@ -417,7 +501,7 @@ export async function rulesCommand(io: RulesIo, args: string): Promise<RulesRepl
     if (verb === 'approve' && row.scope === 'session' && row.reviewOnly !== true) {
       // §7.1: the session tier does not approve. Promoting it to the shared tier
       // is the human act, and it is a NEW rule file with its own id (§1.3).
-      return { kind: 'error', text: `${id} is a SESSION rule already active for this session tree — there is nothing to approve. To make it bind your team: /chapters-rule add ${row.category} "${row.body.replace(/\s+/g, ' ').slice(0, 160)}"` }
+      return { kind: 'error', text: `${id} is a SESSION rule already active for this session tree — there is nothing to approve. To make it bind your team: /chapters-rule promote ${id} (creates a proposed project rule; approve it per machine)` }
     }
     try {
       // 'approve' is the verb; 'core' is the status — conflating them writes a
