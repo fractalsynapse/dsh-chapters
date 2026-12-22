@@ -581,6 +581,7 @@ export class ChaptersCompactionEngine extends BasicCompactionEngine {
     this.#listenForSignatures()
     this.#listenForRuleCapture()
     this.#listenForFirstTurnPull()
+    this.#listenForEnrichmentWakeup()
     // #601: the host calls this service through a cordis interface PROXY (measured stack:
     // command-compact -> Object.apply -> Proxy.compactNow), and ES private brands throw on a
     // proxy receiver — "Receiver must be an instance of class ChaptersCompactionEngine" —
@@ -589,6 +590,7 @@ export class ChaptersCompactionEngine extends BasicCompactionEngine {
     // without freezing prototype stubs (the engine test seams) or shadowing overrides.
     bindPublicMethods(this)
     ctx.logger?.info?.('dsh-chapters: engine constructed for a mount (signature listener live)')
+    this.#startEnrichment()
   }
 
   /**
@@ -605,6 +607,7 @@ export class ChaptersCompactionEngine extends BasicCompactionEngine {
   private enrichCfg: { enabled: boolean; model: string; trigger: 'afterPush' | 'idle' | 'both' | 'manual'; idleMs: number; batchCap: number; maxTokens?: number; mineRules?: boolean | undefined; mineCap?: number | undefined; rulesAutoActivate?: boolean | undefined; rulesModel?: string | undefined; rulesMiningSliceChars?: number | undefined; rulesMiningInputChars?: number | undefined; rulesMiningMaxTokens?: number | undefined; rulesNearDuplicateThreshold?: number | undefined } =
     { enabled: false, model: '', trigger: 'both', idleMs: 60000, batchCap: 5, mineRules: true, mineCap: 3 }
   private enrichPromise: Promise<EnrichWiring> | null = null
+  private enrichmentStarted = false
   private lastCwd: string | null = null
   private lastSessionId: string | null = null
   private lastRoute: { provider: string; model: string } | null = null
@@ -660,8 +663,8 @@ export class ChaptersCompactionEngine extends BasicCompactionEngine {
       // §7.5 the sink: the realm plane owns disk, identity and the registry, so it
       // writes what the pass mined. Session rules are LOCAL — nothing is armed on
       // the scheduler here, because the pool never carries them.
-      onMinedRules: async ({ sessionId, chapterNumber, humanText, rules, max, autoActivate, nearDuplicateThreshold }) => {
-        const cwd = this.lastCwd ?? undefined
+      onMinedRules: async ({ cwd: minedCwd, sessionId, chapterNumber, humanText, rules, max, autoActivate, nearDuplicateThreshold }) => {
+        const cwd = minedCwd ?? this.lastCwd ?? undefined
         if (cwd === undefined) return { written: 0, stated: 0, inferred: 0, pending: 0 }
         const { store } = await this.store()
         const parentOf = this.ruleParentOf()
@@ -712,6 +715,37 @@ export class ChaptersCompactionEngine extends BasicCompactionEngine {
     return (assembler.blocks() as { type?: string; text?: string }[]).filter((b) => b.type === 'text').map((b) => b.text ?? '').join('')
   }
 
+  /**
+   * #801: a restarted host must arm the enrichment queue without waiting for
+   * compaction or a sync. Construction starts it; the first session event
+   * records the active session and retries if construction could not open the
+   * store yet. The queue's own trigger policy still decides whether manual mode
+   * stays manual.
+   */
+  #listenForEnrichmentWakeup(): void {
+    try {
+      this.ctx.on('session/event', (session: unknown) => {
+        try {
+          const id = (session as { id?: string } | undefined)?.id
+          if (typeof id === 'string' && id !== '') this.lastSessionId = id
+          this.#startEnrichment()
+        } catch { /* wake is advisory */ }
+      })
+    } catch {
+      // L0 ctx without an event bus: the constructor attempt still stands.
+    }
+  }
+
+  #startEnrichment(): void {
+    if (this.enrichmentStarted) return
+    this.enrichmentStarted = true
+    void this.#enrich().then((w) => {
+      w.queue.start()
+    }).catch(() => {
+      this.enrichmentStarted = false
+    })
+  }
+
   /** Capture workspace cwd + routed model at every compaction entry; arm the
    * idle timer (turn activity). Advisory only — never disturbs compaction. */
   #observeRoute(agent: unknown): void {
@@ -719,6 +753,7 @@ export class ChaptersCompactionEngine extends BasicCompactionEngine {
       const session = (agent as { session?: EngineSession & { id: string } }).session
       if (session === undefined) return
       this.lastSessionId = session.id
+      this.#startEnrichment()
       const cwd = (session as unknown as { header?: { cwd?: string } }).header?.cwd
       if (cwd !== undefined) this.lastCwd = cwd
       const cfg = (session as unknown as { requestHeader?: () => { config?: { provider?: string; model?: string } } }).requestHeader?.()?.config

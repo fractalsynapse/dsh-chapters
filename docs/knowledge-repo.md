@@ -1838,6 +1838,36 @@ ordering, receipt index, mining progress), `src/enrich-queue.ts` (chase on minin
 `src/engine.ts` (last-session identity), with focused unit rows and a canonical Chapters-session
 acceptance check. The existing P1 receipt-, dedupe-, and prompt-version semantics are unchanged.
 
+### Amendment 2026-12-22 — a host restart must wake the enrichment queue (#801)
+
+The 0.2.87 field check found that a restarted host still left existing chapters unmined. The
+queue was armed only by `onSyncDone` after a successful sync or by `noteActivity` inside
+`#observeRoute`, and `#observeRoute` only runs from `compactIfNeeded`/`compactNow`. A restart
+with an existing session and no new archive/sync/compaction callback therefore never armed the
+queue; the constructor did not start it and no `session/event` woke it. A startup drain also
+would have lost its rules because the engine's `onMinedRules` used `this.lastCwd` (unset until
+`#observeRoute`) instead of the resolved chapter cwd.
+
+**The contract now.**
+
+- Construction of the chapters compaction engine starts the enrichment queue through a
+  `start()` wake: afterPush/both drains immediately, idle arms the idle timer, and manual stays
+  manual. `enrichmentEnabled: false` remains a pure no-op.
+- The engine registers a `session/event` wakeup listener. The first event records the active
+  session (for priority) and retries the startup wake if construction wiring was not ready; it
+  never runs per-event model calls.
+- The mining sink uses the chapter job's resolved `cwd` (falling back to the last observed cwd
+  only when absent), so a rule mined by the startup drain lands in the correct workspace store.
+- The named regression test `restart: engine construction wakes the enrichment queue and mines a pending session rule`
+  constructs a fresh engine with a pending chapter and asserts the rule and receipt land without
+  any manual reprocess or compaction/sync callback.
+- The no-destructive-migration constraint is unchanged. The live session's earlier manually
+  mined rules are not touched; this is a trigger fix, not a store rewrite.
+
+Implementation surfaces: `src/enrich-queue.ts` (`start()`), `src/engine.ts` (construction wake,
+session-event retry, resolved cwd in the mining sink), with focused unit tests and the site
+rules reference updated.
+
 ---
 
 *Cross-references: invariants and the four invariants — `AGENTS.md`; budget math —

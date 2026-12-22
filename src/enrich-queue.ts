@@ -47,6 +47,8 @@ export interface EnrichQueueDeps {
 }
 
 export interface EnrichQueue {
+  /** a host/engine start: drain immediately for afterPush/both, arm idle for idle; manual stays manual */
+  start: () => void
   /** a sync pass just completed (or any natural idle point) */
   onSyncDone: (reason: string) => void
   /** archive activity happened — resets the idle timer */
@@ -182,6 +184,19 @@ export function createEnrichQueue(deps: EnrichQueueDeps): EnrichQueue {
   }
 
   return {
+    start: () => {
+      if (!deps.enabled) return
+      if (deps.trigger === 'afterPush' || deps.trigger === 'both') {
+        deps.log('enrichment scheduled after host start')
+        void drain()
+        return
+      }
+      if (deps.trigger === 'idle') {
+        deps.log('enrichment idle scheduled after host start')
+        idleTimer?.cancel()
+        idleTimer = setTimer(() => { void drain() }, deps.idleMs)
+      }
+    },
     onSyncDone: (reason) => {
       if (!deps.enabled) return
       if (deps.trigger === 'afterPush' || deps.trigger === 'both') {
