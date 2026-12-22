@@ -1868,6 +1868,165 @@ Implementation surfaces: `src/enrich-queue.ts` (`start()`), `src/engine.ts` (con
 session-event retry, resolved cwd in the mining sink), with focused unit tests and the site
 rules reference updated.
 
+### Amendment 2026-12-22 — shared project-rule ratification: opt-in pool-approved policy (#803)
+
+**Status: design only.** This amendment defines a proposed opt-in mechanism. It adds no code,
+no runtime behavior, no schema execution, and no store migration. The current per-machine
+approval boundary (§7.2, §11.3) remains the default until a separate implementation issue lands.
+
+The project tier already syncs rule files, but approval is a machine-local curation fact: each
+machine's human approves independently. That is the right default for untrusted or disconnected
+machines, but it does not let an architect approve a project rule once for the whole team. This
+design adds a shared **ratification ledger** for teams that opt into pool-approved policy.
+
+#### Opt-in and pool scope
+
+- Shared ratification is off by default. A project pool opts in through a documented pool-level
+  policy setting (`projectRuleRatification: shared`; default `local`). In `local` mode the current
+  per-machine behavior and ledger-ignoring behavior are unchanged.
+- The ledger belongs to exactly one shared project pool, identified by the pool's existing
+  `projectKey` and canonical remote. All sessions and instances syncing that pool see the same
+  ledger. Records never travel across projects, and session-tier rules are never ratifiable.
+- If a pool is shared across teams, environments or customers, its ratification is shared by all
+  of them. Separate policy domains require separate pools; there is no implicit per-harness or
+  per-environment sub-scope in a shared record.
+- In `shared` mode, project-tier activation comes from the shared ledger, not from local
+  `rule-status: core` approval facts. Existing local approval facts remain local data for audit
+  and are reported as legacy/local facts; they do not silently become shared approvals. Returning
+  a pool to `local` mode restores the existing local behavior without rewriting either store.
+  Session rules and their activation are unchanged.
+
+#### Append-only ledger records
+
+The ledger is a single append-only JSONL file in the project pool (proposed path:
+`rules/<projectKey>/ratifications.jsonl`). Rule files remain write-once; a record never edits or
+deletes a rule file.
+
+Each immutable record carries at least:
+
+- `v`: record schema version (`1`);
+- `recordId`: SHA-256 of the canonical JSON of the record's other fields, so changing any field
+  changes the record identity;
+- `projectKey`: the pool whose policy is being ratified;
+- `ruleId`: the full `<harnessId>/<number>` id of a project-tier rule;
+- `ruleSha256`: the canonical content hash of that rule (the same provenance hash the rule writer
+  binds); an approval applies only while both id and hash match;
+- `decision`: `ratify` or `revoke`;
+- `mode`: `advisory` or `binding` (required on `ratify`, never inferred);
+- `supersedes`: the record ids this record explicitly replaces (empty for a first ratification);
+- `approver`: the human identity recorded by the pool's authority mechanism (provider account,
+  commit author/signature and merge identity as available);
+- `authority`: the authority mechanism and evidence used (for example `codeowners` plus the
+  protected-branch merge commit);
+- `at`: an informational UTC timestamp, never used to order or resolve records;
+- `reason`: a short human rationale.
+
+Records are append-only. A merge that would delete, reorder or rewrite an existing record is
+invalid; the reader reports a malformed ledger rather than inventing an order.
+
+#### Human approver authority
+
+- Ratification and shared revocation are human-only commands. The proposed shared verbs are
+  `/chapters-rule ratify <rule-id> --advisory|--binding [--reason ...]` and
+  `/chapters-rule revoke --shared <rule-id> [--reason ...]`. There is no model-visible tool for
+  either; `chapters_rule_propose` and `/chapters-rule promote` remain proposal writers only.
+- Authority is the **pool/repository's** authority: a protected branch plus CODEOWNERS or the
+  provider's maintainer-review equivalent for a Git pool, or the provider's equivalent owner
+  control for a non-Git pool. A machine `harnessId` alone is never authority.
+- A record is effective only when it is present in the pool's authoritative history and its
+  authority metadata can be checked. A record created on a local branch or awaiting review is
+  reported as pending/unratified until merged. If the pool has no configured authority gate, the
+  reader reports shared approval as unverified/ineffective rather than trusting the record.
+- The plugin records the approver and authority evidence, but the repository's protected-branch
+  review is the human gate. An agent can never approve, ratify or revoke a shared record.
+
+#### Advisory and binding semantics
+
+- **Advisory**: a valid ratification makes the project rule effective as `core` on every machine
+  in the pool by default. A machine's human may record a **local exception** (proposed human-only
+  verb `/chapters-rule except <rule-id> --reason ...`); the exception applies only to that machine,
+  is never uploaded as a shared record, and is surfaced in `chapters_rules`, `/chapters-rule
+  active` and the rebuilt head as locally excepted. The rule is still governed by the normal
+  relevance/display/token selection for advisory rules.
+- **Binding**: a valid ratification makes the project rule effective as `core` on every machine in
+  the pool. A normal local `revoke` or local exception cannot remove a binding rule. A binding
+  rule may be locally suppressed only through an **audited override** (proposed human-only verb
+  `/chapters-rule override <rule-id> --reason ... --until <time>`), and only when the project pool
+  policy explicitly sets `allowLocalOverride: true` for binding rules; that setting defaults to
+  `false`. An audit record is machine-local, must carry a reason and a bounded expiry, is surfaced
+  in the head/status as an active override, and never modifies the shared ledger or another
+  machine. Expired overrides remain recorded but inert.
+- Local exceptions and overrides bind to the ratification `recordId`, rule id and content hash.
+  They cannot revoke shared ratification and remain local facts. Changing advisory/binding mode
+  requires a new shared ratification record.
+- Session rules continue to refine and add, but never override a project rule (§7.7). A local
+  exception/override affects only the machine's project-tier view; it does not make a session rule
+  project policy.
+
+#### Effective state, conflicts and offline sync
+
+- Effective state is derived from the append-only records using `supersedes`, not timestamps:
+  a rule has an effective ratification only when exactly one terminal `ratify` record remains
+  (no later record supersedes it), its `ruleSha256` matches the current rule content, and its rule
+  file exists as a project rule. `supersedes` forms a directed graph; multiple terminal records
+  or a cycle are a **conflict**, and an unknown/invalid superseded record is a malformed-ledger
+  diagnostic.
+- Conflicting terminal records (for example two offline ratifications or a concurrent ratify and
+  revoke) leave the rule **unresolved and inactive**; the head and `/chapters-rule active` name
+  every conflicting record id and rule id. They never silently choose the newest timestamp or the
+  last synced record. A human resolves the conflict by appending a new `ratify`/`revoke` record
+  whose `supersedes` lists all conflicting terminal records.
+- Offline a machine uses only its last synced ledger snapshot. It reports the snapshot's pool
+  revision/age as a staleness diagnostic, does not infer unseen records, and does not turn local
+  exceptions/overrides into shared approvals. When sync resumes it recomputes the terminal state
+  deterministically from the merged ledger; any merge conflict is reported as above rather than
+  resolved by last-writer-wins.
+- A rule whose content hash does not match a ratification is inactive under that record and is
+  reported as hash-mismatched. Because rule files are write-once, a changed rule needs a new rule
+  id and a new ratification; existing records are never rewritten.
+
+#### Revocation
+
+A shared revocation is an appended `revoke` record that supersedes the active `ratify` record for
+the same rule id. It is human-only and authority-gated like ratification. Once merged and synced,
+the rule leaves the effective project `core` set on every machine in the pool; the rule file and
+ledger history remain intact. Re-activation requires a new human `ratify` record superseding the
+revocation. Local exceptions/overrides tied to the revoked `recordId` become inert; no local or
+session approval can reactivate a revoked project rule on its own.
+
+#### Reserved display/token budget and refused-with-numbers
+
+Binding rules are team policy and must not disappear because of relevance ranking or a normal
+display cap:
+
+- The shared-mode head builder reserves project-tier display slots and token budget for **all
+  active binding project rules** before selecting pinned, advisory project and session rules.
+  Binding rules are ordered by category and canonical id; ordinary relevance/pinned selection
+  never drops them. Advisory and session rules use the remaining slots/token budget with the
+  existing withheld counts.
+- If the active binding set exceeds the configured project display cap (`projectRulesDisplayCap`)
+  or the rules token budget (`coreRulesBudgetTokens`), the builder returns a
+  **binding-rules refusal** carrying every binding rule's id, category, token cost, total and the
+  configured cap/budget. It never silently caps, truncates or omits a binding rule. The refusal is
+  a loud operator-facing/warning path, not a normal withheld count; the project must raise the
+  limits or revoke/supersede a binding rule.
+- `/chapters-rule active` and `chapters_rules` must expose binding status, local overrides and
+  exceptions, and the same refusal/conflict diagnostics. Explicit `scope`/`category` queries may
+  narrow what is returned, but must state how many active binding rules the filter excluded; a
+  default cap or relevance score can never hide one silently.
+
+#### Local-mode compatibility and non-goals
+
+- Local mode remains the default and keeps the existing per-machine approval semantics, including
+  `/chapters-rule approve` and local curation facts. Shared mode is explicit, opt-in, and does not
+  rewrite rule files, local curation facts or live stores; no migration is performed automatically.
+- This design does not share session rules, does not permit model-authored ratification, does not
+  add automatic promotion of session rules, and does not change the existing precedence of
+  project rules over session rules.
+- Implementation and tests are explicitly out of scope for this docs-only amendment. A later
+  issue must add cross-machine synced-approval, revocation, conflict/offline, authority, legacy
+  local-fact and binding-budget/refusal tests before shared mode can ship.
+
 ---
 
 *Cross-references: invariants and the four invariants — `AGENTS.md`; budget math —
