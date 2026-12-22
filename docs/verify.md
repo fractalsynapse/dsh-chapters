@@ -519,11 +519,15 @@ suppressions, 2 written, 0 capped; receipt `rules-mine-v1` under
 deliberate near-duplicate rerun recorded `nearDuplicateSameTree=1, written=1`. Dedupe outcomes:
 same-tree/project exact and near matches suppress, other-tree matches do not (P0/P1 rows); ID
 uniqueness: four-digit parsing, duplicate-id refusal and journaled migration covered by P0 rows,
-with P2 promotion allocating past local and mirror numbers; visible-rule coverage: P2 live tool
+with P2 promotion allocating past local and mirror numbers; a fresh read-only dry-run over this
+workspace's live `.dsh-chapters` on the P2 head reported 1 colliding id (`dev2/1000`) across 4,326
+files, 4,325 files that would be renumbered, 0 out-of-scope collisions, 0 ambiguous facts, and no
+migration directory created (migration was not applied). Visible-rule coverage: P2 live tool
 journeys above (1/1 shown with 4/2 withheld at `limit:1`; session test rule 101 rendered and the
 promoted/approved project rule 206 became core). P0/P1 CI was also refreshed with the shared edge
-coverage rows and their enrich tape re-records; P0's acceptance job is rerun after the P1/P2 runs
-so the tape-replay runner is not contended.
+coverage rows and their enrich tape re-records: P0 run `50992797751` and P1 run `50992936407` are
+green on typecheck/coverage and acceptance, as is P2 run `50992992206` (all green before this
+docs-only verification update).
 
 ## The Cache Metric, Before You Trust a Number
 
