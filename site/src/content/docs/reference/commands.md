@@ -152,6 +152,7 @@ The session tier and the audit surface, so automatic capture is never opaque
 /chapters-rule pin <id> | unpin <id>                       # the always-rendered class (human-set only)
 /chapters-rule model [<provider/model> | clear]            # a dedicated model for mining; costs one call per chapter
 /chapters-rule conflicts                                  # report contradictory pairs — never edits a rule
+/chapters-rule migrate-ids [apply|rollback <migration-id>] # operator repair for collided session-rule ids
 /chapters-reply last                                # the last recorded command reply — the dock row's channel (#590); human commands are recorded, the bar's own state pulls are not
 /chapters-rule reprocess [n]                        # HUMAN REPAIR ONLY (#578): re-run RULE MINING across every
                                       # existing transcript chapter through the resolved mining route — annotations
@@ -164,6 +165,15 @@ zero model tokens, active for your session tree, exactly the words you wrote. It
 **not** a command: nothing to remember, no review step before it takes effect. Everything the model
 mines instead is labelled `stated` or `inferred` in the head, so the two paths are never confused.
 See [Rules & governance](/knowledge/rules/).
+
+`/chapters-rule migrate-ids` is the human-only P0 repair for duplicate local session-rule ids
+(#784). With no argument it is a read-only dry-run over `<store>/rules/**`: it prints the survivor,
+each old→new id/path mapping, and any out-of-scope project collisions. `apply` acquires the migration
+lock, quarantines originals under `<store>/rule-migrations/<id>/quarantine/`, writes journaled
+successors under fresh numbers, and refuses while an incomplete journal exists. `rollback <id>`
+verifies every recorded hash before restoring originals and refuses changed files. Colliding ids in
+`list`, `view`, `approve`, `revoke`, `pin`, `chapters_rules`, or a rebuilt head fail loudly instead
+of silently selecting one file.
 
 ## The deterministic door: `/chapters-fork [messageSeq] [title]` and `/chapters-continue [messageSeq] [title]`
 

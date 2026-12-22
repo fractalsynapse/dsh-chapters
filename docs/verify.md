@@ -356,6 +356,26 @@ three consecutive combined runs since then are 800 pass / 0 fail. Lesson for the
 repo's own style: a pre-existing failure is still a failure.
 Ledger on this branch: **93.16% statements / 85.53% branches / 90.01% functions** — the gate holds.
 
+## Rules Identity and Capture Scope — P0 (#784)
+
+**SPEC rows.** These are the deterministic acceptance rows for Amendment 2026-12-21 (record §15).
+Live host/dev-instance journey evidence for the new operator verb is a separate claim and is not
+asserted by this table.
+
+| Row | Claim | Status | Evidence |
+|---|---|---|---|
+| P0-1 | Marker and mined session capture dedupe only against the target's activation tree (self/ancestor), while project-tier body dedupe stays global | ✅ deterministic | `session-rules.test.ts` rows *session marker capture — identical body in an unrelated/same/ancestor session tree*; `rules-mining.test.ts` rows *mined session capture — identical body in an unrelated/same/ancestor session tree* and *session capture — project-scoped body dedupe remains global across session trees* |
+| P0-2 | An unresolved or truncated ancestry walk falls back to own-session dedupe and reports it; it never suppresses against an unseen tree | ✅ deterministic | `session-rules.test.ts` *session capture — unresolved or truncated ancestry dedupes only against the own session* |
+| P0-3 | Rule numbers and ids accept arbitrary digit lengths and canonicalize (no 3-digit ceiling), including command resolution and allocation | ✅ deterministic | `session-rules.test.ts` *rule numbering — four-digit / five-digit numbers allocate and parse without reuse*; `rules-commands.test.ts` *rule id parsing — four- and five-digit ids canonicalize in command resolution* |
+| P0-4 | Duplicate ids are retained by collection and fail loudly on every single-id/read surface; no Map overwrite | ✅ deterministic | `rules.test.ts` *rule id collision — collection reports the id and all paths without overwriting*; `rules-commands.test.ts` *list shows every colliding row and a collision error* and *view/approve/revoke/pin refuse an ambiguous id*; `rules-doors.test.ts` *chapters_rules and the rebuilt head refuse the ambiguous set* |
+| P0-5 | The local session-rule migration is dry-runnable/read-only, journals apply, quarantines originals, writes unique successors, is idempotent, and rolls back only verified hashes; ambiguous facts and project-scoped collisions refuse apply | ✅ deterministic + live-store dry-run | `rule-migration.test.ts` (seven rows); a read-only plan over this workspace's live `.dsh-chapters` reported 4,257 colliding `1000-*` files, 4,256 files to renumber (`dev2/1001`…`dev2/5256`), 0 out-of-scope collisions, 0 ambiguous facts, and created no migration directory |
+| P0-6 | The default annotation mining contract matches Amendment 2026-10-21: inference allowed, quote optional, quote check classifies and `rulesAutoActivate` authorizes | ✅ deterministic | `rules-mining.test.ts` *annotation mining contract — prompt allows inference and an optional quote* and *a quote-less inferred rule parses and is labelled inferred*; existing quote/reversal rows remain green |
+| P0-7 | Candidate checks and relevant suites | ✅ observed with stated limits | `npm run typecheck`, `typecheck:client`, `build` green; unit suite 1740 tests / 1739 pass / 0 fail / 1 todo; non-live integration 201/201 pass; full `npm test` 1940/1945 executed pass, 5 failures are `treedx-live.test.ts` because the configured TreeDX at `127.0.0.1:4000` is unreachable; `typecheck:e2e` remains red in untouched e2e files; `corpus:check` passes with its build-stamp advisory |
+
+Remaining P0 gap at commit: no live host/browser journey for `/chapters-rule migrate-ids` or the new
+collision surfaces has been run yet; the deterministic suites and the exact-candidate build are the
+current evidence. The live workspace store was not migrated (only read by the dry-run plan).
+
 ## The Cache Metric, Before You Trust a Number
 
 `usage.inputTokens` is the **uncached delta** and `usage.cacheReadTokens` is the cached prefix, so:

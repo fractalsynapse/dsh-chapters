@@ -84,7 +84,8 @@ damage).
   (dedicated `rules.model` when set, riding the annotation call otherwise), and
   `/chapters-rule reprocess [n]` (#578) re-runs rule mining ALONE across every existing chapter —
   the human repair verb for "the model setting changed and I want the corpus re-observed", never
-  touching annotations, dedupe-gated against what disk already holds. It runs *after* a
+  touching annotations, with body dedupe scoped to the target session's activation tree (project-tier
+  body dedupe stays global). It runs *after* a
   chapter is archived, so a mined rule arrives at the next boundary, not mid-turn — the local model server is single-slot and per-turn work would queue against your
   own conversation. **A mined rule governs your session tree as soon as it is written.** It does
   not need to have been said by you first; that was an earlier design and it was dropped, because
@@ -105,6 +106,18 @@ you, who can revoke it in one command.
 Two caps bound the damage regardless: at most 3 mined rules per chapter, and a per-tier display
 cap on how many rules any head shows (with the withheld count announced, so you always know the
 ceiling is what limited it, not the store running dry).
+
+### Duplicate ids fail loudly, and the operator migration is journaled
+
+A rule id is `<harness>/<number>`, and the number is not limited to three digits (`001`…`999`, then
+`1000`, `12345`, …). Two distinct rule files resolving to one id are a collision, never a
+last-write-wins map: `chapters_rules` and a rebuilt head refuse the ambiguous set, `view`, `approve`,
+`revoke` and `pin` refuse the ambiguous id, and `/chapters-rule list` shows every colliding row plus
+a `RULE ID COLLISION` error. The human-only `/chapters-rule migrate-ids` dry-run prints the planned
+renumbering without writing anything; `apply` quarantines every original, writes a fresh-numbered
+successor, and journals each step; `rollback <migration-id>` verifies hashes before restoring the
+original bytes. Project/shared-pool collisions are reported but never rewritten by this local
+migration.
 
 ### Ancestry crosses the delegation edge
 
