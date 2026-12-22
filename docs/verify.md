@@ -1187,3 +1187,13 @@ the running 0.2.86 process. A live browser acceptance row
 (`tests/e2e/model-activities-live.spec.ts`) is added for automatic session-rule capture, but it
 could not execute in this workspace because the e2e boot's ambient route resolved `local` without
 `LOCAL_API_KEY` (the direct live proof above used the real provider route instead).
+
+**0.2.87 session-rule fix release (2026-12-22).** Forward patch from `staging` (`8c95c98`,
+PR #796) to `main`: active-session priority in the enrichment/rule-mining queue, annotation-
+independent mining eligibility, mining-progress chase, and active-session capture. Version
+carriers move together to `0.2.87`; model-facing bytes are unchanged (`promptAnchor
+c4fdb3032399cb5b`, build hash `ac58abefcaada8c6`). The acceptance evidence above remains the
+basis: actual `session-57f3…` chapters on an isolated copy, real hosted
+`qwen-token-plan/deepseek-v4.1-flash-1214`, 4 receipts, 12 active session rules, and a rendered
+rules block. The live `.dsh-chapters` store remains unmigrated; release CI, tarball verification
+and publication evidence are recorded on #797.
