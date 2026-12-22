@@ -8,6 +8,31 @@ Releases publish automatically from a bare-semver tag. Since **#261** the publis
 
 **And one dead VERSION, distinct from the dead tags: 0.2.20** reached the registry via a manual `npm publish` from a stale working tree — manifest `0.2.20`, bundled `lib/version.js` still `0.2.18`. Versions, like tags, are forever; it is deprecated, and the release workflow now verifies every published tarball agrees with its tag before the run may pass, while `prepublishOnly: npm run build` makes the stale-tree failure mode unreachable locally. **Three dead tags, for the record: 0.2.17** (cut mid-migration; the old trusted-publisher binding 404'd it), **0.2.18** (token fix landed, the PUT became authorized — the transparency log then rejected its own earlier entry, which no re-run of the same commit escapes), and **0.2.19** (nothing reached the registry at all: a plain-scalar colon in the release workflow's own text poisoned GitHub's parse — zero jobs. The class is now gated: every CI run parses every workflow file as its first step, because a landmine that only explodes on a tag trigger costs one discovery per number). Pushed tags are immutable; each names its commit forever and the ship steps around them. 0.1.0, the one manual ship, predates attestation.
 
+### 0.2.87 — 2026-12-22 · active-session rule capture: your chapters mine first (#795)
+
+A forward patch for the session-rule defect found on 0.2.86. A live Chapters session with
+archived chapters could show no session rules while the global enrichment queue worked through
+older pending chapters, because a chapter already annotated by the current model was not eligible
+for rule mining without a mining receipt and the active session sat last in store order.
+
+- The enrichment/rule-mining queue now considers the **active session's chapters first**; when no
+  active session is known it falls back to newest-first session order. The batch cap and
+  idempotency keys are unchanged.
+- Rule mining is eligible independently of annotation freshness: a chapter with a current
+  annotation but no current mining receipt is still mined. Fresh receipts still skip; changed
+  chapter, model or prompt version re-mines. Plan directives are never mined.
+- Mining progress keeps the queue chase alive even when the annotation half fails, so a bad
+  annotation cannot starve the remaining chapters.
+- The engine records the active session at compaction/checkpoint time for the queue.
+
+Accepted on an own-session-shaped live proof: the actual four chapters of `session-57f3f89e-
+efd0-4cfb-95d2-1fc9d3fab9e0`, a real hosted `qwen-token-plan/deepseek-v4.1-flash-1214` model and
+an isolated copy of the live registry produced 12 active session rules, 4 mining receipts and a
+rendered rules block with stated/inferred warrants, with the live store untouched. Regression
+rows cover active-session priority over an older failing head, newest-first fallback,
+annotated-without-receipt mining and idempotence, queue progress, and the real write-and-render
+integration. Details remain in `docs/verify.md` and #795.
+
 ### 0.2.86 — 2026-12-22 · rules generation correctness, yield, and visibility (P0–P2) (#784, #785, #786)
 
 Rules get a correctness pass, a dedicated mining call with receipts, and a readable,
