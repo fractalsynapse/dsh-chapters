@@ -201,3 +201,48 @@ test('#50 §7.8 the assembly door with NO linked project still shows and names t
     assert.match(r.note ?? '', /no linked project/, r.note ?? '')
   } finally { f.dispose() }
 })
+
+test('rule id collision — chapters_rules and the rebuilt head refuse the ambiguous set', async () => {
+  const f = fixture()
+  try {
+    const sdir = path.join(f.storeDir, 'rules', 'hD')
+    for (const [slug, body] of [['first', 'The first collided rule body.'], ['second', 'The second collided rule body.']] as const) {
+      fs.writeFileSync(path.join(sdir, `050-general-${slug}.md`), renderRuleFile({
+        number: 50, category: 'general', title: slug, sourceSession: 'sess-d', at: '2026-10-20',
+        body: `${body}\n`, scope: 'session', session: 'sess-d', derivedFrom: 'model',
+      }))
+    }
+    const built = await renderRulesBlock({
+      ...base, mirrorDir: f.mirrorDir, storeDir: f.storeDir, includeSession: true, store: storeLike, sessionId: 'sess-d',
+    })
+    assert.equal(built.kind, 'collision', JSON.stringify(built))
+    assert.match(built.reason, /rule id collision: hD\/050/)
+    assert.match(built.reason, /rules\/hD\/050-general-first\.md/)
+    assert.match(built.reason, /rules\/hD\/050-general-second\.md/)
+
+    const project = { projectKey: 'PKD', slug: 's', remote: 'x', harnessId: 'hD', linkedAt: 'l', cwd: f.cwd }
+    const rules = new Map<string, RuleRecord>()
+    const store = {
+      get: async (id: string) => ({ parentSession: id === 'sess-d' ? 'sess-parent' : null, rootSession: 'r', collections: [], chapters: [], reservations: {}, plans: {}, finalized: {}, nextChapterNumber: 1, nextPlanNumber: 1 }),
+      put: async () => {},
+      projects: () => [[project.projectKey, project]] as Iterable<[string, typeof project]>,
+      sessions: () => [].entries(),
+      getSetting: () => undefined, putSetting: async () => {},
+      rules: () => rules.entries(), getRule: (id: string) => rules.get(id),
+      putRule: async (id: string, v: RuleRecord) => { rules.set(id, v) },
+    }
+    const ctx = { get: () => undefined, sessionProjections: { stateOf: () => undefined }, logger: { warn: () => {} } }
+    const config = {
+      artifactStoreRoot: '.dsh-chapters', chapterTokenTarget: 8000, toolResultDeferFloorTokens: 200,
+      continuationBudgetRatio: 0.25, fallbackPreset: 'chapters', harnessId: 'hD', coreRulesBudgetTokens: 1200,
+      scheduler: { schedule: () => {}, run: async () => ({}), pullFor: async () => ({ ok: true, detail: '' }), hasPending: () => false, drain: async () => {} },
+    }
+    const tools = buildChaptersTools(ctx as never, store as never, config as never)
+    const caller = { id: 'sess-d', session: { id: 'sess-d', header: { cwd: f.cwd }, snapshotEvents: () => [] } }
+    const r = await tools.chaptersRules.execute({ query: 'anything at all here' }, { agent: caller } as never) as { ok: boolean; error?: string; text?: string }
+    assert.equal(r.ok, false)
+    assert.match(r.error ?? '', /rule id collision: hD\/050/)
+    assert.match(r.error ?? '', /050-general-first\.md/)
+    assert.match(r.error ?? '', /050-general-second\.md/)
+  } finally { f.dispose() }
+})

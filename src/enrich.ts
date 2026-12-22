@@ -29,7 +29,8 @@ export interface EnrichResult {
    * old three-field shape still validates, so every existing stub, fake and tape
    * keeps passing. Each entry carries the human's own words as `quote`, and the
    * quote is what gates activation (`session-rules.quoteIsHuman`) — the pass may
-   * PROPOSE a standing order, it may not make one on inference alone.
+   * classify a warrant as stated/inferred; activation is `rulesAutoActivate`'s
+   * policy (Amendment 2026-10-21), never a quote gate.
    */
   rules: MinedRuleOut[]
 }
@@ -94,13 +95,15 @@ const INSTRUCTION =
   + 'Reply with ONLY one JSON object, no prose, no code fences, shaped exactly: '
   + '{"title": "<one descriptive sentence, <=120 chars>", '
   + '"summary": "<a DETAILED summary — one to three paragraphs capturing the decisions made, findings established, state changed, and threads left open, written for a reader who must direct future work from this chapter alone>", '
-  + '"topics": ["<lowercase short labels, 3 to 10>"], "rules": [{"text": "<one imperative standing instruction>", "category": "<short slug>", "quote": "<the user\u0027s own words verbatim>"}]}. '
+  + '"topics": ["<lowercase short labels, 3 to 10>"], "rules": [{"text": "<one imperative, generalizable standing instruction>", "category": "<short slug>", "basis": "<stated|inferred>", "quote": "<a short verbatim phrase from the material, or empty>"}]}. '
   + 'Topics are semantic labels (concepts, not file paths). Base everything strictly on the material below.\n'
-  + 'rules is OPTIONAL and for durable steering only: a convention, invariant or pitfall the USER stated '
-  + 'that should keep applying to future work in this project (e.g. "run the tape replay before tagging"). '
-  + 'Do NOT report one-off task details, preferences about this chapter only, or anything you inferred. '
-  + 'Every rule MUST quote the user\u0027s own words verbatim in "quote"; if no rule is backed by a literal user '
-  + 'sentence, omit "rules" or send []. At most 3. They are reviewed and usually invisible to the model that wrote them.'
+  + 'rules is OPTIONAL and for durable steering only: a convention, invariant or pitfall that should keep '
+  + 'applying to future work in this project (e.g. "run the tape replay before tagging"). Infer what the '
+  + 'material implies even when nobody spelled it out — a convention, an invariant, a trap that bit this work '
+  + 'and will bite again — but each rule must GENERALIZE beyond this chapter: a one-off task detail is not a '
+  + 'rule. `basis` is stated when a human sentence in the material backs it, inferred when you judged it. '
+  + '`quote` is optional: a short verbatim phrase when one exists, or empty for an inferred rule. At most 3; '
+  + 'send [] when nothing durable applies. Do not restate the chapter\u2019s contents.'
 
 /** cap a piece of the slice; truncation is EXPLICIT, never silent. */
 function cap(text: string, n: number): string {
@@ -193,14 +196,15 @@ export function parseEnrichResult(text: string): EnrichResult | null {
     for (const raw of o.rules) {
       if (typeof raw !== 'object' || raw === null) continue
       const r = raw as Record<string, unknown>
-      if (typeof r.text !== 'string' || typeof r.quote !== 'string') continue
+      if (typeof r.text !== 'string') continue
       const text = r.text.trim()
-      const quote = r.quote.trim().replace(/^["'`]+|["'`]+$/g, '')
-      if (text.length < RULE_TEXT_MIN || text.length > RULE_TEXT_CAP * 3 || quote.length === 0) continue
+      const quote = typeof r.quote === 'string' ? r.quote.trim().replace(/^["'`]+|["'`]+$/g, '') : ''
+      if (text.length < RULE_TEXT_MIN || text.length > RULE_TEXT_CAP * 3) continue
       const category = typeof r.category === 'string'
         ? r.category.trim().toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 24)
         : ''
-      rules.push({ text: text.slice(0, RULE_TEXT_CAP), category, quote: quote.slice(0, RULE_QUOTE_CAP) })
+      const basis = r.basis === 'stated' ? 'stated' : 'inferred'
+      rules.push({ text: text.slice(0, RULE_TEXT_CAP), category, quote: quote.slice(0, RULE_QUOTE_CAP), basis })
       if (rules.length >= RULE_MAX) break
     }
   }
