@@ -1799,6 +1799,45 @@ command/rule references; run the exact-candidate typecheck/build and focused + f
 integration checks; record the deterministic evidence and an applicable dev-instance journey in
 `docs/verify.md`. Until then P2 behavior is not verified.
 
+### Amendment 2026-12-22 — a chapters session must get session rules: active-session priority and annotation-independent mining (#795)
+
+Accepted from the maintainer's live defect report on 0.2.86: this Chapters session
+(`session-57f3f89e-efd0-4cfb-95d2-1fc9d3fab9e0`) has four archived chapters and had zero active
+session rules. The store carried 3,320 annotation-pending chapters across 36 sessions; the current
+session was last in registry iteration and 3,316 pending chapters preceded it. The enrichment queue
+walked insertion order (`store.sessions()`), and rule mining ran only inside the annotation ladder:
+an already-annotated chapter without a mining receipt was never selected. The queue's last state
+was a failing chapter (`enrichment skipped …: error`). The tests that shipped P1 proved an isolated
+mining call; they did not prove that a real Chapters session with chapters receives session rules.
+
+**The contract now.**
+
+- **Active session first.** The enrichment/rule-mining queue considers the active session's
+  chapters before unrelated pending work. When no active session is known, sessions are considered
+  newest first (reverse insertion order), so a just-used session cannot sit under a long historical
+  backlog. This changes order only; the batch cap and idempotency keys stay.
+- **Mining is independent of annotation freshness.** A chapter that needs rule mining because it
+  has no current mining receipt is eligible even when its annotation is already current for the
+  configured model. A fresh receipt still skips the call; changed chapter/model/prompt-version
+  inputs re-mine. Rule mining remains a separate bounded call, never joined to annotation output.
+- **Failure does not starve the rest.** A failing or skipped chapter is reported, and the queue
+  continues to process distinct eligible chapters. A queue pass that makes mining progress schedules
+  the next pass even when the annotation half did not complete, so an annotation failure cannot
+  prevent session rules from landing. A broken route still stops the chase boundedly.
+- **Acceptance is live and session-shaped.** A Chapters session with archived chapters must obtain
+  active session-tier rules automatically — no project approval and no manual `/chapters-rule
+  reprocess` — and they must be visible through `chapters_rules(scope=session)` and the rebuilt
+  head. This must be proven on a real Chapters session/rig with older pending work and a failing
+  chapter present, not only by an isolated unit fake. The live own-session-shaped acceptance is
+  recorded in `docs/verify.md`; project-rule approval is not required for session rules.
+- **No store rewrite.** The fix does not migrate, renumber, or destructively edit the live
+  `.dsh-chapters` store; mining writes only ordinary session-rule files and receipts.
+
+Implementation surfaces: `src/enrich-wire.ts` (pending eligibility, active-session/newest-first
+ordering, receipt index, mining progress), `src/enrich-queue.ts` (chase on mining progress),
+`src/engine.ts` (last-session identity), with focused unit rows and a canonical Chapters-session
+acceptance check. The existing P1 receipt-, dedupe-, and prompt-version semantics are unchanged.
+
 ---
 
 *Cross-references: invariants and the four invariants — `AGENTS.md`; budget math —
