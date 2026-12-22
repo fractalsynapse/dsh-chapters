@@ -606,6 +606,7 @@ export class ChaptersCompactionEngine extends BasicCompactionEngine {
     { enabled: false, model: '', trigger: 'both', idleMs: 60000, batchCap: 5, mineRules: true, mineCap: 3 }
   private enrichPromise: Promise<EnrichWiring> | null = null
   private lastCwd: string | null = null
+  private lastSessionId: string | null = null
   private lastRoute: { provider: string; model: string } | null = null
   // The window the ADAPTER last reported for this route (#143). Cached rather than re-resolved so a note can carry a
   // measured number; `null` means no model info has been resolved yet, and the note prints `?` — an honest abstention
@@ -649,6 +650,7 @@ export class ChaptersCompactionEngine extends BasicCompactionEngine {
       config: this.enrichCfg,
       storeRoot: (cwd) => resolveStoreRoot(cwd, this.chaptersConfig.artifactStoreRoot),
       harnessId: () => (this.ruleCfg.harnessId !== '' ? this.ruleCfg.harnessId : hostname()),
+      activeSessionId: () => this.lastSessionId ?? undefined,
       fetch: async (prompt, route, opts) => {
         const r = route ?? this.lastRoute
         if (r === null || r.provider === '' || r.model === '') throw new Error('no auxiliary route yet')
@@ -716,6 +718,7 @@ export class ChaptersCompactionEngine extends BasicCompactionEngine {
     try {
       const session = (agent as { session?: EngineSession & { id: string } }).session
       if (session === undefined) return
+      this.lastSessionId = session.id
       const cwd = (session as unknown as { header?: { cwd?: string } }).header?.cwd
       if (cwd !== undefined) this.lastCwd = cwd
       const cfg = (session as unknown as { requestHeader?: () => { config?: { provider?: string; model?: string } } }).requestHeader?.()?.config
@@ -1416,6 +1419,7 @@ export class ChaptersCompactionEngine extends BasicCompactionEngine {
   async #rulesForCheckpoint(session: EngineSession): Promise<string | null> {
     const cwd = (session as { header?: { cwd?: string } }).header?.cwd
     if (cwd === undefined || cwd === '') return null
+    this.lastSessionId = session.id
     const { store } = await this.store()
     const harness = this.ruleCfg.harnessId !== '' ? this.ruleCfg.harnessId : hostname()
     const project = projectForCwd(store.projects(), cwd)

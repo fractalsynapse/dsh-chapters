@@ -126,6 +126,8 @@ export interface EnrichWiringDeps {
   /** P1 #785: machine-local store root + harness for mining receipts. Defaults: `<cwd>/.dsh-chapters`, `host`. */
   storeRoot?: ((cwd: string) => string) | undefined
   harnessId?: string | (() => string) | undefined
+  /** #795: the live session whose chapters should be mined and enriched first. */
+  activeSessionId?: (() => string | undefined) | undefined
 }
 
 export interface EnrichWiring {
@@ -339,6 +341,25 @@ export function createEnrichWiring(deps: EnrichWiringDeps): EnrichWiring {
     }
     return latest
   }
+  const receiptIndexFor = (cwd: string, cache: Map<string, Map<string, MiningReceipt>>): Map<string, MiningReceipt> => {
+    const file = receiptFile(cwd).file
+    const cached = cache.get(file)
+    if (cached !== undefined) return cached
+    const out = new Map<string, MiningReceipt>()
+    try {
+      if (fs.existsSync(file)) {
+        for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+          if (line.trim() === '') continue
+          try {
+            const r = JSON.parse(line) as MiningReceipt
+            if (r.v === 1 && r.status === 'complete') out.set(`${r.session}#${r.chapter}`, r)
+          } catch { /* a torn tail does not invalidate earlier receipts */ }
+        }
+      }
+    } catch { /* unreadable receipts make mining eligible again, never silently fresh */ }
+    cache.set(file, out)
+    return out
+  }
   const funnelLine = (sid: string, num: number, f: MiningFunnel): string =>
     `rule-mining ${sid}#${num}: receipt=new candidates=${f.candidates} schema-valid=${f.schemaValid} `
     + `dropped-length=${f.droppedLength} dropped-quote=${f.droppedQuote} `
@@ -352,7 +373,7 @@ export function createEnrichWiring(deps: EnrichWiringDeps): EnrichWiring {
    * (including a valid empty answer) and a successful sink; malformed output,
    * an unresolvable route, or a failed sink writes no receipt so a retry is safe.
    */
-  const mineFromDoc = async (args: { cwd: string; sid: string; num: number; doc: { body: string } }): Promise<{ ok: boolean; candidates: number; written: number; skipped?: string }> => {
+  const mineFromDoc = async (args: { cwd: string; sid: string; num: number; doc: { body: string } }): Promise<{ ok: boolean; candidates: number; written: number; skipped?: string; receiptWritten?: boolean }> => {
     if (deps.config.mineRules === false) return { ok: true, candidates: 0, written: 0, skipped: 'mining off' }
     const route = mineRouteNow()
     if (route === null || route.provider === '' || route.model === '') {
@@ -440,14 +461,16 @@ export function createEnrichWiring(deps: EnrichWiringDeps): EnrichWiring {
       funnel,
       written: ids,
     }
+    let receiptWritten = false
     try {
       fs.mkdirSync(path.dirname(stored.file), { recursive: true })
       fs.appendFileSync(stored.file, `${JSON.stringify(receipt)}\n`, 'utf8')
+      receiptWritten = true
     } catch (error) {
       deps.warn(`rule mining receipt append failed for ${args.sid}#${args.num}: ${String((error as Error)?.message ?? error).slice(0, 120)}`)
     }
     deps.log(funnelLine(args.sid, args.num, funnel))
-    return { ok: true, candidates: funnel.candidates, written: funnel.written }
+    return { ok: true, candidates: funnel.candidates, written: funnel.written, ...(receiptWritten ? { receiptWritten: true } : {}) }
   }
 
   const mineChapterRules = async (key: string): Promise<{ ok: boolean; candidates: number; written: number; skipped?: string }> => {
@@ -478,10 +501,11 @@ export function createEnrichWiring(deps: EnrichWiringDeps): EnrichWiring {
   }
   const rpSleep = (ms: number): Promise<void> => new Promise((res) => { rpTimer(() => res(), ms) })
 
-  const ladder = async (key: string): Promise<{ ok: boolean; skipped?: string; resynced?: boolean }> => {
+  const ladder = async (key: string): Promise<{ ok: boolean; skipped?: string; resynced?: boolean; progressed?: boolean }> => {
     const sep = key.lastIndexOf('#')
     const sid = key.slice(0, sep)
     const num = Number(key.slice(sep + 1))
+    let minedProgress = false
     try {
       // Pre-flight read: cheap, and only used to find the file to annotate. The WRITE below never
       // touches this snapshot (#59).
@@ -546,7 +570,8 @@ export function createEnrichWiring(deps: EnrichWiringDeps): EnrichWiring {
       // untouched (this is still the idle-batch ladder, never per-turn).
       if (deps.config.mineRules !== false) {
         try {
-          await mineFromDoc({ cwd, sid, num, doc })
+          const mined = await mineFromDoc({ cwd, sid, num, doc })
+          if (mined.receiptWritten === true) minedProgress = true
         } catch (error) {
           deps.warn(`rule mining failed for ${sid}#${num}: ${String((error as Error)?.message ?? error).slice(0, 120)} — the annotation is unaffected`)
         }
@@ -588,7 +613,7 @@ export function createEnrichWiring(deps: EnrichWiringDeps): EnrichWiring {
                   : c),
               }
             })
-            return { ok: true, resynced: true }
+            return { ok: true, resynced: true, ...(minedProgress ? { progressed: true } : {}) }
           }
         }
       }
@@ -656,20 +681,69 @@ export function createEnrichWiring(deps: EnrichWiringDeps): EnrichWiring {
       })
       // Annotated bytes are new knowledge: arm the push, exactly as before #59 moved the write.
       deps.scheduler?.schedule(cwd, 'archive:enrichment')
-      return { ok: true }
+      return { ok: true, ...(minedProgress ? { progressed: true } : {}) }
     } catch (error) {
       deps.warn(`enrichment failed for ${key}: ${String((error as Error)?.message ?? error).slice(0, 120)}`)
-      return { ok: false, skipped: 'error' }
+      return { ok: false, skipped: 'error', ...(minedProgress ? { progressed: true } : {}) }
     }
+  }
+
+  /**
+   * #795: a live session's own chapters come first; with no known live session the
+   * newest sessions lead. This is a presentation order over the same pending rows —
+   * the batch cap and idempotency keys are unchanged.
+   */
+  const orderedSessions = (): [string, unknown][] => {
+    const all = [...deps.store.sessions()]
+    const active = deps.activeSessionId?.()
+    const activeIndex = active !== undefined ? all.findIndex(([sid]) => sid === active) : -1
+    const out: [string, unknown][] = []
+    if (activeIndex >= 0) out.push(all[activeIndex]!)
+    for (let i = all.length - 1; i >= 0; i -= 1) {
+      if (i !== activeIndex) out.push(all[i]!)
+    }
+    return out
+  }
+
+  const currentMiningPlan = (): { enabled: boolean; model: string } => {
+    if (deps.config.mineRules === false) return { enabled: false, model: '' }
+    const route = mineRouteNow()
+    if (route === null || route.provider === '' || route.model === '') return { enabled: false, model: '' }
+    return { enabled: true, model: `${route.provider}/${route.model}` }
+  }
+
+  /**
+   * #795: annotation and rule mining are independent pending decisions. A chapter
+   * with a current annotation but no current mining receipt is still queued; a
+   * plan directive is never mined.
+   */
+  const chapterNeedsWork = (
+    sid: string,
+    c: ChapterLike,
+    st: { cwd?: string } | undefined,
+    annotationModel: string,
+    plan: { enabled: boolean; model: string },
+    receiptCache: Map<string, Map<string, MiningReceipt>>,
+  ): boolean => {
+    if (isPendingChapter(c, annotationModel)) return true
+    if (!plan.enabled || (c.messages ?? 1) === 0) return false
+    const base = String(c.path ?? '').split('/').pop() ?? ''
+    if (base.startsWith('plan-')) return false
+    const cwd = st?.cwd
+    if (cwd === undefined || cwd === '') return false
+    const receipt = receiptIndexFor(cwd, receiptCache).get(`${sid}#${c.number}`)
+    return receipt === undefined || receipt.model !== plan.model || receipt.promptVersion !== RULES_MINING_PROMPT_VERSION
   }
 
   const queue = createEnrichQueue({
     listPending: async (modelKey2, cap) => {
       const out: { key: string; label: string }[] = []
-      for (const [sid, st] of deps.store.sessions()) {
+      const plan = currentMiningPlan()
+      const receiptCache = new Map<string, Map<string, MiningReceipt>>()
+      for (const [sid, st] of orderedSessions()) {
         if (isWitnessRow(sid)) continue // #557: the witness names no file — probe row, never enrichment material
         for (const c of chaptersOf(st)) {
-          if (!isPendingChapter(c, modelKey2)) continue
+          if (!chapterNeedsWork(sid, c, st as { cwd?: string }, modelKey2, plan, receiptCache)) continue
           out.push({ key: `${sid}#${c.number}`, label: c.title.slice(0, 48) })
           if (out.length >= cap) return out
         }
@@ -701,10 +775,12 @@ export function createEnrichWiring(deps: EnrichWiringDeps): EnrichWiring {
     async pendingCount() {
       let n = 0
       const key2 = modelKey()
-      for (const [sid, st] of deps.store.sessions()) {
+      const plan = currentMiningPlan()
+      const receiptCache = new Map<string, Map<string, MiningReceipt>>()
+      for (const [sid, st] of orderedSessions()) {
         if (isWitnessRow(sid)) continue // #557: counted nowhere, queued nowhere — one predicate
         for (const c of chaptersOf(st)) {
-          if (isPendingChapter(c, key2)) n += 1
+          if (chapterNeedsWork(sid, c, st as { cwd?: string }, key2, plan, receiptCache)) n += 1
         }
       }
       return n
