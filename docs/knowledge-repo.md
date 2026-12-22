@@ -615,12 +615,13 @@ rules, not a new policy):
   session rule at the existing `turn/end` listener — the same one the topic signatures collect on
   (r35j). It is not a new archive door (§12 of `docs/architecture.md`: five moments, extended in
   place, never copied). The rule body is the human's own words, verbatim.
-- **Enrichment — idle-batched, `rulesEnrichment` default ON.** The §6.1 pass carries a
-  `rules: [{ text, category, quote }]` field through that pass's existing ladder: validation
-  before commit, one retry, deterministic fallback, provenance chain, and the body-hash guard
-  (mining writes its own rule files; it never touches chapter prose). `rules` is **optional in the
-  output contract**, so every pre-existing stub, fake and tape still validates, and a malformed
-  `rules` value cannot cost a chapter its annotation.
+- **Mining — dedicated idle-batched call, `rulesEnrichment` default ON.** Since #785 (P1) mining is
+  its own bounded call over a larger chapter slice, with its own route and output budget; the
+  annotation completion neither asks for nor parses a `rules` field. The call validates the
+  `{"rules":[...]}` answer before commit, writes its own rule files (never chapter prose), and
+  records per-chapter funnel counters and a local chapter-mining receipt (chapter body hash + model
+  + prompt version) so reprocessing is idempotent. Exact and deterministic near-duplicate checks
+  follow the target activation tree; the per-chapter written cap is applied after the screens.
   **What decides whether a mined rule governs is POLICY, not evidence** (Amendment 2026-10-21).
   `rulesAutoActivate` defaults ON: a rule the model inferred from context applies to the session
   tree the moment it is written. With it off, every mined rule is written `reviewOnly: true` and
@@ -641,18 +642,18 @@ rules, not a new policy):
   human may not know the rule yet.
   Measured before shipping, on three real chapters at the session model (§13 P3c, verify.md R5): 9
   rules captured, 6 stated / 3 inferred, every inference confined to the chapter that had no human
-  text at all, and the model's self-declared `basis` less accurate than the check. It also exposed a
-  cost fact worth a decision: the hosted route counts reasoning tokens, so mining inside the
-  annotation call shares a budget sized for annotation (`ENRICH_MAX_TOKENS`) — `rulesModel` is the
-  clean bound, and an unexamined default is not.
+  text at all, and the model's self-declared `basis` less accurate than the check. The hosted route
+  counts reasoning tokens, so the dedicated call has its own `rulesMiningMaxTokens` budget instead
+  of sharing the annotation's.
 
-  Three properties worth stating: mining runs **before** the hash-guarded annotation write, so a
-  chapter whose enrichment is refused still contributes its standing orders; mining may use a
-  **dedicated model** (`rulesModel` / `/chapters-rule model`), which costs one extra bounded call
-  per chapter and, when set, replaces rather than supplements the annotation pass's answer; and the
-  agent must **name the session rules it applied** in its reply (§7.3) — which is where a wrong
-  inference becomes visible to the only party who can revoke it. That is the §1.4 division — model proposes, plugin commits — with the activation gate
-  moved to machine-local, where a wrong guess costs one session and not a team's corpus.
+  Three properties worth stating: mining runs **independently of the annotation** (and before the
+  hash-guarded write), so a failed or refused annotation does not remove the standing orders; the
+  route is the conversation route unless `rulesModel` (`/chapters-rule model`) overrides it, and it
+  is its own bounded call even with no override; and the agent must **name the session rules it
+  applied** in its reply (§7.3) — which is where a wrong inference becomes visible to the only party
+  who can revoke it. That is the §1.4 division — model proposes, plugin commits — with the
+  activation gate moved to machine-local, where a wrong guess costs one session and not a team's
+  corpus.
 
 **Activation is derived, never a curation fact.** A session rule is active iff `scope: session` ∧
 its `session` is on the current session's ancestor path ∧ it is not revoked. No

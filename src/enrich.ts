@@ -5,7 +5,10 @@ import { PLUGIN_VERSION } from './version.ts'
  * One structured call per ARCHIVED chapter, input = the cheap slice the user
  * specified (user requests + first/last assistant message, capped, plus the
  * first ~200 tokens of the chapter body), output = validated JSON:
- *   {"title": "...", "summary": "...", "topics": ["...", ...], "rules": [{"text","category","quote"}]?}
+ *   {"title": "...", "summary": "...", "topics": ["...", ...]}
+ *
+ * Rule mining is a separate P1 call (`buildMineInput`); the annotation parser
+ * deliberately ignores a volunteered `rules` field so there is one writer.
  *
  * No fs, no harness, no model here — the queue (S2) wires the fetcher. This
  * module guarantees the properties the record stakes:
@@ -25,12 +28,8 @@ export interface EnrichResult {
   summary: string
   topics: string[]
   /**
-   * #50 §7.5 — rules mined from this chapter. OPTIONAL: a model that returns the
-   * old three-field shape still validates, so every existing stub, fake and tape
-   * keeps passing. Each entry carries the human's own words as `quote`, and the
-   * quote is what gates activation (`session-rules.quoteIsHuman`) — the pass may
-   * classify a warrant as stated/inferred; activation is `rulesAutoActivate`'s
-   * policy (Amendment 2026-10-21), never a quote gate.
+   * Retained for pre-P1 callers/type compatibility. Annotation no longer parses
+   * or requests rules; this is always empty (P1 dedicated mining is the writer).
    */
   rules: MinedRuleOut[]
 }
@@ -67,13 +66,47 @@ const TOPIC_MAX = 10
 const TOPIC_LEN = 48
 // §7.5 mining bounds: few, short, and traceable. One chapter is not allowed to
 // mint a dozen standing orders for a session tree.
-const RULE_MAX = 3
 const RULE_TEXT_MIN = 10
 const RULE_TEXT_CAP = 320
 const RULE_QUOTE_CAP = 200
 const PART_CAP = 1200
 const TOTAL_IN_CAP = 8000
 const BODY_HEAD_TOKENS = 200
+
+// P1 (#785): the dedicated mining call's own bounds and prompt identity. They
+// are deliberately separate from the annotation constants above.
+export const RULES_MINING_PROMPT_VERSION = 'rules-mine-v1'
+export const RULES_MINING_SLICE_CHARS_DEFAULT = 16000
+export const RULES_MINING_INPUT_CHARS_DEFAULT = 24000
+export const RULES_MINING_MAX_TOKENS_DEFAULT = 4000
+export const RULES_NEAR_DUPLICATE_THRESHOLD_DEFAULT = 0.8
+
+/** Per-chapter funnel (#785): every stage the contract names, zeroed. */
+export interface MiningFunnel {
+  candidates: number
+  schemaValid: number
+  droppedLength: number
+  droppedQuote: number
+  dedupedSameTree: number
+  dedupedOtherTree: number
+  nearDuplicateSameTree: number
+  nearDuplicateOtherTree: number
+  written: number
+  capped: number
+}
+
+export const zeroMiningFunnel = (): MiningFunnel => ({
+  candidates: 0,
+  schemaValid: 0,
+  droppedLength: 0,
+  droppedQuote: 0,
+  dedupedSameTree: 0,
+  dedupedOtherTree: 0,
+  nearDuplicateSameTree: 0,
+  nearDuplicateOtherTree: 0,
+  written: 0,
+  capped: 0,
+})
 
 // The default ceiling for ONE auxiliary completion — the annotation pass (which now
 // also carries mined rules) and the conflicts report.
@@ -95,15 +128,8 @@ const INSTRUCTION =
   + 'Reply with ONLY one JSON object, no prose, no code fences, shaped exactly: '
   + '{"title": "<one descriptive sentence, <=120 chars>", '
   + '"summary": "<a DETAILED summary — one to three paragraphs capturing the decisions made, findings established, state changed, and threads left open, written for a reader who must direct future work from this chapter alone>", '
-  + '"topics": ["<lowercase short labels, 3 to 10>"], "rules": [{"text": "<one imperative, generalizable standing instruction>", "category": "<short slug>", "basis": "<stated|inferred>", "quote": "<a short verbatim phrase from the material, or empty>"}]}. '
-  + 'Topics are semantic labels (concepts, not file paths). Base everything strictly on the material below.\n'
-  + 'rules is OPTIONAL and for durable steering only: a convention, invariant or pitfall that should keep '
-  + 'applying to future work in this project (e.g. "run the tape replay before tagging"). Infer what the '
-  + 'material implies even when nobody spelled it out — a convention, an invariant, a trap that bit this work '
-  + 'and will bite again — but each rule must GENERALIZE beyond this chapter: a one-off task detail is not a '
-  + 'rule. `basis` is stated when a human sentence in the material backs it, inferred when you judged it. '
-  + '`quote` is optional: a short verbatim phrase when one exists, or empty for an inferred rule. At most 3; '
-  + 'send [] when nothing durable applies. Do not restate the chapter\u2019s contents.'
+  + '"topics": ["<lowercase short labels, 3 to 10>"]}. '
+  + 'Topics are semantic labels (concepts, not file paths). Base everything strictly on the material below.'
 
 /** cap a piece of the slice; truncation is EXPLICIT, never silent. */
 function cap(text: string, n: number): string {
@@ -188,26 +214,6 @@ export function parseEnrichResult(text: string): EnrichResult | null {
     if (topics.length >= TOPIC_MAX) break
   }
   if (topics.length === 0) return null
-  // rules are additive: absent, malformed or empty ⇒ no mined rules, and the
-  // annotation itself still commits. A bad `rules` array must never cost a
-  // chapter its title/summary/topics (the ladder's never-blank guarantee).
-  const rules: MinedRuleOut[] = []
-  if (Array.isArray(o.rules)) {
-    for (const raw of o.rules) {
-      if (typeof raw !== 'object' || raw === null) continue
-      const r = raw as Record<string, unknown>
-      if (typeof r.text !== 'string') continue
-      const text = r.text.trim()
-      const quote = typeof r.quote === 'string' ? r.quote.trim().replace(/^["'`]+|["'`]+$/g, '') : ''
-      if (text.length < RULE_TEXT_MIN || text.length > RULE_TEXT_CAP * 3) continue
-      const category = typeof r.category === 'string'
-        ? r.category.trim().toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 24)
-        : ''
-      const basis = r.basis === 'stated' ? 'stated' : 'inferred'
-      rules.push({ text: text.slice(0, RULE_TEXT_CAP), category, quote: quote.slice(0, RULE_QUOTE_CAP), basis })
-      if (rules.length >= RULE_MAX) break
-    }
-  }
   return {
     title: title.slice(0, TITLE_CAP),
     // #188: the summary clamp stays LOUD — the input-side cap() has always announced itself
@@ -217,7 +223,8 @@ export function parseEnrichResult(text: string): EnrichResult | null {
       ? `${summary.slice(0, SUMMARY_CAP - 13)} …[truncated]`
       : summary,
     topics,
-    rules,
+    // P1: annotation is not a mining path. A volunteered rules array is ignored.
+    rules: [],
   }
 }
 
@@ -225,48 +232,87 @@ const MINE_INSTRUCTION =
   'You read one archived chapter of a coding-agent conversation and write the STANDING ORDERS that '
   + 'would keep this project focused. Reply with ONLY a JSON object: '
   + '{"rules": [{"text": "<one imperative, generalizable instruction>", "category": "<short slug>", "basis": "<stated|inferred>", "quote": "<a short verbatim phrase from the material, or empty>"}]}. '
-  + 'Infer what the material implies even when nobody spelled it out — a convention, an invariant, a trap '
-  + 'that bit this work and will bite again — but each rule must GENERALIZE beyond this chapter: a '
-  + 'one-off task detail is not a rule. `basis` is stated when a human sentence in the material backs it, '
-  + 'inferred when you judged it. At most 3; send {"rules":[]} when nothing durable applies. Do not '
-  + 'restate the chapter\u2019s contents.'
+  + 'A rule must be DURABLE and GENERAL: it should keep applying to future work in this project, not '
+  + 'describe this chapter\u2019s one-off task or a detail that will never recur. Infer what the material implies '
+  + 'even when nobody spelled it out — a convention, an invariant, a trap that bit this work and will bite '
+  + 'again — but each rule must GENERALIZE beyond this chapter.\n'
+  + 'Examples of durable/general rules that SHOULD be emitted:\n'
+  + '- "When a command fails because a required credential is missing, stop and report the missing '
+  + 'credential; never invent a placeholder token."\n'
+  + '- "Run the focused test suite for the touched area before claiming a change works."\n'
+  + 'Examples of chapter details that MUST NOT be emitted:\n'
+  + '- "The user asked to rename one test file in this task."\n'
+  + '- "The model chose the variable name `foo` in this chapter."\n'
+  + 'If no durable, generalizable rule is supported by the chapter, return exactly {"rules":[]}. An '
+  + 'empty answer is valid and expected; do not pad to the cap and do not emit a rule merely because '
+  + 'text is available. `basis` is stated when a human sentence in the material backs it, inferred when '
+  + 'you judged it. `quote` is optional: a short verbatim human phrase when one exists, or empty for '
+  + 'an inferred rule; never fabricate one. At most 3. Do not restate the chapter\u2019s contents.'
 
-/** The rules-only prompt for a dedicated mining model (§7.5, `rulesModel`). */
-export function buildMineInput(slice: EnrichSlice, bodyHead: string): string {
-  const parts: string[] = [MINE_INSTRUCTION, '']
+/** The rules-only prompt for the dedicated P1 mining call (§7.5, `rulesModel`). */
+export function buildMineInput(
+  slice: EnrichSlice,
+  bodyHead: string,
+  opts?: { sliceChars?: number | undefined; inputChars?: number | undefined },
+): string {
+  const sliceChars = opts?.sliceChars ?? RULES_MINING_SLICE_CHARS_DEFAULT
+  const inputChars = opts?.inputChars ?? RULES_MINING_INPUT_CHARS_DEFAULT
+  const parts: string[] = [`RULE MINING PROMPT VERSION: ${RULES_MINING_PROMPT_VERSION}`, MINE_INSTRUCTION, '']
   for (const [i, r] of slice.requests.slice(-4).entries()) parts.push(`REQUEST ${i + 1}: ${cap(r, PART_CAP)}`)
   if (slice.lastAssistant !== undefined) parts.push(`LAST ASSISTANT: ${cap(slice.lastAssistant, PART_CAP)}`)
-  parts.push('', 'CHAPTER BODY:', cap(bodyHead, 6000))
+  parts.push('', 'CHAPTER BODY:', cap(bodyHead, sliceChars))
   let text = parts.join('\n')
-  if (text.length > TOTAL_IN_CAP) text = text.slice(0, TOTAL_IN_CAP) + '\n…[input truncated]'
+  if (text.length > inputChars) text = text.slice(0, inputChars) + '\n…[input truncated]'
   return text
 }
 
 /**
- * Validate a mining-only answer. Bounds are the same as the annotation path's
- * `rules` field so the two routes cannot produce differently-shaped candidates;
- * an unknown `basis` falls back to the conservative `inferred`.
+ * Validate a mining-only answer and report the parser half of the funnel. A valid
+ * JSON object with a `rules` array is a completed call (including the empty
+ * answer); malformed output/JSON is not, so the receipt writer can retry later.
  */
-export function parseMinedRules(text: string): MinedRuleOut[] {
+export interface ParsedMinedAnswer {
+  ok: boolean
+  rules: MinedRuleOut[]
+  funnel: Pick<MiningFunnel, 'candidates' | 'schemaValid' | 'droppedLength' | 'droppedQuote'>
+}
+
+export function parseMinedRulesDetailed(text: string): ParsedMinedAnswer {
+  const empty = (): Pick<MiningFunnel, 'candidates' | 'schemaValid' | 'droppedLength' | 'droppedQuote'> => ({
+    candidates: 0, schemaValid: 0, droppedLength: 0, droppedQuote: 0,
+  })
   const m = /\{[\s\S]*\}/.exec(text)
-  if (m === null) return []
+  if (m === null) return { ok: false, rules: [], funnel: empty() }
   let obj: unknown
-  try { obj = JSON.parse(m[0]) } catch { return [] }
+  try { obj = JSON.parse(m[0]) } catch { return { ok: false, rules: [], funnel: empty() } }
   const o = obj as Record<string, unknown>
-  if (typeof o !== 'object' || o === null || !Array.isArray(o.rules)) return []
+  if (typeof o !== 'object' || o === null || !Array.isArray(o.rules)) return { ok: false, rules: [], funnel: empty() }
+  const funnel = { candidates: o.rules.length, schemaValid: 0, droppedLength: 0, droppedQuote: 0 }
   const out: MinedRuleOut[] = []
   for (const raw of o.rules) {
     if (typeof raw !== 'object' || raw === null) continue
     const r = raw as Record<string, unknown>
     if (typeof r.text !== 'string') continue
+    funnel.schemaValid += 1
+    if (r.quote !== undefined && typeof r.quote !== 'string') {
+      funnel.droppedQuote += 1
+      continue
+    }
     const textOk = r.text.trim()
-    if (textOk.length < RULE_TEXT_MIN || textOk.length > RULE_TEXT_CAP * 3) continue
+    if (textOk.length < RULE_TEXT_MIN || textOk.length > RULE_TEXT_CAP * 3) {
+      funnel.droppedLength += 1
+      continue
+    }
     const quote = typeof r.quote === 'string' ? r.quote.trim().slice(0, RULE_QUOTE_CAP) : ''
     const category = typeof r.category === 'string' ? r.category.trim().toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 24) : ''
     out.push({ text: textOk.slice(0, RULE_TEXT_CAP), category, quote, basis: r.basis === 'stated' ? 'stated' : 'inferred' })
-    if (out.length >= RULE_MAX) break
   }
-  return out
+  return { ok: true, rules: out, funnel }
+}
+
+/** Compatibility wrapper: the historical array-only answer (invalid output ⇒ []). */
+export function parseMinedRules(text: string): MinedRuleOut[] {
+  return parseMinedRulesDetailed(text).rules
 }
 
 export interface CurrentValues {

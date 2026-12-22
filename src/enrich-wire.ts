@@ -21,8 +21,14 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createEnrichQueue, type EnrichQueue } from './enrich-queue.ts'
-import { buildEnrichInput, buildMineInput, parseEnrichResult, parseMinedRules, applyEnrich, type CurrentValues, type GeneratedProvenance, type GeneratedMark, type MinedRuleOut } from './enrich.ts'
-import { parseChapterFile, updateChapterFrontmatter } from './enrich-store.ts'
+import {
+  buildEnrichInput, buildMineInput, parseEnrichResult, parseMinedRulesDetailed, applyEnrich,
+  RULES_MINING_PROMPT_VERSION, RULES_MINING_SLICE_CHARS_DEFAULT, RULES_MINING_INPUT_CHARS_DEFAULT,
+  RULES_MINING_MAX_TOKENS_DEFAULT, RULES_NEAR_DUPLICATE_THRESHOLD_DEFAULT, zeroMiningFunnel,
+  type CurrentValues, type GeneratedProvenance, type GeneratedMark, type MinedRuleOut,
+  type MiningFunnel,
+} from './enrich.ts'
+import { bodyHash, parseChapterFile, updateChapterFrontmatter } from './enrich-store.ts'
 import { sha256 } from './render.ts'
 import { resolveStoredPath } from './archive.ts'
 import { createDrainLease, mineRouteOf } from './enrich-lease.ts'
@@ -66,12 +72,16 @@ export interface EnrichConfig {
   rulesAutoActivate?: boolean | undefined
   /**
    * §7.5: a model of its own for rule mining ('provider/model', or a bare model
-   * name on the current provider). Empty ⇒ mine inside the SAME annotation call,
-   * which costs no extra inference. Set it and mining becomes a second bounded call
-   * per chapter — the honest way to say governance deserves a better model than
-   * annotation does.
+   * name on the current provider). P1: empty or 'conversation' ⇒ the dedicated
+   * mining call uses the conversation route; an explicit value overrides it.
    */
   rulesModel?: string | undefined
+  /** P1 #785: dedicated mining input bounds and completion budget (separate from annotation). */
+  rulesMiningSliceChars?: number | undefined
+  rulesMiningInputChars?: number | undefined
+  rulesMiningMaxTokens?: number | undefined
+  /** P1 #785: deterministic body-token Jaccard threshold for near duplicates. */
+  rulesNearDuplicateThreshold?: number | undefined
 }
 
 export interface EnrichWiringDeps {
@@ -86,8 +96,8 @@ export interface EnrichWiringDeps {
   }
   cwd(): string | undefined
   config: EnrichConfig
-  /** one completion; may reject — the ladder catches */
-  fetch(prompt: string, route: { provider: string, model: string } | null): Promise<string>
+  /** one completion; may reject — the ladder catches. P1 mining may override its maxTokens. */
+  fetch(prompt: string, route: { provider: string, model: string } | null, opts?: { maxTokens?: number }): Promise<string>
   /** route resolution when neither override nor config names one (realm: live agent; host: persisted) */
   conversationRoute(): { provider: string, model: string } | null
   /**
@@ -96,7 +106,13 @@ export interface EnrichWiringDeps {
    * chapter's human bytes and the candidates and reports what happened. Absent ⇒
    * mining is WARNED as unwired, never silently dropped.
    */
-  onMinedRules?: ((args: { cwd: string; sessionId: string; chapterNumber: number; humanText: string; rules: readonly MinedRuleOut[]; max: number; autoActivate: boolean }) => Promise<{ written: number; stated: number; inferred: number; pending: number }>) | undefined
+  onMinedRules?: ((args: {
+    cwd: string; sessionId: string; chapterNumber: number; humanText: string; rules: readonly MinedRuleOut[];
+    max: number; autoActivate: boolean; nearDuplicateThreshold: number
+  }) => Promise<{
+    written: number; stated: number; inferred: number; pending: number;
+    ids?: string[]; funnel?: Partial<MiningFunnel>
+  }>) | undefined
   scheduler?: { schedule(cwd: string, why: string): void }
   log(m: string): void
   warn(m: string): void
@@ -107,6 +123,9 @@ export interface EnrichWiringDeps {
   planeId?: string
   /** #561: the row's own durable session header cwd — the authoritative locator for UNLINKED workspaces. */
   sessionCwdOf?: ((sid: string) => Promise<string | undefined>) | undefined
+  /** P1 #785: machine-local store root + harness for mining receipts. Defaults: `<cwd>/.dsh-chapters`, `host`. */
+  storeRoot?: ((cwd: string) => string) | undefined
+  harnessId?: string | (() => string) | undefined
 }
 
 export interface EnrichWiring {
@@ -220,7 +239,22 @@ function chaptersOf(state: unknown): ChapterLike[] {
 }
 
 
-const splitHumanRequests = (body: string): string[] => body.split(/\*\*User[^*\n]*:\*\*/g).slice(1).map(stripFence)
+/** Role-bounded chunks (a chunk never runs into the next role's prose). */
+const roleChunks = (body: string, role: 'User' | 'Assistant'): string[] => {
+  const re = /\*\*(User|Assistant)[^*\n]*:\*\*/g
+  const marks: { role: 'User' | 'Assistant'; start: number; end: number }[] = []
+  let m: RegExpExecArray | null
+  while ((m = re.exec(body)) !== null) marks.push({ role: m[1] as 'User' | 'Assistant', start: m.index, end: m.index + m[0].length })
+  const out: string[] = []
+  for (let i = 0; i < marks.length; i += 1) {
+    if (marks[i]!.role !== role) continue
+    const next = i + 1 < marks.length ? marks[i + 1]!.start : body.length
+    const text = body.slice(marks[i]!.end, next).trim()
+    if (text !== '') out.push(text)
+  }
+  return out
+}
+const splitHumanRequests = (body: string): string[] => roleChunks(body, 'User').map(stripFence)
 export function createEnrichWiring(deps: EnrichWiringDeps): EnrichWiring {
   const resolveRoute = (): { provider: string, model: string } | null => {
     const override = deps.store.getSetting('enrichment.model') ?? ''
@@ -273,6 +307,149 @@ export function createEnrichWiring(deps: EnrichWiringDeps): EnrichWiring {
     const dedicated = mineRouteOf(spec, resolveRoute())
     return dedicated ?? resolveRoute() // reprocess always makes its OWN call: no spec ⇒ conversation route
   }
+
+  interface MiningReceipt {
+    v: 1
+    at: string
+    harnessId: string
+    session: string
+    chapter: number
+    chapterSha256: string
+    model: string
+    promptVersion: string
+    status: 'complete'
+    funnel: MiningFunnel
+    written: string[]
+  }
+  const receiptFile = (cwd: string): { file: string; harnessId: string } => {
+    const harnessId = typeof deps.harnessId === 'function' ? deps.harnessId() : (deps.harnessId ?? 'host')
+    const root = deps.storeRoot !== undefined ? deps.storeRoot(cwd) : path.join(cwd, '.dsh-chapters')
+    return { file: path.join(root, 'rule-mining', harnessId, 'receipts.jsonl'), harnessId }
+  }
+  const readLatestReceipt = (cwd: string, sid: string, num: number): MiningReceipt | undefined => {
+    const file = receiptFile(cwd).file
+    if (!fs.existsSync(file)) return undefined
+    let latest: MiningReceipt | undefined
+    for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+      if (line.trim() === '') continue
+      try {
+        const r = JSON.parse(line) as MiningReceipt
+        if (r.v === 1 && r.status === 'complete' && r.session === sid && r.chapter === num) latest = r
+      } catch { /* a torn tail does not invalidate earlier receipts */ }
+    }
+    return latest
+  }
+  const funnelLine = (sid: string, num: number, f: MiningFunnel): string =>
+    `rule-mining ${sid}#${num}: receipt=new candidates=${f.candidates} schema-valid=${f.schemaValid} `
+    + `dropped-length=${f.droppedLength} dropped-quote=${f.droppedQuote} `
+    + `deduped-same-tree=${f.dedupedSameTree} deduped-other-tree=${f.dedupedOtherTree} `
+    + `near-duplicate-same-tree=${f.nearDuplicateSameTree} near-duplicate-other-tree=${f.nearDuplicateOtherTree} `
+    + `written=${f.written} capped=${f.capped}`
+
+  /**
+   * P1 #785: one dedicated, idle-batch-driven mining call over the chapter's
+   * larger bounded slice. The receipt is appended only after a valid answer
+   * (including a valid empty answer) and a successful sink; malformed output,
+   * an unresolvable route, or a failed sink writes no receipt so a retry is safe.
+   */
+  const mineFromDoc = async (args: { cwd: string; sid: string; num: number; doc: { body: string } }): Promise<{ ok: boolean; candidates: number; written: number; skipped?: string }> => {
+    if (deps.config.mineRules === false) return { ok: true, candidates: 0, written: 0, skipped: 'mining off' }
+    const route = mineRouteNow()
+    if (route === null || route.provider === '' || route.model === '') {
+      deps.warn(`rule mining skipped for ${args.sid}#${args.num}: no routable mining model`)
+      return { ok: false, candidates: 0, written: 0, skipped: 'no routable mining model' }
+    }
+    const model = `${route.provider}/${route.model}`
+    const chapterSha = bodyHash(args.doc.body)
+    const prior = readLatestReceipt(args.cwd, args.sid, args.num)
+    if (prior !== undefined
+      && prior.chapterSha256 === chapterSha
+      && prior.model === model
+      && prior.promptVersion === RULES_MINING_PROMPT_VERSION) {
+      deps.log(`rule-mining ${args.sid}#${args.num}: receipt=hit`)
+      return { ok: true, candidates: 0, written: 0, skipped: 'receipt fresh' }
+    }
+    const userChunks = splitHumanRequests(args.doc.body)
+    const asstChunks = roleChunks(args.doc.body, 'Assistant').map(stripFence)
+    const prompt = buildMineInput(
+      {
+        requests: userChunks,
+        ...(asstChunks.length > 0 ? { lastAssistant: asstChunks[asstChunks.length - 1]! } : {}),
+      },
+      args.doc.body,
+      {
+        sliceChars: deps.config.rulesMiningSliceChars ?? RULES_MINING_SLICE_CHARS_DEFAULT,
+        inputChars: deps.config.rulesMiningInputChars ?? RULES_MINING_INPUT_CHARS_DEFAULT,
+      },
+    )
+    let parsed: ReturnType<typeof parseMinedRulesDetailed>
+    try {
+      parsed = parseMinedRulesDetailed(await deps.fetch(prompt, route, {
+        maxTokens: deps.config.rulesMiningMaxTokens ?? RULES_MINING_MAX_TOKENS_DEFAULT,
+      }))
+    } catch (error) {
+      deps.warn(`rule mining failed for ${args.sid}#${args.num}: ${String((error as Error)?.message ?? error).slice(0, 120)} — no receipt written; the annotation is unaffected`)
+      return { ok: false, candidates: 0, written: 0, skipped: 'mining fetch failed' }
+    }
+    if (!parsed.ok) {
+      deps.warn(`rule mining failed for ${args.sid}#${args.num}: malformed rules output — no receipt written; the annotation is unaffected`)
+      return { ok: false, candidates: 0, written: 0, skipped: 'malformed mining output' }
+    }
+    const funnel: MiningFunnel = { ...zeroMiningFunnel(), ...parsed.funnel }
+    let ids: string[] = []
+    if (parsed.rules.length > 0) {
+      if (deps.onMinedRules === undefined) {
+        deps.warn(`rule mining UNWIRED on this plane: ${parsed.rules.length} candidate(s) for ${args.sid}#${args.num} were not recorded — the sink owns disk + identity`)
+        return { ok: true, candidates: funnel.candidates, written: 0, skipped: 'sink unwired' }
+      }
+      try {
+        const got = await deps.onMinedRules({
+          cwd: args.cwd,
+          sessionId: args.sid,
+          chapterNumber: args.num,
+          humanText: humanBytesOf(args.doc.body),
+          rules: parsed.rules,
+          max: deps.config.mineCap ?? 3,
+          autoActivate: deps.config.rulesAutoActivate !== false,
+          nearDuplicateThreshold: deps.config.rulesNearDuplicateThreshold ?? RULES_NEAR_DUPLICATE_THRESHOLD_DEFAULT,
+        })
+        ids = got.ids ?? []
+        funnel.written = got.funnel?.written ?? got.written
+        funnel.capped = got.funnel?.capped ?? 0
+        funnel.dedupedSameTree = got.funnel?.dedupedSameTree ?? 0
+        funnel.dedupedOtherTree = got.funnel?.dedupedOtherTree ?? 0
+        funnel.nearDuplicateSameTree = got.funnel?.nearDuplicateSameTree ?? 0
+        funnel.nearDuplicateOtherTree = got.funnel?.nearDuplicateOtherTree ?? 0
+        funnel.droppedLength += got.funnel?.droppedLength ?? 0
+      } catch (error) {
+        deps.warn(`rule mining failed for ${args.sid}#${args.num}: ${String((error as Error)?.message ?? error).slice(0, 140)} — no receipt written; the annotation is unaffected`)
+        return { ok: false, candidates: funnel.candidates, written: 0, skipped: 'sink failed' }
+      }
+    }
+    const stored = receiptFile(args.cwd)
+    const receipt: MiningReceipt = {
+      v: 1,
+      at: new Date().toISOString(),
+      harnessId: stored.harnessId,
+      session: args.sid,
+      chapter: args.num,
+      chapterSha256: chapterSha,
+      model,
+      promptVersion: RULES_MINING_PROMPT_VERSION,
+      status: 'complete',
+      funnel,
+      written: ids,
+    }
+    try {
+      fs.mkdirSync(path.dirname(stored.file), { recursive: true })
+      fs.appendFileSync(stored.file, `${JSON.stringify(receipt)}\n`, 'utf8')
+    } catch (error) {
+      deps.warn(`rule mining receipt append failed for ${args.sid}#${args.num}: ${String((error as Error)?.message ?? error).slice(0, 120)}`)
+    }
+    deps.log(funnelLine(args.sid, args.num, funnel))
+    return { ok: true, candidates: funnel.candidates, written: funnel.written }
+  }
+
   const mineChapterRules = async (key: string): Promise<{ ok: boolean; candidates: number; written: number; skipped?: string }> => {
     const sep = key.lastIndexOf('#')
     const sid = key.slice(0, sep)
@@ -292,17 +469,7 @@ export function createEnrichWiring(deps: EnrichWiringDeps): EnrichWiring {
     if (cwd === undefined) return { ok: false, candidates: 0, written: 0, skipped: 'chapter file absent under all known roots' }
     const doc = parseChapterFile(fs.readFileSync(file, 'utf8'))
     if (doc.fmLines.some((l) => /^kind:\s*plan\s*$/.test(l))) return { ok: false, candidates: 0, written: 0, skipped: 'plan document' }
-    const humanText = humanBytesOf(doc.body)
-    const route = mineRouteNow()
-    if (route === null || route.provider === '') return { ok: false, candidates: 0, written: 0, skipped: 'no routable mining model' }
-    const rules = parseMinedRules(await deps.fetch(buildMineInput({ requests: splitHumanRequests(doc.body) }, doc.body.slice(0, 6000)), route))
-    if (rules.length === 0) return { ok: true, candidates: 0, written: 0 }
-    if (deps.config.mineRules === false || deps.onMinedRules === undefined) return { ok: true, candidates: rules.length, written: 0 }
-    const got = await deps.onMinedRules({
-      cwd, sessionId: sid, chapterNumber: num, humanText, rules,
-      max: deps.config.mineCap ?? 3, autoActivate: deps.config.rulesAutoActivate !== false,
-    })
-    return { ok: true, candidates: rules.length, written: got.written }
+    return await mineFromDoc({ cwd, sid, num, doc })
   }
 
   const rpTimer = (fn: () => void, ms: number): { cancel(): void } => {
@@ -373,6 +540,17 @@ export function createEnrichWiring(deps: EnrichWiringDeps): EnrichWiring {
       // discipline applied to the ladder). Directives are indexed, cited and searched
       // as they are; only transcript chapters are ever annotated.
       if (doc.fmLines.some((l) => /^kind:\s*plan\s*$/.test(l))) return { ok: false, skipped: 'plan documents are directives — never annotated' }
+      // P1 #785: mining is its own bounded call and runs independently of the
+      // annotation; a failed/refused annotation must not remove the chapter's
+      // standing orders, and the zero-model-token archive/fork paths stay
+      // untouched (this is still the idle-batch ladder, never per-turn).
+      if (deps.config.mineRules !== false) {
+        try {
+          await mineFromDoc({ cwd, sid, num, doc })
+        } catch (error) {
+          deps.warn(`rule mining failed for ${sid}#${num}: ${String((error as Error)?.message ?? error).slice(0, 120)} — the annotation is unaffected`)
+        }
+      }
       // #571 HEAL (dual-queue split receipts): when the FILE already carries this model key's
       // annotation (the enrichment write landed but the registry commit did not — measured at
       // 354 records), the guarded rewrite would refuse FOREVER and head-block the queue. If the
@@ -448,62 +626,6 @@ export function createEnrichWiring(deps: EnrichWiringDeps): EnrichWiring {
       if (result === null) {
         // one retry with a nudge; garbage stays non-fatal (record §6.1)
         result = parseEnrichResult(await deps.fetch(input + '\nRemember: reply with ONLY the JSON object, no other text.', route))
-      }
-      // §7.5 mining, and it happens BEFORE the hash-guarded frontmatter write, so a
-      // chapter whose annotation is refused still contributes its standing orders.
-      const humanText = humanBytesOf(body)
-      let mined: readonly MinedRuleOut[] = result !== null ? result.rules : []
-      // A dedicated governance model is opt-in; when set, ITS answer is what gets
-      // mined and the annotation pass's rules are ignored — two models minting
-      // rules for one chapter would just duplicate under different judgement.
-      const mineSpec = (deps.store.getSetting('rules.model') ?? deps.config.rulesModel ?? '').trim()
-      if (deps.config.mineRules !== false && mineSpec !== '' && mineSpec !== 'conversation') {
-        try {
-          const sep = mineSpec.indexOf('/')
-          const base = resolveRoute()
-          const route = sep > 0
-            ? { provider: mineSpec.slice(0, sep), model: mineSpec.slice(sep + 1) }
-            : { provider: base?.provider ?? '', model: mineSpec }
-          if (route.provider !== '') {
-            mined = parseMinedRules(await deps.fetch(buildMineInput(
-              { requests: userChunks.map(stripFence) },
-              body.slice(0, 6000),
-            ), route))
-          } else {
-            deps.warn(`rules.model "${mineSpec}" names no provider to route through — mining with the annotation result instead`)
-          }
-        } catch (error) {
-          deps.warn(`rule mining pass failed (${String((error as Error)?.message ?? error).slice(0, 120)}) — the annotation is unaffected`)
-          mined = []
-        }
-      }
-      if (mined.length > 0) {
-        if (deps.config.mineRules === false) {
-          deps.log(`rule mining skipped for ${sid}#${num}: ${mined.length} candidate(s) dropped (rulesEnrichment off)`)
-        } else if (deps.onMinedRules === undefined) {
-          deps.warn(`rule mining UNWIRED on this plane: ${mined.length} candidate(s) for ${sid}#${num} were not recorded — the sink owns disk + identity`)
-        } else {
-          try {
-            const got = await deps.onMinedRules({
-              cwd,
-              sessionId: sid,
-              chapterNumber: num,
-              // The human's own bytes, cut at the next role marker. They decide
-              // whether a mined rule is LABELLED `stated` or `inferred` — a warrant
-              // shown to the human, not permission to govern (§7.5, 2026-10-21).
-              humanText,
-              rules: mined,
-              max: deps.config.mineCap ?? 3,
-              autoActivate: deps.config.rulesAutoActivate !== false,
-            })
-            if (got.written > 0) {
-              deps.log(`rule mining ${sid}#${num}: ${got.written} recorded (${got.stated} stated by you, ${got.inferred} inferred${got.pending > 0 ? `, ${got.pending} held for review` : ', all governing now'} — /chapters-rule list --scope session)`)
-              // session rules are LOCAL: nothing is armed on the scheduler (§7.5)
-            }
-          } catch (error) {
-            deps.warn(`rule mining failed for ${sid}#${num}: ${String((error as Error)?.message ?? error).slice(0, 140)} — the annotation itself is unaffected`)
-          }
-        }
       }
       const current: CurrentValues = { title: rec.title, summary: rec.summary, topics: rec.topics, ...(rec.generated !== undefined ? { generated: rec.generated as Partial<GeneratedProvenance> } : {}) }
       const applied = applyEnrich(current, result, key2, new Date().toISOString())
@@ -617,8 +739,7 @@ export function createEnrichWiring(deps: EnrichWiringDeps): EnrichWiring {
       const mine = deps.config.mineRules === false ? ' · rule mining OFF' : ` · rule mining ON (≤${deps.config.mineCap ?? 3}/chapter, warrants labelled stated/inferred; auto-activate ${deps.config.rulesAutoActivate !== false ? 'on' : 'review-first'})`
       const drainState = queue.isDraining() ? ' · FULL DRAIN RUNNING' : ''
       const mRoute = mineRouteNow()
-      const specSet = (deps.store.getSetting('rules.model') ?? deps.config.rulesModel ?? '').trim() !== '' && (deps.store.getSetting('rules.model') ?? deps.config.rulesModel ?? '').trim() !== 'conversation'
-      const minePart = deps.config.mineRules === false ? '' : ` · mining ${specSet && mRoute !== null ? `${mRoute.provider}/${mRoute.model} (dedicated)` : 'rides annotation route'}`
+      const minePart = deps.config.mineRules === false ? '' : ` · mining ${mRoute !== null && mRoute.provider !== '' ? `${mRoute.provider}/${mRoute.model}` : 'unrouted'} (dedicated)`
       const repart = reprocessRun !== null ? ' · RULE REPROCESS RUNNING' : ''
       return `enrichment: ${deps.config.trigger}, model ${model}${mine}${minePart}${repart}${drainState}${last}`
     },
