@@ -469,6 +469,23 @@ export function ruleBodySimilarity(a: ReadonlySet<string>, b: ReadonlySet<string
 }
 
 /**
+ * P1 #785 deterministic body tokenization for mined-rule near duplicates. A
+ * pure function of the body only: lowercased ASCII alphanumeric tokens longer
+ * than two, no stemming, no stopword list, no locale-dependent folding.
+ */
+export function ruleBodyTokens(body: string): Set<string> {
+  return new Set(body.toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length > 2))
+}
+
+/** Jaccard overlap of two token sets; 0 for an empty union. */
+export function ruleBodySimilarity(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
+  if (a.size === 0 || b.size === 0) return 0
+  let intersection = 0
+  for (const t of a) if (b.has(t)) intersection += 1
+  return intersection / (a.size + b.size - intersection)
+}
+
+/**
  * §7.4 selection: pinned first (ground rules are OLD — anything that ranks by
  * recency or topicality evicts them first), then topicality when topics are
  * supplied, then the pre-#50 category/id order. A pure function of the inputs,
