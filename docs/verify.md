@@ -417,6 +417,10 @@ All P0 user-visible surfaces behaved as specified on the live dev instance; no P
 The live workspace store remains unmigrated; only the read-only dry-run plan reported in P0-5 has
 examined it.
 
+After the journey the focused suites (`rules.test.ts`, `rules-commands.test.ts`, `rules-doors.test.ts`,
+`rule-migration.test.ts`, `rules-mining.test.ts`, `session-rules.test.ts`) were rerun: 93 tests / 93
+passed / 0 failed; `npm run typecheck` exited 0; `git diff --check` was clean.
+
 ## The Cache Metric, Before You Trust a Number
 
 `usage.inputTokens` is the **uncached delta** and `usage.cacheReadTokens` is the cached prefix, so:
