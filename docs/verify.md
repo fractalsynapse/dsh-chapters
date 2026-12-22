@@ -421,6 +421,43 @@ After the journey the focused suites (`rules.test.ts`, `rules-commands.test.ts`,
 `rule-migration.test.ts`, `rules-mining.test.ts`, `session-rules.test.ts`) were rerun: 93 tests / 93
 passed / 0 failed; `npm run typecheck` exited 0; `git diff --check` was clean.
 
+## Rules Generation — P1 (#785)
+
+Candidate: `a6f27f1` (P1 implementation). The P1 contract is the Amendment 2026-12-22 in
+`docs/knowledge-repo.md`; the 16 named regression rows are implemented in
+`tests/unit/rules-mining.test.ts`.
+
+| Row | Claim | Status | Evidence |
+|---|---|---|---|
+| P1-1 | Mining is a dedicated bounded idle-batched call; annotation neither asks for nor parses rules; default route is conversation unless `rulesModel` overrides | ✅ deterministic | `rule mining — dedicated call is used by default and annotation rules are ignored`; `rule mining — empty rulesModel and conversation use the conversation route; an explicit route overrides it`; `rule mining — the dedicated call is idle-batched and never per-turn` |
+| P1-2 | The dedicated slice and completion budget are larger than the annotation slice, bounded, and separately configurable | ✅ deterministic | `rule mining — the dedicated slice and budgets are bounded and separate from annotation`; host/realm schemas declare `rulesMiningSliceChars`, `rulesMiningInputChars`, `rulesMiningMaxTokens`, `rulesNearDuplicateThreshold` |
+| P1-3 | Per-chapter funnel counters distinguish no candidates, schema-invalid, length/quote drops, exact dedupe, other-tree matches, near-duplicates, written, and cap | ✅ deterministic + live | `rule mining funnel — counters distinguish no candidates, schema-invalid, length/quote drops, exact dedupe, near-duplicate, and cap`; `rule mining funnel — other-tree matches are counted but do not suppress (P0 tree scope)` |
+| P1-4 | Near-duplicate detection is deterministic token-set Jaccard, scoped like exact dedupe, and suppresses same-tree/project paraphrases while allowing other-tree ones | ✅ deterministic + live | `rule mining — near-duplicate detection suppresses same-tree paraphrases and allows other-tree paraphrases`; `rule mining — near-duplicate threshold and token normalization are deterministic and pinned` |
+| P1-5 | Local append-only chapter-mining receipts record chapter body hash, model, prompt version, and funnel; a fresh receipt skips the call and changed chapter/model/prompt version re-mines | ✅ deterministic + live | `rule mining — a receipt records chapter hash, model, prompt version, and funnel counters`; `rule mining — a fresh receipt skips the call; a changed chapter, model, or prompt version re-mines`; `rule mining — a valid empty answer writes a receipt; malformed output writes none`; `rule mining — receipts are local and never enter the sync plan or model context` |
+| P1-6 | Mining prompt has durable/general positive examples, rejected one-off examples, and an explicit `{"rules":[]}` empty answer; prompt version is carried and recorded | ✅ deterministic | `rule mining — prompt examples separate durable/general rules from one-off task details`; `rule mining — the prompt requires an explicit empty answer when nothing durable applies`; `rule mining — the prompt version constant changes when the prompt changes`; `rule mining — a dedicated mining failure does not block or roll back annotation` |
+| P1-7 | Candidate checks | ✅ observed | Focused rule/mining suites: 107 tests / 107 pass / 0 fail. Full unit suite: 1754 tests / 1753 pass / 0 fail / 1 todo. Integration suite excluding the unreachable TreeDX-live file: 201/201 pass. `npm run typecheck`, `typecheck:client`, `build`, and `corpus:check` exit 0; `git diff --check` clean. |
+| P1-8 | Live dev-instance journey | ✅ live dev instance (real model) | Candidate `a6f27f1` image rebuilt with host `0.2.2-rc.5`; disposable web container (`127.0.0.1:3082`, `/workspace` = scratch `var/p1-web-workspace`), model `qwen-token-plan/deepseek-v4.1-flash-1214`, session `session-85fd56e9-7844-48f4-8318-1009f32e24f3` |
+
+**Live P1 journey.** `/chapters-save` archived one chapter (`Saved: 1 chapter(s) archived (seqs 0..20)`).
+`/chapters-enrich run` drained it; the first receipt was recorded with
+`model: "qwen-token-plan/deepseek-v4.1-flash-1214"`, `promptVersion: "rules-mine-v1"`, and funnel
+`candidates=2, schemaValid=2, droppedLength=0, droppedQuote=0, dedupedSameTree=0, dedupedOtherTree=0,
+nearDuplicateSameTree=0, nearDuplicateOtherTree=0, written=2, capped=0`, writing
+`a1d572d3d29d/001` and `a1d572d3d29d/002`.
+
+`/chapters-rule reprocess` was deferred twice while the host enrichment drain held the lease, then
+started. Its state closed with `rules.reprocess ended: 1 chapter(s) mined, 0 rule(s) written, 0
+deduped/capped, 1 skipped`, and the receipt file still held one line — the fresh receipt skipped the
+call. For the near-duplicate leg, one mined rule was replaced in the disposable store with a close
+paraphrase, the original file and receipt were removed, and reprocess ran again. The new receipt had
+`nearDuplicateSameTree=1, written=1`, with written id `a1d572d3d29d/1000`; the funnel caught the
+paraphrase rather than accumulating it. The live store was not used or modified.
+
+Remaining P1 scope note: automatic idle-batch processing still follows the existing annotation-pending
+queue; chapters annotated before P1 need the explicit `/chapters-rule reprocess` repair to receive
+mining and receipts (or a fresh annotation-model change). The dedicated offer/call itself is
+independent and runs before annotation whenever the ladder processes a chapter.
+
 ## The Cache Metric, Before You Trust a Number
 
 `usage.inputTokens` is the **uncached delta** and `usage.cacheReadTokens` is the cached prefix, so:

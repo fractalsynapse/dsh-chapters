@@ -615,12 +615,13 @@ rules, not a new policy):
   session rule at the existing `turn/end` listener — the same one the topic signatures collect on
   (r35j). It is not a new archive door (§12 of `docs/architecture.md`: five moments, extended in
   place, never copied). The rule body is the human's own words, verbatim.
-- **Enrichment — idle-batched, `rulesEnrichment` default ON.** The §6.1 pass carries a
-  `rules: [{ text, category, quote }]` field through that pass's existing ladder: validation
-  before commit, one retry, deterministic fallback, provenance chain, and the body-hash guard
-  (mining writes its own rule files; it never touches chapter prose). `rules` is **optional in the
-  output contract**, so every pre-existing stub, fake and tape still validates, and a malformed
-  `rules` value cannot cost a chapter its annotation.
+- **Mining — dedicated idle-batched call, `rulesEnrichment` default ON.** Since #785 (P1) mining is
+  its own bounded call over a larger chapter slice, with its own route and output budget; the
+  annotation completion neither asks for nor parses a `rules` field. The call validates the
+  `{"rules":[...]}` answer before commit, writes its own rule files (never chapter prose), and
+  records per-chapter funnel counters and a local chapter-mining receipt (chapter body hash + model
+  + prompt version) so reprocessing is idempotent. Exact and deterministic near-duplicate checks
+  follow the target activation tree; the per-chapter written cap is applied after the screens.
   **What decides whether a mined rule governs is POLICY, not evidence** (Amendment 2026-10-21).
   `rulesAutoActivate` defaults ON: a rule the model inferred from context applies to the session
   tree the moment it is written. With it off, every mined rule is written `reviewOnly: true` and
@@ -641,18 +642,18 @@ rules, not a new policy):
   human may not know the rule yet.
   Measured before shipping, on three real chapters at the session model (§13 P3c, verify.md R5): 9
   rules captured, 6 stated / 3 inferred, every inference confined to the chapter that had no human
-  text at all, and the model's self-declared `basis` less accurate than the check. It also exposed a
-  cost fact worth a decision: the hosted route counts reasoning tokens, so mining inside the
-  annotation call shares a budget sized for annotation (`ENRICH_MAX_TOKENS`) — `rulesModel` is the
-  clean bound, and an unexamined default is not.
+  text at all, and the model's self-declared `basis` less accurate than the check. The hosted route
+  counts reasoning tokens, so the dedicated call has its own `rulesMiningMaxTokens` budget instead
+  of sharing the annotation's.
 
-  Three properties worth stating: mining runs **before** the hash-guarded annotation write, so a
-  chapter whose enrichment is refused still contributes its standing orders; mining may use a
-  **dedicated model** (`rulesModel` / `/chapters-rule model`), which costs one extra bounded call
-  per chapter and, when set, replaces rather than supplements the annotation pass's answer; and the
-  agent must **name the session rules it applied** in its reply (§7.3) — which is where a wrong
-  inference becomes visible to the only party who can revoke it. That is the §1.4 division — model proposes, plugin commits — with the activation gate
-  moved to machine-local, where a wrong guess costs one session and not a team's corpus.
+  Three properties worth stating: mining runs **independently of the annotation** (and before the
+  hash-guarded write), so a failed or refused annotation does not remove the standing orders; the
+  route is the conversation route unless `rulesModel` (`/chapters-rule model`) overrides it, and it
+  is its own bounded call even with no override; and the agent must **name the session rules it
+  applied** in its reply (§7.3) — which is where a wrong inference becomes visible to the only party
+  who can revoke it. That is the §1.4 division — model proposes, plugin commits — with the
+  activation gate moved to machine-local, where a wrong guess costs one session and not a team's
+  corpus.
 
 **Activation is derived, never a curation fact.** A session rule is active iff `scope: session` ∧
 its `session` is on the current session's ancestor path ∧ it is not revoked. No
@@ -934,16 +935,19 @@ No hardcoded tunables (existing hard rule). New config, all with defaults docume
 | `toolResultArtifactTokens` | arrival-time artifacting floor (architecture.md amendment 2026-09-19): tool results at/above this many estimated tokens are stored as artifacts and reference-stubbed BEFORE the next request composes — the blob never enters any prompt | 8000 |
 | `elicitedPlot` | when a compaction region holds no model-authored `PLOT:` note, spend ONE bounded stream call (≤8K chars in, ≤220 tokens out) to mint the working plot carried into the checkpoint; the approved, config-killed exception to zero-inference | true |
 | `enrichment.enabled` / `.model` | per-harness enrichment toggle + model pin (built flat: `enrichmentEnabled`, `enrichmentModel`) | enabled, conversation model |
-| `enrichmentMaxTokens` | One auxiliary completion budget (annotation+mining, conflicts). Must cover **reasoning** tokens, not just the visible answer — measured mining usage 1.1K–3.2K per chapter. The route measured here ignores `max_tokens`, so this is headroom for strict providers, not a live limit. No call site keeps a literal | 4000 |
+| `enrichmentMaxTokens` | One auxiliary completion budget (annotation + conflicts). Must cover **reasoning** tokens, not just the visible answer. The route measured here ignores `max_tokens`, so this is headroom for strict providers, not a live limit. No call site keeps a literal; mining has its own budget | 4000 |
 | `enrichment.trigger` / `.idleMs` / `.batchCap` | P2 queue policy seam (built: `enrichmentTrigger/enrichmentIdleMs/enrichmentBatchCap`); realm owns auto, host plane is manual-only; `/chapters-enrich model` overrides durably | both / 60000 / 5 |
 | `vocabulary.*` | built flat: `vocabApply` (false = **shadow**: candidates reported in the sync status line, nothing written), `vocabCoMin` (3), `vocabOverlapMin` (0.5); applied merges land as §10.1 `topic-alias` facts under `edits/<harness>/`; `topics/vocabulary.json` derived | shadow / 3 / 0.5 |
 | `coreRulesBudgetTokens` | P3 §7.3 cap on the notice's core-rules block; overflow refuses with per-rule numbers | 1200 |
 | `sessionRulesEnabled` | §7.5: the deterministic `ADD RULE:` capture path (zero model tokens) | true |
 | `rulesMarkerPrefix` | §7.5 capture marker; matched at line start of **human-authored** messages only | `ADD RULE:` |
-| `rulesEnrichment` | §7.5 model-derived capture: rides the §6.2 idle batch, never per-turn | true |
+| `rulesEnrichment` | §7.5 model-derived capture: runs as the dedicated idle-batched mining call (§6.2), never per-turn; off disables model mining while marker capture stays on | true |
 | `rulesAutoActivate` | §7.5 (amended 2026-10-21): may a mined rule govern on arrival? It **may**, by default — inferring what nobody said is the tier's purpose. Off ⇒ mined rules are `reviewOnly` and inert until `approve` | true |
-| `rulesModel` | §7.5: `'provider/model'` for a dedicated mining call — one extra bounded call per chapter, replacing the annotation pass's answer. `''` ⇒ mine inside the enrichment call, at no extra inference cost. Runtime override `/chapters-rule model` (settings key `rules.model`) | `''` |
+| `rulesModel` | §7.5: route for the dedicated mining call. `''` or `'conversation'` ⇒ the conversation route; `'provider/model'` (or a bare model on the conversation provider) ⇒ that route. Runtime override `/chapters-rule model` (settings key `rules.model`) | `''` |
 | `rulesMinedPerChapter` | §7.5 cap on mined rules per chapter — the cap counts rules **written**, not candidates examined, so a duplicate cannot eat a chapter's budget | 3 |
+| `rulesMiningSliceChars` / `rulesMiningInputChars` | §7.5 dedicated mining input bounds: chapter body slice / total input characters; truncation is explicit and recorded; separate from the annotation slice | 16000 / 24000 |
+| `rulesMiningMaxTokens` | §7.5 dedicated mining completion budget, separate from the annotation budget; must cover **reasoning** tokens (measured mining usage 1.1K–3.2K per chapter) | 4000 |
+| `rulesNearDuplicateThreshold` | §7.5 deterministic token-set Jaccard threshold for mined-rule near duplicates; similarity `>=` the threshold suppresses a write in the target scope | 0.8 |
 | `projectRulesDisplayCap` / `sessionRulesDisplayCap` | §7.4 per-tier count caps on rules **rendered** into a rebuilt head; anything dropped is announced by count, never silently | 12 / 12 |
 | `rulesRelevance` | §7.4 relevance selection on; off ⇒ deterministic category→id order (the order tapes were distilled against) | true |
 | — | §7.7 `/chapters-rule conflicts` has **no key of its own**: one bounded stream call on the conversation route the session already has (so it rides that route's cached prefix), report-only. No route yet ⇒ the verb refuses honestly. A gate of its own was rejected: a human types the verb, so `elicitedPlot`'s reason for a switch does not apply | — |
@@ -1507,6 +1511,186 @@ session activation and the one rules-block builder; `src/rules-commands.ts` owns
 renders; a new migration module/operator verb owns plan/apply/rollback. `src/client/` holds no
 rule-id cache, so no client mirror is expected to change. The implementation PR carries the full
 writers/readers ledger for these facts, including any additional reader found by grep.
+
+### Amendment 2026-12-22 — P1 rules-generation quality: dedicated mining, funnel counters, near-duplicate receipts, and prompt examples (#785)
+
+This is the docs-first contract for #785. Behavior lands separately under that issue. It builds on
+#784's P0 contract: tree-scoped capture dedupe, unbounded rule ids, loud collisions, and safe
+capture are the baseline. Where this amendment and pre-#784 text disagree, #784 wins; the mining
+arrangement below replaces the mining-inside-annotation arrangement in §7.5.
+
+**Mining call boundary.**
+
+- The default annotation completion no longer asks for or parses a `rules` field. The annotation
+  contract is title/summary/topics (plus its existing optional fields). A `rules` array volunteered
+  by a legacy or misbehaving annotation response is ignored: the dedicated mining call is the one
+  writer of mined rules.
+- When `rulesEnrichment` is true, every eligible archived chapter gets its own bounded mining call
+  through the §6.2 idle batch: one call per chapter per drain, subject to the existing batch cap,
+  never per-turn. A failed or refused annotation does not remove the chapter's mining call, and a
+  successful mining call is not rolled back by a later annotation failure.
+- The route is the conversation route when `rulesModel` is empty or `'conversation'`. An explicit
+  `'provider/model'` (or a bare model on the conversation provider) overrides it. An unresolvable
+  route is a warning and a failed mining attempt: it writes no rules and no receipt, and the
+  annotation is unaffected.
+- Input is bounded and explicit: the chapter's verbatim body slice (up to
+  `rulesMiningSliceChars`, default 16,000 characters, minimum 4,000, maximum 32,000), the last up
+  to four human requests (1,200 characters each), and the final assistant message (1,200
+  characters). The total input cap is `rulesMiningInputChars` (default 24,000 characters); any cap
+  hit is marked in the input with `…[input truncated]`. The call carries no global system prompt,
+  no live-session injections, and no tools.
+- The output is the `{"rules":[...]}` object described below, with its own
+  `rulesMiningMaxTokens` completion budget (default 4,000). It is never shared with the
+  annotation/conflicts budget. The number of rules **written** per chapter remains
+  `rulesMinedPerChapter` (default 3); the cap is applied after every dedupe/screen, so skipped
+  candidates do not consume it.
+- `rulesEnrichment: false` disables all model mining and receipts; the deterministic `ADD RULE:`
+  marker path still works. `rulesAutoActivate`, `rulesModel`, quote classification
+  (`stated`/`inferred`), redaction, and the rule-file/hash guards keep their P0 meanings.
+
+**Prompt contract.**
+
+The mining prompt carries `RULES_MINING_PROMPT_VERSION = 'rules-mine-v1'`. Any change to the
+instructions, examples, or output schema bumps this version. The prompt must:
+
+- ask for durable, generalizable standing orders and explicitly reject one-off task details and
+  chapter restatements;
+- include worked examples of durable/general rules that SHOULD be emitted, for example:
+  - "When a command fails because a required credential is missing, stop and report the missing
+    credential; never invent a placeholder token." (durable safety rule)
+  - "Run the focused test suite for the touched area before claiming a change works." (durable
+    process rule)
+- include worked examples of chapter details that MUST NOT be emitted, for example:
+  - "The user asked to rename one test file in this task." (one-off task detail)
+  - "The model chose the variable name `foo` in this chapter." (chapter detail)
+- include an explicit empty answer: when no durable, generalizable rule is supported by the
+  chapter, return exactly `{"rules":[]}`. An empty answer is valid and expected; do not pad to the
+  cap and do not emit a rule merely because text is available;
+- keep `quote` optional: a short verbatim human phrase when available, otherwise empty, never
+  fabricated; `basis` is `stated` when a human sentence backs the rule and `inferred` otherwise;
+  `category` is a short slug; at most three rules.
+
+A quote is a warrant label, not a gate (Amendment 2026-10-21). A rule with no quote parses and is
+labelled `inferred`; the absence of a quote never drops a candidate.
+
+**Near-duplicate detection.**
+
+Exact normalized-body dedupe stays first and keeps #784's tree-scoped scope. After it, each
+surviving candidate is compared against existing rules in the same target scope (session rules in
+the target's activation tree plus project rules in the same project corpus). The comparison is
+deterministic and makes no model call:
+
+- `tokens(s)` is the set of lowercase ASCII alphanumeric tokens of length greater than two from the
+  rule body, after whitespace collapse; no stemming, no stopword list, no locale-dependent case
+  folding;
+- similarity is Jaccard overlap `|A ∩ B| / |A ∪ B|` (0 for an empty token set), and a candidate is
+  a near-duplicate when similarity is `>= rulesNearDuplicateThreshold` (default 0.8);
+- a near-duplicate in the target scope is suppressed; a match only in an unrelated session tree is
+  counted but does not suppress (the P0 tree rule). Project-rule matches suppress according to
+  #784's project-tier scope;
+- when several existing rules match, the suppression result is a boolean; any matching ids named
+  in diagnostics are sorted, never filesystem- or map-order dependent.
+
+Near-duplicate screening runs after exact dedupe and before the written cap. Marker capture is
+unchanged; this screen applies to mined candidates only.
+
+**Chapter-mining receipts.**
+
+Receipts are local, append-only JSON Lines at
+`<storeRoot>/rule-mining/<harnessId>/receipts.jsonl` (never staged to the pool, never synced,
+never model-visible). One line is appended after a completed mining attempt:
+
+```json
+{"v":1,"at":"<UTC ISO-8601>","harnessId":"<id>","session":"<session id>","chapter":3,
+ "chapterSha256":"<sha256 of the verbatim chapter body bytes>","model":"<provider/model>",
+ "promptVersion":"rules-mine-v1","status":"complete",
+ "funnel":{"candidates":2,"schemaValid":2,"droppedLength":0,"droppedQuote":0,
+           "dedupedSameTree":0,"dedupedOtherTree":0,"nearDuplicateSameTree":0,
+           "nearDuplicateOtherTree":0,"written":2,"capped":0},
+ "written":["dev2/1001","dev2/1002"]}
+```
+
+- `chapterSha256` is the lowercase SHA-256 of the chapter's exact verbatim body bytes, not the
+  frontmatter or generated metadata. `model` is the resolved `provider/model`; `promptVersion` is
+  the constant above.
+- Before a call, the latest receipt for `(harnessId, session, chapter)` is read. If it is
+  `complete` and matches the same `chapterSha256`, `model`, and `promptVersion` (and the chapter is
+  still active), the call is skipped and the diagnostic says `receipt=hit`. A changed chapter,
+  model, or prompt version re-mines and appends a new receipt; earlier lines are retained.
+- A valid empty answer (`{"rules":[]}`) is a completed call and writes a receipt with zero written.
+  Malformed output/JSON, an unresolvable route, or a failed model/capture attempt writes no
+  `complete` receipt, so a later attempt can retry. A receipt proves mining, not annotation;
+  annotation keeps its own provenance/idempotence.
+- Receipts are inspectable on disk and in the diagnostic sink. They never enter a rule head, notice,
+  continuation, or any model-visible prompt.
+
+**Per-chapter funnel counters.**
+
+Each completed call produces one bounded diagnostic line and the same object in the receipt:
+
+```
+rule-mining <session>#<chapter>: receipt=new candidates=N schema-valid=N
+  dropped-length=N dropped-quote=N deduped-same-tree=N deduped-other-tree=N
+  near-duplicate-same-tree=N near-duplicate-other-tree=N written=N capped=N
+```
+
+`receipt=hit` reports a skipped call without re-counting it. Counters mean:
+
+| Counter | Meaning |
+|---|---|
+| `candidates` | raw entries in the model's `rules` array (0 for a valid empty answer) |
+| `schemaValid` | entries that are objects with a string `text`; the rest are schema-invalid and are `candidates - schemaValid` |
+| `droppedLength` | schema-valid entries whose text is shorter than `RULE_TEXT_MIN` or longer than `RULE_TEXT_CAP * 3` (within that bound, an over-cap text is clamped, not dropped) |
+| `droppedQuote` | schema-valid entries whose present `quote` has a non-string type; an absent or empty quote never drops |
+| `dedupedSameTree` | exact normalized-body matches in the target scope; skipped |
+| `dedupedOtherTree` | exact matches only in unrelated session trees; counted but not skipped (P0 tree scope) |
+| `nearDuplicateSameTree` | near-duplicate matches in the target scope; skipped |
+| `nearDuplicateOtherTree` | near-duplicate matches only in unrelated session trees; counted but not skipped |
+| `written` | rule files created (after the cap) |
+| `capped` | surviving, unique candidates not written because `rulesMinedPerChapter` was reached |
+
+Exact screening precedes near-duplicate screening; a candidate that matches exactly is not
+re-counted as near-duplicate in the same target scope. The other-tree counters are observability
+for #784's "do not suppress against an unrelated tree" rule, not drops. The diagnostic line is
+human-facing only and never part of the model-visible context. A `/chapters-status` aggregate may
+summarize them with a withheld count, but per-chapter counters must remain available in the
+receipts/log for diagnosis.
+
+**Regression rows (exact names to add in implementation).**
+
+- `rule mining — dedicated call is used by default and annotation rules are ignored`
+- `rule mining — empty rulesModel and conversation use the conversation route; an explicit route overrides it`
+- `rule mining — the dedicated call is idle-batched and never per-turn`
+- `rule mining — the dedicated slice and budgets are bounded and separate from annotation`
+- `rule mining funnel — counters distinguish no candidates, schema-invalid, length/quote drops, exact dedupe, near-duplicate, and cap`
+- `rule mining funnel — other-tree matches are counted but do not suppress (P0 tree scope)`
+- `rule mining — near-duplicate detection suppresses same-tree paraphrases and allows other-tree paraphrases`
+- `rule mining — near-duplicate threshold and token normalization are deterministic and pinned`
+- `rule mining — a receipt records chapter hash, model, prompt version, and funnel counters`
+- `rule mining — a fresh receipt skips the call; a changed chapter, model, or prompt version re-mines`
+- `rule mining — a valid empty answer writes a receipt; malformed output writes none`
+- `rule mining — receipts are local and never enter the sync plan or model context`
+- `rule mining — prompt examples separate durable/general rules from one-off task details`
+- `rule mining — the prompt requires an explicit empty answer when nothing durable applies`
+- `rule mining — the prompt version constant changes when the prompt changes`
+- `rule mining — a dedicated mining failure does not block or roll back annotation`
+
+**Implementation surfaces and writers/readers ledger.** `src/enrich.ts` owns the mining prompt,
+version constant, parser, slice/input bounds, token normalization and funnel; `src/enrich-wire.ts`
+owns the dedicated call, route selection, receipt read/append, near-duplicate handoff and
+diagnostics; `src/session-rules.ts` owns capture and the shared exact/near dedupe scope;
+`src/rules.ts` owns the body tokenizer/scope reader the predicate reuses; `src/index.ts` and
+`src/engine.ts` expose the new config fields, config→wiring plumbing and status; `src/rules-commands.ts`
+updates the `/chapters-rule model` help/status text for the changed `rulesModel` meaning. The
+writers/readers ledger in the implementation PR must cover every reader of `rulesModel`, mining
+receipts, funnel counters, and the changed annotation contract. No client cache or client mirror is
+expected to change.
+
+**Verification when behavior lands.** Add the named rows to the focused unit suites and record them
+in `docs/verify.md` with the candidate, toolchain and observed output. Run the exact-candidate
+typecheck/build, the focused rule/enrichment suites, and an applicable real-model dev-instance
+journey showing a dedicated mining call, funnel output, a fresh-receipt skip, and near-duplicate
+suppression. Until that evidence exists, P1 behavior is not verified.
 
 ---
 

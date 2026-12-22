@@ -79,15 +79,18 @@ damage).
   session rule immediately, with **zero model tokens** — a deterministic parse on the same turn
   boundary the topic signatures use. The rule body is your sentence, verbatim — with the one
   exception every written text shares: credential redaction (`⟦redacted:credential sha256=…⟧`)
-- **Model capture** rides the enrichment pass (`rulesEnrichment`, on by default), which since
-  #529 runs the whole backlog after every archive moment (not on idle alone). **The route it uses is a printed fact** — `/chapters-enrich report` names the resolved mining route
-  (dedicated `rules.model` when set, riding the annotation call otherwise), and
-  `/chapters-rule reprocess [n]` (#578) re-runs rule mining ALONE across every existing chapter —
-  the human repair verb for "the model setting changed and I want the corpus re-observed", never
-  touching annotations, with body dedupe scoped to the target session's activation tree (project-tier
-  body dedupe stays global). It runs *after* a
-  chapter is archived, so a mined rule arrives at the next boundary, not mid-turn — the local model server is single-slot and per-turn work would queue against your
-  own conversation. **A mined rule governs your session tree as soon as it is written.** It does
+- **Model capture** runs as its own bounded, idle-batched call (`rulesEnrichment`, on by default)
+  over a larger chapter slice; it is not part of the annotation completion. Since #529 the enrichment
+  queue runs the whole backlog after every archive moment (not on idle alone). **The route it uses is
+  a printed fact** — `/chapters-enrich report` names the resolved mining route (the conversation
+  route unless `rules.model` overrides it), and `/chapters-rule reprocess [n]` (#578) re-runs rule
+  mining ALONE across every existing chapter — the human repair verb for "the model setting changed
+  and I want the corpus re-observed", never touching annotations. Exact and near-duplicate checks
+  are scoped to the target session's activation tree (project-tier dedupe stays global), and
+  per-chapter mining receipts (chapter hash + model + prompt version) make reprocessing idempotent.
+  It runs *after* a chapter is archived, so a mined rule arrives at the next boundary, not mid-turn —
+  the local model server is single-slot and per-turn work would queue against your own conversation.
+  **A mined rule governs your session tree as soon as it is written.** It does
   not need to have been said by you first; that was an earlier design and it was dropped, because
   a rule you already stated is a rule you could have written with `ADD RULE:` — the point of asking
   a model to look is that it may see a standing order nobody has articulated. If you would rather

@@ -37,7 +37,10 @@ import { CHAPTERS_PRESET_ID, inventoryEntry, unusableRows, type PresetRegistryLi
 import { registerHostCommands } from './commands.ts'
 import { readDurableSession, wireSubagentAutoSave } from './auto-save.ts'
 import { createEnrichWiring } from './enrich-wire.ts'
-import { ENRICH_MAX_TOKENS_DEFAULT } from './enrich.ts'
+import {
+  ENRICH_MAX_TOKENS_DEFAULT, RULES_MINING_SLICE_CHARS_DEFAULT, RULES_MINING_INPUT_CHARS_DEFAULT,
+  RULES_MINING_MAX_TOKENS_DEFAULT, RULES_NEAR_DUPLICATE_THRESHOLD_DEFAULT,
+} from './enrich.ts'
 import { carryActivePlan, detectPlans } from './plans.ts'
 import { buildRulesSection, collectMirrorRules } from './rules.ts'
 import { createPromptSurface, promptChaptersForLineage, PROMPT_SETTING_KEY } from './prompt.ts'
@@ -190,8 +193,14 @@ export interface Config {
   rulesMinedPerChapter: number
   /** #50 §7.5: mined rules govern on arrival (default true); false holds them for review. */
   rulesAutoActivate: boolean
-  /** #50 §7.5: 'provider/model' for a dedicated mining call; '' ⇒ the annotation pass. */
+  /** #50 §7.5 / P1 #785: route for the dedicated mining call; '' or 'conversation' ⇒ conversation route. */
   rulesModel: string
+  /** P1 #785: dedicated mining input bounds and completion budget (separate from annotation). */
+  rulesMiningSliceChars: number
+  rulesMiningInputChars: number
+  rulesMiningMaxTokens: number
+  /** P1 #785: deterministic token-set Jaccard threshold for mined-rule near duplicates. */
+  rulesNearDuplicateThreshold: number
   /** #71 site §28: the model that DEFINES the next work. '' ⇒ the feature does
    * not exist; setting one (here or `/chapters-prompt model …`) IS the enable —
    * one knob, no second boolean that could drift against it. */
@@ -330,6 +339,10 @@ export const Config = Schema.object({
   rulesMinedPerChapter: Schema.number().default(3),
   rulesAutoActivate: Schema.boolean().default(true),
   rulesModel: Schema.string().default(''),
+  rulesMiningSliceChars: Schema.number().step(1).min(4000).max(32000).default(RULES_MINING_SLICE_CHARS_DEFAULT),
+  rulesMiningInputChars: Schema.number().step(1).min(4000).default(RULES_MINING_INPUT_CHARS_DEFAULT),
+  rulesMiningMaxTokens: Schema.number().step(1).min(400).default(RULES_MINING_MAX_TOKENS_DEFAULT),
+  rulesNearDuplicateThreshold: Schema.number().min(0).max(1).default(RULES_NEAR_DUPLICATE_THRESHOLD_DEFAULT),
   // #71 prompt recommendations: the model IS the switch (empty ⇒ off); the two
   // caps bound the auxiliary call's input slice and its answer. The completion
   // rides the existing enrichmentMaxTokens budget — one auxiliary budget, now
@@ -517,11 +530,17 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
         mineCap: config.rulesMinedPerChapter,
         rulesAutoActivate: config.rulesAutoActivate,
         rulesModel: config.rulesModel,
+        rulesMiningSliceChars: config.rulesMiningSliceChars,
+        rulesMiningInputChars: config.rulesMiningInputChars,
+        rulesMiningMaxTokens: config.rulesMiningMaxTokens,
+        rulesNearDuplicateThreshold: config.rulesNearDuplicateThreshold,
       },
+      storeRoot: (cwd) => resolveStoreRoot(cwd, config.artifactStoreRoot),
+      harnessId: config.harnessId,
       // §7.5 host-plane sink: `/chapters-enrich run` drains here, so a manual run
       // mines exactly like the realm's auto pass. Local files only — nothing is
       // armed on the scheduler, because session rules never travel (§7.5).
-      onMinedRules: async ({ cwd, sessionId, chapterNumber, humanText, rules, max, autoActivate }) => {
+      onMinedRules: async ({ cwd, sessionId, chapterNumber, humanText, rules, max, autoActivate, nearDuplicateThreshold }) => {
         const parentOf = makeHeaderParentReader((name) => { try { return ctx.get?.(name) } catch { return undefined } })
         const walk = await ruleAncestorSet({
           seeds: [sessionId],
@@ -547,11 +566,12 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
           ancestorSessions: walk.ancestors,
           ancestryTruncated: walk.truncated,
           projectRuleBodies,
+          nearDuplicateThreshold,
           warn: (message) => { ctx.logger?.warn?.(`dsh-chapters: ${message}`) },
         })
-        return { written: res.ids.length, stated: res.stated, inferred: res.inferred, pending: res.pending }
+        return { written: res.ids.length, stated: res.stated, inferred: res.inferred, pending: res.pending, ids: res.ids, funnel: res.funnel }
       },
-      fetch: async (prompt, route) => {
+      fetch: async (prompt, route, opts) => {
         if (route === null) throw new Error('no enrichment route resolvable (set /chapters-enrich model … or run a turn first)')
         const llm = ctx.llm
         const auxStream = llm?.stream
@@ -560,7 +580,7 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
         return await streamAuxText((req) => auxStream.call(llm, req as never), {
           provider: route.provider, model: route.model,
           messages: [auxPromptMessage(prompt)],
-          maxTokens: config.enrichmentMaxTokens,
+          maxTokens: opts?.maxTokens ?? config.enrichmentMaxTokens,
           purpose: 'compaction',
         })
       },

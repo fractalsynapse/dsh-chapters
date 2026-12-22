@@ -55,7 +55,10 @@ import { registerProvider } from './provider.ts'
 import { createTreedxProvider } from './treedx/provider.ts'
 import { createEnrichWiring, type EnrichWiring } from './enrich-wire.ts'
 import { writeArchive } from './archive.ts'
-import { ENRICH_MAX_TOKENS_DEFAULT } from './enrich.ts'
+import {
+  ENRICH_MAX_TOKENS_DEFAULT, RULES_MINING_SLICE_CHARS_DEFAULT, RULES_MINING_INPUT_CHARS_DEFAULT,
+  RULES_MINING_MAX_TOKENS_DEFAULT, RULES_NEAR_DUPLICATE_THRESHOLD_DEFAULT,
+} from './enrich.ts'
 import { hostname } from 'node:os'
 import path from 'node:path'
 import { ancestorSessionIds, captureMinedRules, makeHeaderParentReader, makeRuleCaptureListener, renderRulesBlock, ruleAncestorSet } from './session-rules.ts'
@@ -114,8 +117,14 @@ export interface ChaptersRowConfig extends BasicCompactionConfig {
   /** §7.5: mined rules govern on arrival unless false (then they wait for review).
    * Default true — inferring what nobody spelled out is the whole point. */
   rulesAutoActivate?: boolean
-  /** §7.5: 'provider/model' for a dedicated mining call; '' ⇒ the annotation pass */
+  /** §7.5 / P1 #785: route for the dedicated mining call; '' or 'conversation' ⇒ conversation route */
   rulesModel?: string
+  /** P1 #785: dedicated mining input bounds and completion budget (separate from annotation). */
+  rulesMiningSliceChars?: number
+  rulesMiningInputChars?: number
+  rulesMiningMaxTokens?: number
+  /** P1 #785: deterministic token-set Jaccard threshold for mined-rule near duplicates. */
+  rulesNearDuplicateThreshold?: number
   // P2 enrichment (record §6): the realm plane owns the AUTO triggers.
   enrichmentEnabled?: boolean
   enrichmentModel?: string
@@ -416,6 +425,10 @@ export class ChaptersCompactionEngine extends BasicCompactionEngine {
     rulesMinedPerChapter: z.number().step(1).min(0).default(3),
     rulesAutoActivate: z.boolean().default(true),
     rulesModel: z.string().default(''),
+    rulesMiningSliceChars: z.number().step(1).min(4000).max(32000).default(RULES_MINING_SLICE_CHARS_DEFAULT),
+    rulesMiningInputChars: z.number().step(1).min(4000).default(RULES_MINING_INPUT_CHARS_DEFAULT),
+    rulesMiningMaxTokens: z.number().step(1).min(400).default(RULES_MINING_MAX_TOKENS_DEFAULT),
+    rulesNearDuplicateThreshold: z.number().min(0).max(1).default(RULES_NEAR_DUPLICATE_THRESHOLD_DEFAULT),
     enrichmentEnabled: z.boolean().default(true),
     enrichmentModel: z.string().default(''),
     enrichmentTrigger: z.string().default('both'),
@@ -493,6 +506,7 @@ export class ChaptersCompactionEngine extends BasicCompactionEngine {
       harnessId, sessionRulesEnabled, rulesMarkerPrefix, coreRulesBudgetTokens,
       projectRulesDisplayCap, sessionRulesDisplayCap, rulesRelevance,
       rulesEnrichment, rulesMinedPerChapter, rulesAutoActivate, rulesModel,
+      rulesMiningSliceChars, rulesMiningInputChars, rulesMiningMaxTokens, rulesNearDuplicateThreshold,
       enrichmentEnabled, enrichmentModel, enrichmentTrigger, enrichmentIdleMs, enrichmentBatchCap,
       vocabApply, vocabCoMin, vocabOverlapMin, enrichmentMaxTokens,
       treedxFetchTimeoutMs, treedxWorkspaceTtlSeconds, treedxLeaseRetries, treedxLeaseRetryDelayMs,
@@ -542,6 +556,10 @@ export class ChaptersCompactionEngine extends BasicCompactionEngine {
       mineCap: rulesMinedPerChapter ?? 3,
       rulesAutoActivate: rulesAutoActivate ?? true,
       rulesModel: rulesModel ?? '',
+      rulesMiningSliceChars: rulesMiningSliceChars ?? RULES_MINING_SLICE_CHARS_DEFAULT,
+      rulesMiningInputChars: rulesMiningInputChars ?? RULES_MINING_INPUT_CHARS_DEFAULT,
+      rulesMiningMaxTokens: rulesMiningMaxTokens ?? RULES_MINING_MAX_TOKENS_DEFAULT,
+      rulesNearDuplicateThreshold: rulesNearDuplicateThreshold ?? RULES_NEAR_DUPLICATE_THRESHOLD_DEFAULT,
       maxTokens: enrichmentMaxTokens ?? ENRICH_MAX_TOKENS_DEFAULT,
       trigger: (enrichmentTrigger ?? 'both') as 'afterPush' | 'idle' | 'both' | 'manual',
       idleMs: enrichmentIdleMs ?? 60000,
@@ -584,7 +602,7 @@ export class ChaptersCompactionEngine extends BasicCompactionEngine {
    * lock and debounce keep the two honest against each other. */
   private syncDebounceMs = 30000
   private vocabCfg: { apply: boolean; coMin: number; overlapMin: number } = { apply: false, coMin: 3, overlapMin: 0.5 }
-  private enrichCfg: { enabled: boolean; model: string; trigger: 'afterPush' | 'idle' | 'both' | 'manual'; idleMs: number; batchCap: number; maxTokens?: number; mineRules?: boolean | undefined; mineCap?: number | undefined; rulesAutoActivate?: boolean | undefined; rulesModel?: string | undefined } =
+  private enrichCfg: { enabled: boolean; model: string; trigger: 'afterPush' | 'idle' | 'both' | 'manual'; idleMs: number; batchCap: number; maxTokens?: number; mineRules?: boolean | undefined; mineCap?: number | undefined; rulesAutoActivate?: boolean | undefined; rulesModel?: string | undefined; rulesMiningSliceChars?: number | undefined; rulesMiningInputChars?: number | undefined; rulesMiningMaxTokens?: number | undefined; rulesNearDuplicateThreshold?: number | undefined } =
     { enabled: false, model: '', trigger: 'both', idleMs: 60000, batchCap: 5, mineRules: true, mineCap: 3 }
   private enrichPromise: Promise<EnrichWiring> | null = null
   private lastCwd: string | null = null
@@ -629,16 +647,18 @@ export class ChaptersCompactionEngine extends BasicCompactionEngine {
       sessionCwdOf: async (sid) => (await readDurableSession((name) => { try { return this.ctx.get?.(name) } catch { return undefined } }, sid))?.header?.cwd ?? undefined,
       planeId: 'realm', // #571
       config: this.enrichCfg,
-      fetch: async (prompt, route) => {
+      storeRoot: (cwd) => resolveStoreRoot(cwd, this.chaptersConfig.artifactStoreRoot),
+      harnessId: () => (this.ruleCfg.harnessId !== '' ? this.ruleCfg.harnessId : hostname()),
+      fetch: async (prompt, route, opts) => {
         const r = route ?? this.lastRoute
         if (r === null || r.provider === '' || r.model === '') throw new Error('no auxiliary route yet')
-        return await this.#auxComplete(prompt, r, this.enrichCfg.maxTokens ?? ENRICH_MAX_TOKENS_DEFAULT)
+        return await this.#auxComplete(prompt, r, opts?.maxTokens ?? this.enrichCfg.maxTokens ?? ENRICH_MAX_TOKENS_DEFAULT)
       },
       conversationRoute: () => this.lastRoute,
       // §7.5 the sink: the realm plane owns disk, identity and the registry, so it
       // writes what the pass mined. Session rules are LOCAL — nothing is armed on
       // the scheduler here, because the pool never carries them.
-      onMinedRules: async ({ sessionId, chapterNumber, humanText, rules, max, autoActivate }) => {
+      onMinedRules: async ({ sessionId, chapterNumber, humanText, rules, max, autoActivate, nearDuplicateThreshold }) => {
         const cwd = this.lastCwd ?? undefined
         if (cwd === undefined) return { written: 0, stated: 0, inferred: 0, pending: 0 }
         const { store } = await this.store()
@@ -662,9 +682,10 @@ export class ChaptersCompactionEngine extends BasicCompactionEngine {
           ancestorSessions: walk.ancestors,
           ancestryTruncated: walk.truncated,
           ...(projectRuleBodies !== undefined ? { projectRuleBodies } : {}),
+          nearDuplicateThreshold,
           warn: (message) => this.ctx.logger?.warn?.(`dsh-chapters: ${message}`),
         })
-        return { written: res.ids.length, stated: res.stated, inferred: res.inferred, pending: res.pending }
+        return { written: res.ids.length, stated: res.stated, inferred: res.inferred, pending: res.pending, ids: res.ids, funnel: res.funnel }
       },
       scheduler: { schedule: (cwd, why) => { void this.#scheduler().then((s) => s.schedule(cwd, why)).catch(() => undefined) } },
       log: (m) => this.ctx.logger?.info?.(`dsh-chapters: ${m}`),

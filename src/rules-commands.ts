@@ -465,14 +465,15 @@ export async function rulesCommand(io: RulesIo, args: string): Promise<RulesRepl
   if (verb === 'model') {
     // §7.5: rule mining may deserve a better model than annotation does. Persisted
     // in the shared settings table so both planes see it, exactly like the
-    // enrichment override; `clear` falls back to riding the annotation call.
+    // enrichment override; `clear` falls back to the conversation route. P1 #785
+    // mining is its own dedicated call either way.
     if (io.settings === undefined) return { kind: 'error', text: 'the settings table is unavailable on this plane' }
     const arg = parts[1] ?? ''
     if (arg === '') {
       const cur = io.settings.get('rules.model') ?? ''
       return { kind: 'success', text: cur === ''
-        ? `rules.model: (unset) — mining rides the enrichment call (${depsRoute()}), costing no extra inference`
-        : `rules.model: ${cur} — one extra bounded call per chapter` }
+        ? `rules.model: (unset) — dedicated mining uses the conversation route (${depsRoute()})`
+        : `rules.model: ${cur} — dedicated mining uses this route` }
     }
     try {
       await io.settings.put('rules.model', arg === 'clear' ? '' : arg)
@@ -480,8 +481,8 @@ export async function rulesCommand(io: RulesIo, args: string): Promise<RulesRepl
       return { kind: 'error', text: `model failed: ${String((error as Error)?.message ?? error).slice(0, 160)}` }
     }
     return { kind: 'success', text: arg === 'clear'
-      ? 'rules.model cleared — mining rides the enrichment call again'
-      : `rules.model set to ${arg} — each chapter now costs one extra bounded call to mine its rules` }
+      ? 'rules.model cleared — dedicated mining uses the conversation route again'
+      : `rules.model set to ${arg} — dedicated mining uses this route` }
   }
 
   if (verb === 'conflicts') {

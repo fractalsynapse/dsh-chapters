@@ -27,63 +27,41 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { parseEnrichResult, buildEnrichInput, buildMineInput, parseMinedRules } from '../../src/enrich.ts'
+import {
+  parseEnrichResult, buildEnrichInput, buildMineInput, parseMinedRules, parseMinedRulesDetailed,
+  RULES_MINING_PROMPT_VERSION, RULES_MINING_SLICE_CHARS_DEFAULT, RULES_NEAR_DUPLICATE_THRESHOLD_DEFAULT,
+} from '../../src/enrich.ts'
 import { quoteIsHuman, captureMinedRules } from '../../src/session-rules.ts'
 import {
   parseRuleFile, renderRuleFile, collectStoreRules, sessionRuleActive, buildRulesSection,
-  appendRuleStatusFact, loadRuleStatusFacts, type RuleRecord,
+  appendRuleStatusFact, loadRuleStatusFacts, ruleBodyTokens, ruleBodySimilarity, type RuleRecord,
 } from '../../src/rules.ts'
 import { rulesCommand, type RulesIo } from '../../src/rules-commands.ts'
 import { createEnrichWiring, type EnrichWiringDeps } from '../../src/enrich-wire.ts'
-import type { ProjectRecord } from '../../src/sync.ts'
+import { planStoreToRepo, type ProjectRecord } from '../../src/sync.ts'
+import { bodyHash, parseChapterFile } from '../../src/enrich-store.ts'
 import { sha256 } from '../../src/render.ts'
 import { withMutate } from '../fake-store.ts'
 
 
 // ------------------------------------------------------------- the output contract
 
-test('§7.5 the rules field is OPTIONAL — the old three-field shape still validates', () => {
-  // every existing stub, fake and tape answers with three fields; if `rules` were
-  // required the ladder would fail validation and chapters would go unannotated.
-  const r = parseEnrichResult('{"title":"T","summary":"A summary that is informative.","topics":["auth"]}')
-  assert.ok(r !== null)
-  assert.deepEqual(r.rules, [])
-})
-
-test('§7.5 mined rules validate with bounds, and a bad rules array never costs the annotation', () => {
-  const ok = parseEnrichResult('{"title":"T","summary":"S enough","topics":["a"],"rules":[{"text":"Always run the tape replay before cutting a release tag","category":"Testing","quote":"run the tape replay before cutting"},{"text":"too short","category":"x","quote":"y"}]}')
+test('§7.5 annotation ignores a volunteered rules field — the dedicated call is the writer', () => {
+  // P1 #785: annotation no longer asks for or parses rules. A model that still
+  // volunteers them must not double-write or invalidate the annotation.
+  const ok = parseEnrichResult('{"title":"T","summary":"S enough","topics":["a"],"rules":[{"text":"Always run the tape replay before cutting a release tag","category":"Testing","quote":"run the tape replay before cutting"}]}')
   assert.ok(ok !== null)
-  assert.equal(ok.rules.length, 1, 'the sub-minimum candidate is dropped, the good one kept')
-  assert.equal(ok.rules[0]!.category, 'testing', 'category is slug-normalized')
+  assert.deepEqual(ok.rules, [], 'annotation rules are ignored')
 
-  // malformed rules must not invalidate the whole result (the never-blank guarantee)
   const junk = parseEnrichResult('{"title":"T","summary":"S enough","topics":["a"],"rules":"not-an-array"}')
   assert.ok(junk !== null, JSON.stringify(junk))
   assert.deepEqual(junk.rules, [], 'annotation survives a garbage rules field')
-
-  const many = parseEnrichResult(`{"title":"T","summary":"S enough","topics":["a"],"rules":[${Array.from({ length: 7 }, (_, i) => `{"text":"Standing instruction number ${i} with plenty of length here","category":"c","quote":"q${i}"}`).join(',')}]}`)
-  assert.ok(many !== null)
-  assert.equal(many.rules.length, 3, 'a chapter may not mint a dozen standing orders')
 })
 
-test('annotation mining contract — prompt allows inference and an optional quote', () => {
+test('annotation prompt no longer advertises rules', () => {
   const input = buildEnrichInput({ title: 'x' }, { requests: ['please always run the tape replay'] }, 'body')
-  assert.match(input, /"rules": \[\{"text"/, 'the shape is advertised or the model cannot emit it')
-  assert.match(input, /Infer what the material implies even when nobody spelled it out/)
-  assert.match(input, /must GENERALIZE beyond this chapter/)
-  assert.match(input, /`quote` is optional|quote.*empty/i, 'a quote is offered, not required')
-  assert.match(input, /send \[\] when nothing durable applies/, 'an empty answer remains explicit')
-})
-
-test('annotation mining contract — a quote-less inferred rule parses and is labelled inferred', () => {
-  const r = parseEnrichResult(JSON.stringify({
-    title: 'T', summary: 'A summary that is informative.', topics: ['deploy'],
-    rules: [{ text: 'Always verify the release manifest before publishing a build tag.', category: 'deploy', basis: 'inferred' }],
-  }))
-  assert.ok(r !== null)
-  assert.equal(r.rules.length, 1)
-  assert.equal(r.rules[0]!.quote, '')
-  assert.equal(r.rules[0]!.basis, 'inferred')
+  assert.doesNotMatch(input, /"rules"/, 'the annotation completion must not ask for rules')
+  assert.match(input, /"topics"/)
 })
 
 // ------------------------------------------------------------- the quote gate
@@ -129,7 +107,14 @@ test('§7.5 THE REVERSAL, PINNED: an inferred rule governs on arrival — no hum
       mined('Rebase the feature branch onto staging before opening the PR.', 'phrasing found nowhere in what the human typed'),
     ],
   })
-  assert.deepEqual(res, { ids: ['hA/001', 'hA/002'], stated: 1, inferred: 1, pending: 0 })
+  assert.deepEqual(res.ids, ['hA/001', 'hA/002'])
+  assert.equal(res.stated, 1)
+  assert.equal(res.inferred, 1)
+  assert.equal(res.pending, 0)
+  assert.deepEqual(res.funnel, {
+    dedupedSameTree: 0, dedupedOtherTree: 0, nearDuplicateSameTree: 0, nearDuplicateOtherTree: 0,
+    written: 2, capped: 0, droppedLength: 0,
+  })
   const files = fs.readdirSync(w.rulesDir).sort()
   const stated = parseRuleFile(fs.readFileSync(path.join(w.rulesDir, files[0]!), 'utf8'))!
   const inferred = parseRuleFile(fs.readFileSync(path.join(w.rulesDir, files[1]!), 'utf8'))!
@@ -369,7 +354,7 @@ test('§7.5 the ladder hands the sink the chapter’s HUMAN bytes and the postur
     assert.ok(!seen[0]!.humanText.includes('pushed and verified'), 'assistant prose is not warrant evidence: ' + seen[0]!.humanText)
     assert.equal(seen[0]!.autoActivate, true, 'the default posture reaches the sink')
     assert.equal(seen[0]!.chapter, 1)
-    assert.match(h.logs.join('\n'), /rule mining sess-1#1: 1 recorded \(1 stated by you, 0 inferred, all governing now/)
+    assert.match(h.logs.join('\n'), /rule-mining sess-1#1: receipt=new candidates=1 schema-valid=1 .*written=1 capped=0/)
   } finally { h.dispose() }
 })
 
@@ -411,7 +396,7 @@ test('§7.5 mining is not gated on the frontmatter write — a guarded chapter s
   } finally { fs.rmSync(ws, { recursive: true, force: true }) }
 })
 
-test('§7.5 gated off logs the drop; unwired warns loudly — mining is never silently lost', async () => {
+test('§7.5 gated off skips the dedicated call; unwired warns loudly — mining is never silently lost', async () => {
   const off = ladderHarness(minedAnswer('always run the tape replay'), {})
   off.deps.config = { ...off.deps.config, mineRules: false }
   let sinkCalls = 0
@@ -420,7 +405,9 @@ test('§7.5 gated off logs the drop; unwired warns loudly — mining is never si
   try {
     { const mw6 = createEnrichWiring(off.deps); mw6.runNow(); await pump(mw6) }
     assert.equal(sinkCalls, 0)
-    assert.match(off.logs.join('\n'), /rule mining skipped for sess-1#1: 1 candidate\(s\) dropped \(rulesEnrichment off\)/, off.logs.join('\n'))
+    assert.doesNotMatch(off.logs.join('\n'), /rule-mining sess-1#1:/, 'mining off means no dedicated call and no funnel line')
+    assert.equal(off.warns.length, 0, off.warns.join('\n'))
+    assert.equal(fs.existsSync(path.join(off.ws, '.dsh-chapters', 'rule-mining', 'host', 'receipts.jsonl')), false, 'mining off writes no receipt')
     { const mw7 = createEnrichWiring(unwired.deps); mw7.runNow(); await pump(mw7) }
     assert.match(unwired.warns.join('\n'), /rule mining UNWIRED on this plane/, unwired.warns.join('\n'))
   } finally { off.dispose(); unwired.dispose() }
@@ -537,12 +524,14 @@ test('§7.5 rulesModel set: a second bounded call on that route, and its answer 
   h.deps.onMinedRules = async (a) => { got = { rules: a.rules }; return { written: 1, stated: 0, inferred: 1, pending: 0 } }
   try {
     { const mw4 = createEnrichWiring(h.deps); mw4.runNow(); await pump(mw4) }
-    assert.equal(calls.length, 2, 'annotation pass + mining pass')
-    assert.equal((calls[1]!.route as { provider: string; model: string }).model, 'bigger', 'mining runs on the configured model')
+    assert.equal(calls.length, 2, 'mining pass + annotation pass')
+    assert.match(calls[0]!.prompt, /STANDING ORDERS/, 'the dedicated mining call runs first and independently')
+    assert.equal((calls[0]!.route as { provider: string; model: string }).model, 'bigger', 'mining runs on the configured route')
+    assert.equal((calls[1]!.route as { provider: string; model: string }).model, 'm1', 'annotation keeps the conversation route')
     assert.ok(got !== null, 'the sink was called')
     assert.equal((got as { rules: readonly { text: string }[] }).rules.length, 1)
     assert.match((got as { rules: readonly { text: string }[] }).rules[0]!.text, /Freeze deploys on wednesdays/, 'the dedicated model\u2019s answer wins')
-    assert.ok(!JSON.stringify(got).includes('ignored'), 'the annotation pass\u2019s rules are not double-mined')
+    assert.ok(!JSON.stringify(got).includes('ignored'), 'the annotation pass\u2019s volunteered rules are ignored, never double-mined')
   } finally { h.dispose() }
 })
 
@@ -580,19 +569,385 @@ test('§7.5 the settings key wins over the row, and a failing mining pass cannot
 test('§7.5 `/chapters-rule model` reads and sets the mining route, and `clear` puts it back', async () => {
   const w = ioWorld()
   const unset = await rulesCommand(w.io, 'model')
-  assert.match(unset.text, /rules\.model: \(unset\) — mining rides the enrichment call/, unset.text)
+  assert.match(unset.text, /rules\.model: \(unset\) — dedicated mining uses the conversation route/, unset.text)
   const set = await rulesCommand(w.io, 'model p/bigger')
   assert.equal(set.kind, 'success', set.text)
   assert.match(set.text, /rules\.model set to p\/bigger/)
   assert.equal(w.settings.get('rules.model'), 'p/bigger')
   const shown = await rulesCommand(w.io, 'model')
-  assert.match(shown.text, /rules\.model: p\/bigger — one extra bounded call per chapter/, shown.text)
+  assert.match(shown.text, /rules\.model: p\/bigger — dedicated mining uses this route/, shown.text)
   const cleared = await rulesCommand(w.io, 'model clear')
-  assert.match(cleared.text, /mining rides the enrichment call again/)
+  assert.match(cleared.text, /dedicated mining uses the conversation route again/)
   assert.equal(w.settings.get('rules.model'), '')
   const noboard = ioWorld()
   noboard.io = { ...noboard.io, settings: undefined }
   const refused = await rulesCommand(noboard.io, 'model x/y')
   assert.equal(refused.kind, 'error'); assert.match(refused.text, /settings table is unavailable/)
   w.dispose(); noboard.dispose()
+})
+
+// ---------------------------------------- P1 #785: dedicated mining, funnel, receipts
+
+const miningPrompt = (prompt: string): boolean => /STANDING ORDERS/.test(prompt)
+const annotationAnswer = '{"title":"Enriched","summary":"A summary that is informative.","topics":["auth"]}'
+const readReceipts = (ws: string, harness = 'host'): Record<string, unknown>[] => {
+  const file = path.join(ws, '.dsh-chapters', 'rule-mining', harness, 'receipts.jsonl')
+  if (!fs.existsSync(file)) return []
+  return fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>)
+}
+const waitReprocess = async (w: { isReprocessing(): boolean }): Promise<void> => {
+  for (let i = 0; i < 500 && w.isReprocessing(); i += 1) for (let j = 0; j < 6; j += 1) await Promise.resolve()
+  assert.equal(w.isReprocessing(), false, 'reprocess finished')
+}
+
+test('rule mining — dedicated call is used by default and annotation rules are ignored', async () => {
+  const h = ladderHarness(async (prompt) => {
+    if (miningPrompt(prompt)) {
+      return '{"rules":[{"text":"Always verify the release manifest before publishing a build tag.","category":"deploy","quote":"","basis":"inferred"}]}'
+    }
+    return '{"title":"Enriched","summary":"A summary that is informative.","topics":["auth"],"rules":[{"text":"Annotation volunteered rule that must never be mined or written at all.","category":"x","quote":"never"}]}'
+  })
+  const seen: string[] = []
+  h.deps.onMinedRules = async (a) => {
+    seen.push(...a.rules.map((r) => r.text))
+    return { written: 1, stated: 0, inferred: 1, pending: 0, ids: ['hA/001'], funnel: { written: 1 } }
+  }
+  try {
+    const w = createEnrichWiring({ ...h.deps, harnessId: 'hA' })
+    w.runNow(); await pump(w)
+    assert.equal(seen.length, 1, 'one dedicated mining call')
+    assert.match(seen[0]!, /release manifest/)
+    assert.ok(!seen.join('\n').includes('Annotation volunteered'), 'annotation rules are ignored, not mined')
+    const receipts = readReceipts(h.ws, 'hA')
+    assert.equal(receipts.length, 1)
+    assert.equal(receipts[0]!.promptVersion, RULES_MINING_PROMPT_VERSION)
+  } finally { h.dispose() }
+})
+
+test('rule mining — empty rulesModel and conversation use the conversation route; an explicit route overrides it', async () => {
+  const routeOf = async (rulesModel?: string): Promise<string> => {
+    const h = ladderHarness(async (prompt, route) => {
+      if (miningPrompt(prompt)) return '{"rules":[]}'
+      void route
+      return annotationAnswer
+    })
+    h.deps.config = { ...h.deps.config, ...(rulesModel !== undefined ? { rulesModel } : {}) }
+    let seen = ''
+    h.deps.fetch = async (prompt, route) => {
+      if (miningPrompt(prompt)) seen = `${route?.provider}/${route?.model}`
+      return miningPrompt(prompt) ? '{"rules":[]}' : annotationAnswer
+    }
+    try {
+      const w = createEnrichWiring(h.deps)
+      w.runNow(); await pump(w)
+      return seen
+    } finally { h.dispose() }
+  }
+  assert.equal(await routeOf(), 'p/m1', 'empty rulesModel uses the conversation route')
+  assert.equal(await routeOf('conversation'), 'p/m1', 'conversation uses the conversation route')
+  assert.equal(await routeOf('p/bigger'), 'p/bigger', 'an explicit route overrides it')
+})
+
+test('rule mining — the dedicated call is idle-batched and never per-turn', async () => {
+  const h = ladderHarness(async (prompt) => miningPrompt(prompt) ? '{"rules":[]}' : annotationAnswer)
+  h.deps.config = { ...h.deps.config, trigger: 'manual' }
+  let calls = 0
+  h.deps.fetch = async (prompt) => {
+    if (miningPrompt(prompt)) calls += 1
+    return miningPrompt(prompt) ? '{"rules":[]}' : annotationAnswer
+  }
+  try {
+    const w = createEnrichWiring(h.deps)
+    for (let i = 0; i < 20; i += 1) await Promise.resolve()
+    assert.equal(calls, 0, 'no mining call exists on the turn path')
+    w.runNow(); await pump(w)
+    assert.equal(calls, 1, 'the idle/manual drain owns the call')
+  } finally { h.dispose() }
+})
+
+test('rule mining — the dedicated slice and budgets are bounded and separate from annotation', async () => {
+  const defaultInput = buildMineInput({ requests: [] }, 'B'.repeat(9000))
+  assert.ok(defaultInput.includes('B'.repeat(6000)), 'the larger slice reaches past the old 6,000-char cap')
+  const input = buildMineInput({ requests: ['r'] }, 'A'.repeat(20000), { sliceChars: 16000, inputChars: 24000 })
+  assert.ok(input.includes('A'.repeat(16000)))
+  assert.ok(!input.includes('A'.repeat(16001)))
+  assert.match(input, /…\[input truncated\]|…\[truncated\]/)
+  const capped = buildMineInput({ requests: ['r'] }, 'A'.repeat(20000), { sliceChars: 4000, inputChars: 5000 })
+  assert.ok(capped.length <= 5000 + '\n…[input truncated]'.length)
+
+  const h = ladderHarness(async (prompt, _route, opts) => {
+    if (miningPrompt(prompt)) {
+      seenMining.push(opts?.maxTokens)
+      return '{"rules":[]}'
+    }
+    seenAnnotation.push(opts?.maxTokens)
+    return annotationAnswer
+  })
+  const seenMining: Array<number | undefined> = []
+  const seenAnnotation: Array<number | undefined> = []
+  h.deps.config = { ...h.deps.config, rulesMiningMaxTokens: 1234, rulesMiningSliceChars: 4000, rulesMiningInputChars: 5000 }
+  try {
+    const w = createEnrichWiring(h.deps)
+    w.runNow(); await pump(w)
+    assert.deepEqual(seenMining, [1234], 'mining has its own completion budget')
+    assert.deepEqual(seenAnnotation, [undefined], 'annotation keeps the default budget')
+  } finally { h.dispose() }
+})
+
+test('rule mining funnel — counters distinguish no candidates, schema-invalid, length/quote drops, exact dedupe, near-duplicate, and cap', () => {
+  const empty = parseMinedRulesDetailed('{"rules":[]}')
+  assert.equal(empty.ok, true)
+  assert.deepEqual(empty.funnel, { candidates: 0, schemaValid: 0, droppedLength: 0, droppedQuote: 0 })
+  const parsed = parseMinedRulesDetailed(JSON.stringify({
+    rules: [
+      { bad: 1 },
+      { text: 'short' },
+      { text: 'A sufficiently long standing order for the test.', quote: 42 },
+      { text: 'A durable instruction that should survive the parser checks.', quote: '' },
+    ],
+  }))
+  assert.equal(parsed.ok, true)
+  assert.deepEqual(parsed.funnel, { candidates: 4, schemaValid: 3, droppedLength: 1, droppedQuote: 1 })
+  assert.equal(parsed.rules.length, 1)
+
+  const w = captureWorld()
+  const existing = 'Always run the focused test suite before claiming a change works.'
+  captureMinedRules({
+    storeDir: w.storeDir, harnessId: 'hA', sessionId: 'tree-a', records: w.records,
+    humanText: w.humanText, maxPerChapter: 3, chapterNumber: 1, autoActivate: true,
+    ancestorSessions: new Set(['tree-a']), rules: [mined(existing, 'always run the tape replay')],
+  })
+  const exact = captureMinedRules({
+    storeDir: w.storeDir, harnessId: 'hA', sessionId: 'tree-a', records: w.records,
+    humanText: w.humanText, maxPerChapter: 3, chapterNumber: 1, autoActivate: true,
+    ancestorSessions: new Set(['tree-a']), rules: [mined(existing, 'always run the tape replay')],
+  })
+  assert.equal(exact.funnel.dedupedSameTree, 1)
+  assert.equal(exact.funnel.written, 0)
+  const near = captureMinedRules({
+    storeDir: w.storeDir, harnessId: 'hA', sessionId: 'tree-a', records: w.records,
+    humanText: w.humanText, maxPerChapter: 3, chapterNumber: 1, autoActivate: true,
+    ancestorSessions: new Set(['tree-a']),
+    rules: [mined('Always run the focused test suite before claiming that a change works.', 'always run the tape replay')],
+  })
+  assert.equal(near.funnel.nearDuplicateSameTree, 1)
+  assert.equal(near.funnel.written, 0)
+
+  const capWorld = captureWorld()
+  const capped = captureMinedRules({
+    storeDir: capWorld.storeDir, harnessId: 'hA', sessionId: 'tree-a', records: capWorld.records,
+    humanText: capWorld.humanText, maxPerChapter: 2, chapterNumber: 1, autoActivate: true,
+    ancestorSessions: new Set(['tree-a']),
+    rules: [
+      mined('Use pnpm for every repository script and lockfile change.', ''),
+      mined('Never commit generated PDF reports to the shared branch.', ''),
+      mined('Stop and report missing credentials instead of inventing values.', ''),
+    ],
+  })
+  assert.equal(capped.funnel.written, 2)
+  assert.equal(capped.funnel.capped, 1)
+  w.dispose(); capWorld.dispose()
+})
+
+test('rule mining funnel — other-tree matches are counted but do not suppress (P0 tree scope)', () => {
+  const w = captureWorld()
+  const body = 'Always verify the release manifest before publishing a build tag.'
+  captureMinedRules({
+    storeDir: w.storeDir, harnessId: 'hA', sessionId: 'tree-a', records: w.records,
+    humanText: w.humanText, maxPerChapter: 3, ancestorSessions: new Set(['tree-a']),
+    rules: [mined(body, 'always run the tape replay')],
+  })
+  const res = captureMinedRules({
+    storeDir: w.storeDir, harnessId: 'hA', sessionId: 'tree-b', records: w.records,
+    humanText: w.humanText, maxPerChapter: 3, ancestorSessions: new Set(['tree-b']),
+    rules: [mined(body, 'always run the tape replay')],
+  })
+  assert.deepEqual(res.ids, ['hA/002'])
+  assert.equal(res.funnel.dedupedOtherTree, 1)
+  assert.equal(res.funnel.dedupedSameTree, 0)
+  assert.equal(res.funnel.written, 1)
+  w.dispose()
+})
+
+test('rule mining — near-duplicate detection suppresses same-tree paraphrases and allows other-tree paraphrases', () => {
+  const w = captureWorld()
+  const base = 'Always run the focused test suite before claiming a change works.'
+  const paraphrase = 'Always run the focused test suite before claiming that a change works.'
+  captureMinedRules({
+    storeDir: w.storeDir, harnessId: 'hA', sessionId: 'tree-a', records: w.records,
+    humanText: w.humanText, maxPerChapter: 3, ancestorSessions: new Set(['tree-a']),
+    rules: [mined(base, 'always run the tape replay')],
+  })
+  const same = captureMinedRules({
+    storeDir: w.storeDir, harnessId: 'hA', sessionId: 'tree-a', records: w.records,
+    humanText: w.humanText, maxPerChapter: 3, ancestorSessions: new Set(['tree-a']),
+    rules: [mined(paraphrase, 'always run the tape replay')],
+  })
+  assert.equal(same.funnel.nearDuplicateSameTree, 1)
+  assert.deepEqual(same.ids, [])
+  const other = captureMinedRules({
+    storeDir: w.storeDir, harnessId: 'hA', sessionId: 'tree-b', records: w.records,
+    humanText: w.humanText, maxPerChapter: 3, ancestorSessions: new Set(['tree-b']),
+    rules: [mined(paraphrase, 'always run the tape replay')],
+  })
+  assert.equal(other.funnel.nearDuplicateOtherTree, 1)
+  assert.deepEqual(other.ids, ['hA/002'])
+
+  const project = captureWorld()
+  fs.mkdirSync(project.rulesDir, { recursive: true })
+  fs.writeFileSync(path.join(project.rulesDir, '001-general-project-near.md'), renderRuleFile({
+    number: 1, category: 'general', title: 'Project near', sourceSession: 'manual', at: '2026-10-20', body: `${base}\n`,
+  }))
+  const projectNear = captureMinedRules({
+    storeDir: project.storeDir, harnessId: 'hA', sessionId: 'tree-b', records: project.records,
+    humanText: project.humanText, maxPerChapter: 3, ancestorSessions: new Set(['tree-b']),
+    rules: [mined(paraphrase, 'always run the tape replay')],
+  })
+  assert.equal(projectNear.funnel.nearDuplicateSameTree, 1, 'project-tier near duplicates suppress globally')
+  assert.deepEqual(projectNear.ids, [])
+  w.dispose()
+  project.dispose()
+})
+
+test('rule mining — near-duplicate threshold and token normalization are deterministic and pinned', () => {
+  assert.equal(RULES_NEAR_DUPLICATE_THRESHOLD_DEFAULT, 0.8)
+  assert.deepEqual([...ruleBodyTokens('The FOCUSED test-suite, run twice!')].sort(), ['focused', 'run', 'suite', 'test', 'the', 'twice'])
+  assert.equal(ruleBodySimilarity(new Set(['a', 'b']), new Set(['b', 'c'])), 1 / 3)
+  assert.equal(ruleBodySimilarity(new Set(), new Set(['a'])), 0)
+})
+
+test('rule mining — a receipt records chapter hash, model, prompt version, and funnel counters', async () => {
+  const h = ladderHarness(async (prompt) => miningPrompt(prompt)
+    ? '{"rules":[{"text":"Always run the tape replay before cutting a tag.","category":"testing","quote":"always run the tape replay before cutting a tag"}]}'
+    : annotationAnswer)
+  h.deps.config = { ...h.deps.config, rulesMiningMaxTokens: 1111 }
+  h.deps.onMinedRules = async (a) => {
+    const res = captureMinedRules({
+      storeDir: path.join(h.ws, '.dsh-chapters'), harnessId: 'host', sessionId: a.sessionId,
+      records: new Map(), humanText: a.humanText, rules: a.rules, maxPerChapter: a.max,
+      chapterNumber: a.chapterNumber, autoActivate: a.autoActivate,
+      ancestorSessions: new Set([a.sessionId]), nearDuplicateThreshold: a.nearDuplicateThreshold,
+    })
+    return { written: res.ids.length, stated: res.stated, inferred: res.inferred, pending: res.pending, ids: res.ids, funnel: res.funnel }
+  }
+  try {
+    const w = createEnrichWiring(h.deps)
+    w.runNow(); await pump(w)
+    const receipts = readReceipts(h.ws)
+    assert.equal(receipts.length, 1)
+    const receipt = receipts[0]!
+    const body = parseChapterFile(fs.readFileSync(path.join(h.ws, h.rel), 'utf8')).body
+    assert.equal(receipt.chapterSha256, bodyHash(body))
+    assert.equal(receipt.model, 'p/m1')
+    assert.equal(receipt.promptVersion, RULES_MINING_PROMPT_VERSION)
+    assert.deepEqual(receipt.funnel, {
+      candidates: 1, schemaValid: 1, droppedLength: 0, droppedQuote: 0,
+      dedupedSameTree: 0, dedupedOtherTree: 0, nearDuplicateSameTree: 0, nearDuplicateOtherTree: 0,
+      written: 1, capped: 0,
+    })
+    assert.deepEqual(receipt.written, ['host/001'])
+  } finally { h.dispose() }
+})
+
+test('rule mining — a fresh receipt skips the call; a changed chapter, model, or prompt version re-mines', async () => {
+  const h = ladderHarness(async (prompt) => {
+    if (miningPrompt(prompt)) { calls += 1; return '{"rules":[]}' }
+    return annotationAnswer
+  })
+  let calls = 0
+  h.deps.config = { ...h.deps.config, trigger: 'manual' }
+  try {
+    const w = createEnrichWiring(h.deps)
+    await w.reprocessAll(); await waitReprocess(w)
+    assert.equal(calls, 1)
+    await w.reprocessAll(); await waitReprocess(w)
+    assert.equal(calls, 1, 'fresh receipt skips the call')
+    assert.match(h.logs.join('\n'), /rule-mining sess-1#1: receipt=hit/)
+
+    const chapterFile = path.join(h.ws, h.rel)
+    fs.appendFileSync(chapterFile, '\n**User:** a changed chapter body\n')
+    await w.reprocessAll(); await waitReprocess(w)
+    assert.equal(calls, 2, 'a changed chapter body re-mines')
+
+    await h.deps.store.putSetting('rules.model', 'p/other')
+    await w.reprocessAll(); await waitReprocess(w)
+    assert.equal(calls, 3, 'a changed model re-mines')
+
+    const receiptFile = path.join(h.ws, '.dsh-chapters', 'rule-mining', 'host', 'receipts.jsonl')
+    const lines = fs.readFileSync(receiptFile, 'utf8').trim().split('\n')
+    lines[lines.length - 1] = lines[lines.length - 1]!.replace(RULES_MINING_PROMPT_VERSION, 'rules-mine-v0')
+    fs.writeFileSync(receiptFile, `${lines.join('\n')}\n`)
+    await w.reprocessAll(); await waitReprocess(w)
+    assert.equal(calls, 4, 'a changed prompt version re-mines')
+  } finally { h.dispose() }
+})
+
+test('rule mining — a valid empty answer writes a receipt; malformed output writes none', async () => {
+  const good = ladderHarness(async (prompt) => miningPrompt(prompt) ? '{"rules":[]}' : annotationAnswer)
+  good.deps.config = { ...good.deps.config, trigger: 'manual' }
+  try {
+    const w = createEnrichWiring(good.deps)
+    await w.reprocessAll(); await waitReprocess(w)
+    assert.equal(readReceipts(good.ws).length, 1, 'a valid empty answer is a completed call')
+  } finally { good.dispose() }
+
+  const bad = ladderHarness(async (prompt) => miningPrompt(prompt) ? 'not-json' : annotationAnswer)
+  bad.deps.config = { ...bad.deps.config, trigger: 'manual' }
+  try {
+    const w = createEnrichWiring(bad.deps)
+    await w.reprocessAll(); await waitReprocess(w)
+    assert.equal(readReceipts(bad.ws).length, 0, 'malformed output writes no receipt')
+    assert.match(bad.warns.join('\n'), /malformed rules output/)
+  } finally { bad.dispose() }
+})
+
+test('rule mining — receipts are local and never enter the sync plan or model context', async () => {
+  const h = ladderHarness(async (prompt) => miningPrompt(prompt) ? '{"rules":[]}' : annotationAnswer)
+  h.deps.config = { ...h.deps.config, trigger: 'manual' }
+  try {
+    const w = createEnrichWiring(h.deps)
+    await w.reprocessAll(); await waitReprocess(w)
+    assert.equal(readReceipts(h.ws).length, 1)
+    const plan = planStoreToRepo(path.join(h.ws, '.dsh-chapters'), 'PK')
+    assert.ok(plan.some((p) => p.rel.includes('001-topic.md')), 'the chapter remains syncable')
+    assert.ok(!plan.some((p) => p.rel.includes('rule-mining')), 'receipts never enter the sync plan')
+    const prompt = buildMineInput({ requests: [] }, 'body')
+    assert.doesNotMatch(prompt, /rule-mining\/|receipts\.jsonl/, 'receipts are not model context')
+  } finally { h.dispose() }
+})
+
+test('rule mining — prompt examples separate durable/general rules from one-off task details', () => {
+  const input = buildMineInput({ requests: [] }, 'body')
+  assert.match(input, /durable\/general rules that SHOULD be emitted/)
+  assert.match(input, /required credential is missing/)
+  assert.match(input, /focused test suite for the touched area/)
+  assert.match(input, /chapter details that MUST NOT be emitted/)
+  assert.match(input, /rename one test file in this task/)
+})
+
+test('rule mining — the prompt requires an explicit empty answer when nothing durable applies', () => {
+  const input = buildMineInput({ requests: [] }, 'body')
+  assert.match(input, /return exactly \{"rules":\[\]\}/)
+  assert.match(input, /empty answer is valid and expected/)
+})
+
+test('rule mining — the prompt version constant changes when the prompt changes', () => {
+  const input = buildMineInput({ requests: [] }, 'body')
+  assert.equal(RULES_MINING_PROMPT_VERSION, 'rules-mine-v1')
+  assert.match(input, new RegExp(`RULE MINING PROMPT VERSION: ${RULES_MINING_PROMPT_VERSION}`))
+})
+
+test('rule mining — a dedicated mining failure does not block or roll back annotation', async () => {
+  const h = ladderHarness(async (prompt) => {
+    if (miningPrompt(prompt)) throw new Error('mining upstream 503')
+    return annotationAnswer
+  })
+  try {
+    const w = createEnrichWiring(h.deps)
+    w.runNow(); await pump(w)
+    const doc = fs.readFileSync(path.join(h.ws, h.rel), 'utf8')
+    assert.ok(doc.includes('title: "Enriched"'), 'annotation still committed')
+    assert.match(h.warns.join('\n'), /rule mining failed for sess-1#1/)
+    assert.equal(readReceipts(h.ws).length, 0)
+  } finally { h.dispose() }
 })

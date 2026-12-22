@@ -28,10 +28,12 @@ import { isHumanAuthored, stripReminderSpans } from './injections.ts'
 import { turnSpanOf } from './signature.ts'
 import {
   buildRulesSection, canonicalRuleId, canonicalRuleNumber, collectStoreRules, parseRuleMarkers, parseRuleNumber, renderRuleFile, ruleSlug,
+  ruleBodyTokens, ruleBodySimilarity,
   type RuleBasis, type RuleRecord, type RulesSectionResult,
 } from './rules.ts'
 import { redactText } from './redact.ts'
 import type { SessionEventLike } from './types.ts'
+import type { MiningFunnel } from './enrich.ts'
 
 /** One captured rule: the human's body, anchored to the seq it came from. */
 export interface CapturedRule {
@@ -140,6 +142,48 @@ const norm = (s: string): string => s.toLowerCase().replace(/\s+/g, ' ').trim()
  * project rules keep global body dedupe. A truncated/unresolved tree falls back
  * to self-only so an unseen ancestor never silently suppresses a usable rule.
  */
+interface ScopedCaptureRule {
+  id: string
+  body: string
+  norm: string
+  tokens: Set<string>
+}
+
+/**
+ * P1 #785: the same in-scope/out-of-scope split exact capture uses, retaining
+ * rule ids and token sets so near-duplicate diagnostics can name matches without
+ * a second scope predicate. Project rules are global in scope; session rules
+ * outside the target tree are reported (not suppressing) for the funnel.
+ */
+function scopedCaptureRules(opts: {
+  storeDir: string
+  harnessId: string
+  sessionId: string
+  ancestorSessions?: ReadonlySet<string> | undefined
+  ancestryTruncated?: boolean | undefined
+  projectRuleBodies?: Iterable<string> | undefined
+  warn?: ((message: string) => void) | undefined
+}): { inScope: ScopedCaptureRule[]; otherTree: ScopedCaptureRule[] } {
+  const tree = new Set<string>([opts.sessionId])
+  if (opts.ancestryTruncated === true) {
+    opts.warn?.('session-rule capture ancestry truncated — deduping against the own session only')
+  } else if (opts.ancestorSessions !== undefined) {
+    for (const s of opts.ancestorSessions) tree.add(s)
+  }
+  const inScope: ScopedCaptureRule[] = []
+  const otherTree: ScopedCaptureRule[] = []
+  for (const r of collectStoreRules(opts.storeDir, opts.harnessId)) {
+    const entry: ScopedCaptureRule = { id: r.id, body: r.body, norm: norm(r.body), tokens: ruleBodyTokens(r.body) }
+    if (r.scope === 'project') inScope.push(entry)
+    else if (r.scope === 'session' && tree.has(r.session)) inScope.push(entry)
+    else if (r.scope === 'session') otherTree.push(entry)
+  }
+  for (const body of opts.projectRuleBodies ?? []) {
+    inScope.push({ id: '', body, norm: norm(body), tokens: ruleBodyTokens(body) })
+  }
+  return { inScope, otherTree }
+}
+
 function existingCaptureBodies(opts: {
   storeDir: string
   harnessId: string
@@ -149,19 +193,7 @@ function existingCaptureBodies(opts: {
   projectRuleBodies?: Iterable<string> | undefined
   warn?: ((message: string) => void) | undefined
 }): Set<string> {
-  const tree = new Set<string>([opts.sessionId])
-  if (opts.ancestryTruncated === true) {
-    opts.warn?.('session-rule capture ancestry truncated — deduping against the own session only')
-  } else if (opts.ancestorSessions !== undefined) {
-    for (const s of opts.ancestorSessions) tree.add(s)
-  }
-  const existing = new Set<string>()
-  for (const r of collectStoreRules(opts.storeDir, opts.harnessId)) {
-    if (r.scope === 'project') existing.add(norm(r.body))
-    else if (r.scope === 'session' && tree.has(r.session)) existing.add(norm(r.body))
-  }
-  for (const body of opts.projectRuleBodies ?? []) existing.add(norm(body))
-  return existing
+  return new Set(scopedCaptureRules(opts).inScope.map((r) => r.norm))
 }
 
 /**
@@ -386,9 +418,15 @@ export interface MineDeps {
   ancestryTruncated?: boolean | undefined
   /** Project-tier bodies visible on this machine, including the linked mirror. */
   projectRuleBodies?: Iterable<string> | undefined
+  /** P1 #785 deterministic near-duplicate threshold (default 0.8). */
+  nearDuplicateThreshold?: number | undefined
   warn?: ((message: string) => void) | undefined
   now?: () => string
 }
+
+export type MinedCaptureFunnel = Pick<MiningFunnel,
+  'dedupedSameTree' | 'dedupedOtherTree' | 'nearDuplicateSameTree' | 'nearDuplicateOtherTree' |
+  'written' | 'capped' | 'droppedLength'>
 
 /**
  * Write the mined candidates. Each records its warrant (`stated` / `inferred`) and
@@ -398,20 +436,45 @@ export interface MineDeps {
  * against what the machine already holds, so re-running the ladder (or a
  * chapter annotated by a newer model) fills gaps and never duplicates.
  */
-export function captureMinedRules(deps: MineDeps): { ids: string[]; stated: number; inferred: number; pending: number } {
+export function captureMinedRules(deps: MineDeps): {
+  ids: string[]; stated: number; inferred: number; pending: number; funnel: MinedCaptureFunnel
+} {
   const rulesDir = path.join(deps.storeDir, 'rules', deps.harnessId)
-  const existing = existingCaptureBodies(deps)
+  const scoped = scopedCaptureRules(deps)
+  const inScope = scoped.inScope
+  const otherTree = scoped.otherTree
+  const threshold = deps.nearDuplicateThreshold ?? 0.8
   const written: string[] = []
   let stated = 0
   let inferred = 0
   let pending = 0
   const cap = Math.max(0, deps.maxPerChapter)
+  const funnel: MinedCaptureFunnel = {
+    dedupedSameTree: 0, dedupedOtherTree: 0, nearDuplicateSameTree: 0, nearDuplicateOtherTree: 0,
+    written: 0, capped: 0, droppedLength: 0,
+  }
   for (const m of deps.rules) {
-    // the cap counts rules WRITTEN, not candidates examined: a duplicate or an
-    // over-short candidate must not eat a chapter's budget
-    if (written.length >= cap) break
     const body = redactText(m.text.trim().replace(/\s+/g, ' ')).text
-    if (body.length < 10 || existing.has(norm(body))) continue
+    if (body.length < 10) { funnel.droppedLength += 1; continue }
+    const bodyNorm = norm(body)
+    if (inScope.some((r) => r.norm === bodyNorm)) { funnel.dedupedSameTree += 1; continue }
+    if (otherTree.some((r) => r.norm === bodyNorm)) funnel.dedupedOtherTree += 1
+    const tokens = ruleBodyTokens(body)
+    if (inScope.some((r) => ruleBodySimilarity(tokens, r.tokens) >= threshold)) {
+      funnel.nearDuplicateSameTree += 1
+      continue
+    }
+    if (otherTree.some((r) => ruleBodySimilarity(tokens, r.tokens) >= threshold)) {
+      funnel.nearDuplicateOtherTree += 1
+    }
+    // Cap counts rules WRITTEN, after every screen. A surviving candidate still
+    // enters the in-scope index so a later duplicate is deduped, not counted twice
+    // as capped.
+    if (written.length >= cap) {
+      funnel.capped += 1
+      inScope.push({ id: '', body, norm: bodyNorm, tokens })
+      continue
+    }
     // The quote check CLASSIFIES, it does not authorize (§7.5, amended
     // 2026-10-21): `stated` = a human sentence is behind this, `inferred` = the
     // model judged it useful and nobody said it. Both govern unless the plugin is
@@ -432,12 +495,13 @@ export function captureMinedRules(deps: MineDeps): { ids: string[]; stated: numb
       reviewOnly, basis, chapter: deps.chapterNumber,
     }), { flag: 'wx' })
     written.push(canonicalRuleId(deps.harnessId, number))
-    existing.add(norm(body))
+    inScope.push({ id: canonicalRuleId(deps.harnessId, number), body, norm: bodyNorm, tokens })
     if (basis === 'stated') stated += 1
     else inferred += 1
     if (reviewOnly) pending += 1
   }
-  return { ids: written, stated, inferred, pending }
+  funnel.written = written.length
+  return { ids: written, stated, inferred, pending, funnel }
 }
 
 /** Turn a task description into the relevance term set §7.4 selects on — the same
