@@ -1197,3 +1197,32 @@ basis: actual `session-57f3…` chapters on an isolated copy, real hosted
 `qwen-token-plan/deepseek-v4.1-flash-1214`, 4 receipts, 12 active session rules, and a rendered
 rules block. The live `.dsh-chapters` store remains unmigrated; release CI, tarball verification
 and publication evidence are recorded on #797.
+
+## Required acceptance — a restart must wake the enrichment queue (#801)
+
+The 0.2.87 field check showed a restarted host with existing chapters still had no session rules
+until a manual reprocess. The queue was only armed from compaction/sync callbacks, and the engine
+did not start it at construction. The acceptance is:
+
+- [x] A fresh engine construction with a pending chapter triggers the enrichment queue and mines
+      the chapter without any manual reprocess, compaction, archive or sync callback.
+- [x] The mining sink writes the rule using the chapter job's resolved workspace, not an unset
+      last-observed cwd.
+- [x] The named regression test
+      `restart: engine construction wakes the enrichment queue and mines a pending session rule`
+      exercises the real engine and queue, and passes with the focused rule-generation suites.
+- [x] The site documentation says a restart starts/wakes the queue; no migration is performed.
+
+**Candidate evidence (2026-12-22, issue #801).** `src/enrich-queue.ts` now exposes `start()`:
+afterPush/both drains immediately, idle arms its timer, disabled remains a no-op and manual stays
+manual. `ChaptersCompactionEngine` calls it at construction and registers a `session/event`
+wakeup listener that records the active session and retries the startup wake; `#observeRoute`
+also calls the same idempotent start. The engine's mining sink now uses the chapter job's resolved
+`cwd` (falling back to `lastCwd` only when absent). The named row constructs a fresh engine with
+one pending chapter seeded in the storage table and asserts the real queue writes the session rule
+and mining receipt — no manual `/chapters-rule reprocess`, compaction, archive or sync was called.
+Focused rule-generation unit suites: `162 tests / 162 pass / 0 fail`. Full unit:
+`1791 tests / 1790 pass / 0 fail / 1 todo`; non-live integration `202 / 202`; typecheck, client
+typecheck and build pass; `corpus:check` passes with the build-stamp advisory (lib
+`7278996b0acf5986`, promptAnchor `c4fdb3032399cb5b` unchanged). The live `.dsh-chapters` store was
+not rewritten and no migration was run.

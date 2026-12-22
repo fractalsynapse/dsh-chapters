@@ -364,3 +364,34 @@ test('#795: a mining receipt is progress for the chase even when annotation fail
   assert.equal(timers.length, 1, 'mining progress scheduled the next pass despite zero annotation successes')
   q.dispose()
 })
+
+test('#801: queue.start wakes on a host restart according to the trigger', async () => {
+  const mk = (trigger: 'afterPush' | 'idle' | 'both' | 'manual', enabled = true) => {
+    const calls: string[] = []
+    const timers: Array<() => void> = []
+    const q = createEnrichQueue({
+      listPending: async () => [{ key: 'k1', label: 'k1' }],
+      enrichOne: async (k) => { calls.push(k); return { ok: true } },
+      resolveModel: async () => 'm', enabled, trigger, idleMs: 1000, batchCap: 2,
+      log: () => undefined,
+      setTimer: (fn) => { timers.push(fn); return { cancel: () => { const i = timers.indexOf(fn); if (i >= 0) timers.splice(i, 1) } } },
+    })
+    return { q, calls, timers }
+  }
+  {
+    const a = mk('afterPush'); a.q.start(); await flush(20); assert.deepEqual(a.calls, ['k1']); a.q.dispose()
+    const b = mk('both'); b.q.start(); await flush(20); assert.deepEqual(b.calls, ['k1']); b.q.dispose()
+  }
+  {
+    const m = mk('manual'); m.q.start(); await flush(20); assert.deepEqual(m.calls, [], 'manual stays manual'); m.q.dispose()
+    const d = mk('both', false); d.q.start(); await flush(20); assert.deepEqual(d.calls, [], 'disabled stays a no-op'); d.q.dispose()
+  }
+  {
+    const i = mk('idle'); i.q.start(); await flush(20)
+    assert.deepEqual(i.calls, [], 'idle waits for its timer')
+    assert.equal(i.timers.length, 1)
+    i.timers.shift()!(); await flush(30)
+    assert.deepEqual(i.calls, ['k1'])
+    i.q.dispose()
+  }
+})
