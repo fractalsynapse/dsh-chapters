@@ -7,8 +7,8 @@
  *   - **marker**: `ADD RULE: <text>` on a line of a HUMAN message becomes an
  *     active session rule at the existing `turn/end` boundary — deterministic,
  *     zero model tokens (§1 invariant 1), the body is the human's own words.
- *   - **enrichment** (src/enrich-wire.ts): idle-batched, default off, and only
- *     ever activates behind a verbatim quote of human bytes.
+ *   - **enrichment** (src/enrich-wire.ts): idle-batched, default on; the quote
+ *     check labels stated/inferred while `rulesAutoActivate` decides authority.
  *
  * Session rules are **files, not registry rows**: their activation derives from
  * the ancestor path (§7.5), so they need no record to resolve status, no linked
@@ -27,7 +27,7 @@ import path from 'node:path'
 import { isHumanAuthored, stripReminderSpans } from './injections.ts'
 import { turnSpanOf } from './signature.ts'
 import {
-  buildRulesSection, collectStoreRules, parseRuleFile, parseRuleMarkers, renderRuleFile, ruleSlug,
+  buildRulesSection, canonicalRuleId, canonicalRuleNumber, collectStoreRules, parseRuleMarkers, parseRuleNumber, renderRuleFile, ruleSlug,
   type RuleBasis, type RuleRecord, type RulesSectionResult,
 } from './rules.ts'
 import { redactText } from './redact.ts'
@@ -85,21 +85,25 @@ export function nextRuleNumber(opts: {
   harnessId: string
   rulesDir: string
 }): number {
-  const used = new Set<number>()
-  const tail = new RegExp(`^${opts.harnessId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/(\\d{3})$`)
+  let max = 0
+  const tail = new RegExp(`^${opts.harnessId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/(\\d+)$`)
   for (const [id] of opts.records) {
     const m = tail.exec(id)
-    if (m !== null) used.add(Number(m[1]))
+    if (m !== null) {
+      const n = parseRuleNumber(m[1])
+      if (n !== null && n > max) max = n
+    }
   }
   if (fs.existsSync(opts.rulesDir)) {
     for (const f of fs.readdirSync(opts.rulesDir)) {
-      const m = /^(\d{3})-/.exec(f)
-      if (m !== null) used.add(Number(m[1]))
+      const m = /^(\d+)-/.exec(f)
+      if (m !== null) {
+        const n = parseRuleNumber(m[1])
+        if (n !== null && n > max) max = n
+      }
     }
   }
-  let n = 1
-  while (used.has(n)) n += 1
-  return n
+  return max + 1
 }
 
 export interface CaptureDeps {
@@ -113,6 +117,13 @@ export interface CaptureDeps {
   prefix: string
   /** the completed turn's events */
   events: readonly SessionEventLike[]
+  /** Activation tree of `sessionId`, including itself when resolved. Absent or
+   * truncated ⇒ own-session-only dedupe (never suppress against an unseen tree). */
+  ancestorSessions?: ReadonlySet<string> | undefined
+  ancestryTruncated?: boolean | undefined
+  /** Project-tier bodies visible on this machine, including the linked mirror. */
+  projectRuleBodies?: Iterable<string> | undefined
+  warn?: ((message: string) => void) | undefined
   now?: () => string
 }
 
@@ -124,6 +135,36 @@ export interface CaptureResult {
 const norm = (s: string): string => s.toLowerCase().replace(/\s+/g, ' ').trim()
 
 /**
+ * The bodies that may suppress a capture for this session tree. Session rules
+ * only count when their session can activate for the target (self or ancestor);
+ * project rules keep global body dedupe. A truncated/unresolved tree falls back
+ * to self-only so an unseen ancestor never silently suppresses a usable rule.
+ */
+function existingCaptureBodies(opts: {
+  storeDir: string
+  harnessId: string
+  sessionId: string
+  ancestorSessions?: ReadonlySet<string> | undefined
+  ancestryTruncated?: boolean | undefined
+  projectRuleBodies?: Iterable<string> | undefined
+  warn?: ((message: string) => void) | undefined
+}): Set<string> {
+  const tree = new Set<string>([opts.sessionId])
+  if (opts.ancestryTruncated === true) {
+    opts.warn?.('session-rule capture ancestry truncated — deduping against the own session only')
+  } else if (opts.ancestorSessions !== undefined) {
+    for (const s of opts.ancestorSessions) tree.add(s)
+  }
+  const existing = new Set<string>()
+  for (const r of collectStoreRules(opts.storeDir, opts.harnessId)) {
+    if (r.scope === 'project') existing.add(norm(r.body))
+    else if (r.scope === 'session' && tree.has(r.session)) existing.add(norm(r.body))
+  }
+  for (const body of opts.projectRuleBodies ?? []) existing.add(norm(body))
+  return existing
+}
+
+/**
  * Capture this turn's markers. Returns the rule ids written (empty when nothing
  * matched), and never throws into the session — the caller contains failures the
  * way the signature listener does.
@@ -132,19 +173,7 @@ export function captureSessionRules(deps: CaptureDeps): CaptureResult {
   const markers = humanRuleMarkers(deps.events, deps.prefix)
   if (markers.length === 0) return { written: [], skipped: 0 }
   const rulesDir = path.join(deps.storeDir, 'rules', deps.harnessId)
-  // dedupe against what is ALREADY on disk for this machine (§7.5 idempotence):
-  // a body captured last turn is not captured twice, and a re-derivation pass
-  // over the log fills only the gaps.
-  const existing = new Set<string>()
-  if (fs.existsSync(rulesDir)) {
-    for (const f of fs.readdirSync(rulesDir)) {
-      if (!f.endsWith('.md')) continue
-      // the SAME parser the collectors use — one definition of a rule body,
-      // never a second hand-rolled frontmatter split that can drift from it.
-      const parsed = parseRuleFile(fs.readFileSync(path.join(rulesDir, f), 'utf8'))
-      if (parsed !== null) existing.add(norm(parsed.body))
-    }
-  }
+  const existing = existingCaptureBodies(deps)
   let written = 0
   const ids: string[] = []
   for (const m of markers) {
@@ -154,7 +183,7 @@ export function captureSessionRules(deps: CaptureDeps): CaptureResult {
     const body = redactText(m.body).text
     const number = nextRuleNumber({ records: deps.records, harnessId: deps.harnessId, rulesDir })
     const title = body.split(/[.!?\n]/)[0]!.trim().slice(0, 60)
-    const name = `${String(number).padStart(3, '0')}-${ruleSlug('general', title)}.md`
+    const name = `${canonicalRuleNumber(number)}-${ruleSlug('general', title)}.md`
     fs.mkdirSync(rulesDir, { recursive: true })
     const file = path.join(rulesDir, name)
     // write-once: the file is created complete, never edited in place (§1.3)
@@ -169,7 +198,7 @@ export function captureSessionRules(deps: CaptureDeps): CaptureResult {
       session: deps.sessionId,
       derivedFrom: 'marker',
     }), { flag: 'wx' })
-    ids.push(`${deps.harnessId}/${String(number).padStart(3, '0')}`)
+    ids.push(canonicalRuleId(deps.harnessId, number))
     existing.add(norm(body))
     written += 1
   }
@@ -312,18 +341,18 @@ export function makeHeaderParentReader(get?: (name: string) => unknown): ((id: s
 export interface MinedRule {
   text: string
   category: string
-  /** the human's own words this rule came from — the quote IS the gate */
+  /** optional human words behind the rule — the quote classifies stated/inferred */
   quote: string
 }
 
 const normQuote = (t: string): string => t.toLowerCase().replace(/\s+/g, ' ').replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').trim()
 
 /**
- * THE verbatim-quote gate (§7.5). A mined rule activates only when its quote is
- * the human's own words, present verbatim (whitespace-normalized) in the
- * chapter's USER text. Assistant prose is deliberately NOT admissible evidence:
- * the model restating an instruction it was given is the amplification path, and
- * a quote it invented is a guess wearing a citation.
+ * The quote CHECK (§7.5, amended 2026-10-21). It classifies a warrant — `stated`
+ * when the quote appears (whitespace-normalized) in the chapter's USER text,
+ * `inferred` otherwise. Assistant prose is not admissible even as a label: the
+ * model restating an instruction it was given is the amplification path, and a
+ * quote it invented is a guess wearing a citation.
  */
 export function quoteIsHuman(humanText: string, quote: string): boolean {
   const q = normQuote(quote)
@@ -352,6 +381,12 @@ export interface MineDeps {
    * conservative posture a shared box may want.
    */
   autoActivate: boolean
+  /** Activation tree of `sessionId`; absent/truncated ⇒ own-session-only dedupe. */
+  ancestorSessions?: ReadonlySet<string> | undefined
+  ancestryTruncated?: boolean | undefined
+  /** Project-tier bodies visible on this machine, including the linked mirror. */
+  projectRuleBodies?: Iterable<string> | undefined
+  warn?: ((message: string) => void) | undefined
   now?: () => string
 }
 
@@ -365,8 +400,7 @@ export interface MineDeps {
  */
 export function captureMinedRules(deps: MineDeps): { ids: string[]; stated: number; inferred: number; pending: number } {
   const rulesDir = path.join(deps.storeDir, 'rules', deps.harnessId)
-  const existing = new Set<string>()
-  for (const r of collectStoreRules(deps.storeDir, deps.harnessId)) existing.add(norm(r.body))
+  const existing = existingCaptureBodies(deps)
   const written: string[] = []
   let stated = 0
   let inferred = 0
@@ -388,7 +422,7 @@ export function captureMinedRules(deps: MineDeps): { ids: string[]; stated: numb
     const number = nextRuleNumber({ records: deps.records, harnessId: deps.harnessId, rulesDir })
     const category = (m.category || 'general').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 24) || 'general'
     const title = body.split(/[.!?]/)[0]!.trim().slice(0, 60)
-    const name = `${String(number).padStart(3, '0')}-${ruleSlug(category, title)}.md`
+    const name = `${canonicalRuleNumber(number)}-${ruleSlug(category, title)}.md`
     fs.mkdirSync(rulesDir, { recursive: true })
     fs.writeFileSync(path.join(rulesDir, name), renderRuleFile({
       number, category, title, sourceSession: deps.sessionId,
@@ -397,7 +431,7 @@ export function captureMinedRules(deps: MineDeps): { ids: string[]; stated: numb
       scope: 'session', session: deps.sessionId, derivedFrom: 'model',
       reviewOnly, basis, chapter: deps.chapterNumber,
     }), { flag: 'wx' })
-    written.push(`${deps.harnessId}/${String(number).padStart(3, '0')}`)
+    written.push(canonicalRuleId(deps.harnessId, number))
     existing.add(norm(body))
     if (basis === 'stated') stated += 1
     else inferred += 1
@@ -494,6 +528,10 @@ export function makeRuleCaptureListener(deps: {
   harnessId: () => string
   storeRoot: (cwd: string) => string
   store: () => Promise<{ store: { rules(): IterableIterator<[string, RuleRecord]> } }>
+  /** The same activation walk the renderer uses; absent ⇒ own-session-only dedupe. */
+  ancestors?: (sessionId: string) => Promise<{ ancestors: ReadonlySet<string>; truncated: boolean }>
+  /** Project-tier bodies visible for this capture (local store + linked mirror). */
+  projectRuleBodies?: (cwd: string) => Promise<Iterable<string>>
   warn: (error: unknown) => void
   onCaptured?: (sessionId: string, ids: string[]) => void
 }): (session: unknown, event: unknown) => void {
@@ -512,19 +550,40 @@ export function makeRuleCaptureListener(deps: {
       // cheap pre-screen OUTSIDE the async chain: no marker in this turn is the
       // overwhelmingly common case, and it must cost one regex over one message.
       if (humanRuleMarkers(span, deps.prefix()).length === 0) return
-      const job = (): Promise<void> => deps.store()
-        .then(({ store }) => captureSessionRules({
+      const job = async (): Promise<void> => {
+        const { store } = await deps.store()
+        let ancestorSessions: ReadonlySet<string> | undefined
+        let ancestryTruncated = false
+        if (deps.ancestors !== undefined) {
+          try {
+            const walk = await deps.ancestors(id)
+            ancestorSessions = walk.ancestors
+            ancestryTruncated = walk.truncated
+          } catch (error) {
+            // A failed walk must not lose the marker: fall back to own-session dedupe.
+            deps.warn(error)
+          }
+        }
+        let projectRuleBodies: Iterable<string> | undefined
+        if (deps.projectRuleBodies !== undefined) {
+          try { projectRuleBodies = await deps.projectRuleBodies(cwd) } catch (error) { deps.warn(error) }
+        }
+        const res = captureSessionRules({
           storeDir: deps.storeRoot(cwd),
           harnessId: deps.harnessId(),
           sessionId: id,
           records: store.rules(),
           prefix: deps.prefix(),
           events: span,
-        }))
-        .then((res) => { if (res.written.length > 0) deps.onCaptured?.(id, res.written) })
-        .catch(deps.warn)
+          ...(ancestorSessions !== undefined ? { ancestorSessions } : {}),
+          ancestryTruncated,
+          ...(projectRuleBodies !== undefined ? { projectRuleBodies } : {}),
+          warn: (message) => deps.warn(message),
+        })
+        if (res.written.length > 0) deps.onCaptured?.(id, res.written)
+      }
       const prev = chains.get(id)
-      void (prev === undefined ? job() : prev.then(job)).finally(() => chains.delete(id))
+      void (prev === undefined ? job() : prev.then(job)).catch(deps.warn).finally(() => chains.delete(id))
     } catch (error) {
       deps.warn(error)
     }

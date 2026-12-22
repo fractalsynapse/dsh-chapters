@@ -66,11 +66,24 @@ test('§7.5 mined rules validate with bounds, and a bad rules array never costs 
   assert.equal(many.rules.length, 3, 'a chapter may not mint a dozen standing orders')
 })
 
-test('§7.5 the mining ask is in the prompt, with the evidence requirement stated', () => {
+test('annotation mining contract — prompt allows inference and an optional quote', () => {
   const input = buildEnrichInput({ title: 'x' }, { requests: ['please always run the tape replay'] }, 'body')
   assert.match(input, /"rules": \[\{"text"/, 'the shape is advertised or the model cannot emit it')
-  assert.match(input, /quote the user[\s\S]{0,40}own words verbatim|verbatim/i)
-  assert.match(input, /omit "rules" or send \[\]/, 'the model is told that no-rule is the right answer, not a missed opportunity')
+  assert.match(input, /Infer what the material implies even when nobody spelled it out/)
+  assert.match(input, /must GENERALIZE beyond this chapter/)
+  assert.match(input, /`quote` is optional|quote.*empty/i, 'a quote is offered, not required')
+  assert.match(input, /send \[\] when nothing durable applies/, 'an empty answer remains explicit')
+})
+
+test('annotation mining contract — a quote-less inferred rule parses and is labelled inferred', () => {
+  const r = parseEnrichResult(JSON.stringify({
+    title: 'T', summary: 'A summary that is informative.', topics: ['deploy'],
+    rules: [{ text: 'Always verify the release manifest before publishing a build tag.', category: 'deploy', basis: 'inferred' }],
+  }))
+  assert.ok(r !== null)
+  assert.equal(r.rules.length, 1)
+  assert.equal(r.rules[0]!.quote, '')
+  assert.equal(r.rules[0]!.basis, 'inferred')
 })
 
 // ------------------------------------------------------------- the quote gate
@@ -209,6 +222,80 @@ test('§7.5 capture dedupes by body, honors the per-chapter cap, and shares the 
   const r2 = captureMinedRules({ storeDir: w2.storeDir, harnessId: 'hA', sessionId: 's', records: w2.records, humanText: w2.humanText, maxPerChapter: 3, rules: [mined('A fresh mined standing instruction of decent length.', 'always run the tape replay')] })
   assert.deepEqual(r2.ids, ['hA/002'], 'ids stay unique across the two tiers')
   w.dispose(); w2.dispose()
+})
+
+test('mined session capture — identical body in an unrelated session tree still captures', () => {
+  const w = captureWorld()
+  const body = 'Always verify the release manifest before publishing a build tag.'
+  captureMinedRules({
+    storeDir: w.storeDir, harnessId: 'hA', sessionId: 'tree-a', records: w.records,
+    humanText: w.humanText, maxPerChapter: 3, chapterNumber: 1, autoActivate: true,
+    rules: [mined(body, 'always run the tape replay before cutting a tag')],
+  })
+  const res = captureMinedRules({
+    storeDir: w.storeDir, harnessId: 'hA', sessionId: 'tree-b', records: w.records,
+    humanText: w.humanText, maxPerChapter: 3, chapterNumber: 1, autoActivate: true,
+    ancestorSessions: new Set(['tree-b']),
+    rules: [mined(body, 'always run the tape replay before cutting a tag')],
+  })
+  assert.deepEqual(res.ids, ['hA/002'], 'a rule in an unrelated tree cannot suppress this tree')
+  assert.equal(collectStoreRules(w.storeDir, 'hA').filter((r) => r.session === 'tree-b').length, 1)
+  w.dispose()
+})
+
+test('mined session capture — identical body in the same session tree dedupes', () => {
+  const w = captureWorld()
+  const body = 'Always verify the release manifest before publishing a build tag.'
+  const first = captureMinedRules({
+    storeDir: w.storeDir, harnessId: 'hA', sessionId: 'tree-a', records: w.records,
+    humanText: w.humanText, maxPerChapter: 3, chapterNumber: 1, autoActivate: true,
+    ancestorSessions: new Set(['tree-a']), rules: [mined(body, 'always run the tape replay')],
+  })
+  const second = captureMinedRules({
+    storeDir: w.storeDir, harnessId: 'hA', sessionId: 'tree-a', records: w.records,
+    humanText: w.humanText, maxPerChapter: 3, chapterNumber: 1, autoActivate: true,
+    ancestorSessions: new Set(['tree-a']), rules: [mined(body, 'always run the tape replay')],
+  })
+  assert.deepEqual(first.ids, ['hA/001'])
+  assert.deepEqual(second.ids, [], 'same-tree body dedupes')
+  w.dispose()
+})
+
+test('mined session capture — identical body in an ancestor session tree dedupes', () => {
+  const w = captureWorld()
+  const body = 'Always verify the release manifest before publishing a build tag.'
+  captureMinedRules({
+    storeDir: w.storeDir, harnessId: 'hA', sessionId: 'tree-parent', records: w.records,
+    humanText: w.humanText, maxPerChapter: 3, chapterNumber: 1, autoActivate: true,
+    rules: [mined(body, 'always run the tape replay')],
+  })
+  const res = captureMinedRules({
+    storeDir: w.storeDir, harnessId: 'hA', sessionId: 'tree-child', records: w.records,
+    humanText: w.humanText, maxPerChapter: 3, chapterNumber: 1, autoActivate: true,
+    ancestorSessions: new Set(['tree-parent', 'tree-child']), rules: [mined(body, 'always run the tape replay')],
+  })
+  assert.deepEqual(res.ids, [], 'the ancestor rule already governs this tree')
+  assert.equal(collectStoreRules(w.storeDir, 'hA').filter((r) => r.session === 'tree-child').length, 0)
+  w.dispose()
+})
+
+test('session capture — project-scoped body dedupe remains global across session trees', () => {
+  const w = captureWorld()
+  const body = 'Always verify the release manifest before publishing a build tag.'
+  fs.mkdirSync(w.rulesDir, { recursive: true })
+  fs.writeFileSync(path.join(w.rulesDir, '001-general-project-global.md'), renderRuleFile({
+    number: 1, category: 'general', title: 'Project global', sourceSession: 'manual', at: '2026-10-20',
+    body: `${body}\n`,
+  }))
+  for (const sid of ['tree-a', 'tree-b']) {
+    const res = captureMinedRules({
+      storeDir: w.storeDir, harnessId: 'hA', sessionId: sid, records: w.records,
+      humanText: w.humanText, maxPerChapter: 3, chapterNumber: 1, autoActivate: true,
+      ancestorSessions: new Set([sid]), rules: [mined(body, 'always run the tape replay')],
+    })
+    assert.deepEqual(res.ids, [], `project-tier body dedupe is global for ${sid}`)
+  }
+  w.dispose()
 })
 
 test('§7.5 §9 redaction runs over a mined body too', () => {

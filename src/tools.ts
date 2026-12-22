@@ -922,6 +922,7 @@ export function buildChaptersTools(
           sessionId: agent.session.id,
           ...(ruleParentOf !== undefined ? { parentOf: ruleParentOf } : {}),
         })
+        if (orphan.kind === 'collision') return { refusal: orphan.reason }
         if (orphan.kind !== 'ok' || orphan.shown.session === 0) return {}
         return { section: `0 project rules — this checkout resolves no knowledge project (${cwd}); your session rules below are local only. Link one with /chapters-link to inherit the team's.\n\n${orphan.kind === 'ok' ? orphan.text : ''}` }
       }
@@ -940,6 +941,7 @@ export function buildChaptersTools(
         ...(ruleParentOf !== undefined ? { parentOf: ruleParentOf } : {}),
       })
       if (built.kind === 'none') return {}
+      if (built.kind === 'collision') return { refusal: built.reason }
       if (built.kind === 'refusal') {
         const per = built.perRule.map((r) => `${r.id}=${r.tokens}`).join(', ')
         return { refusal: `core rules overflow their budget (${built.total} tokens > cap ${built.cap}; per rule: ${per}). Revoke or shrink with /chapters-rule — the notice never clips.` }
@@ -1165,7 +1167,7 @@ export function buildChaptersTools(
           store,
           sessionId: caller.session.id,
         })
-        if (built.kind === 'refusal') return { ok: false as const, error: built.reason }
+        if (built.kind === 'refusal' || built.kind === 'collision') return { ok: false as const, error: built.reason }
         if (built.kind === 'none') {
           // §7.8: "nothing applies" and "nothing is reachable" are different answers
           return {

@@ -7,7 +7,7 @@ import {
   renderRuleFile, parseRuleFile, rulePath, buildRulesSection,
   appendRuleStatusFact, loadRuleStatusFacts, effectiveStatus,
   collectStoreRules, sessionRuleActive, collectActiveSessionRules, parseRuleMarkers,
-  collectMirrorRules, selectRules,
+  collectMirrorRules, selectRules, findRuleIdCollisions,
   type MirrorRule,
 } from '../../src/rules.ts'
 
@@ -312,4 +312,25 @@ test('§7.3 the token ceiling counts BOTH tiers and still refuses rather than cl
   assert.ok(r.kind === 'refusal')
   assert.equal(r.perRule.length, 2, 'both tiers are inside the measured total')
   assert.match(r.reason, /never clips/)
+})
+
+test('rule id collision — collection reports the id and all paths without overwriting', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rules-collide-'))
+  const storeDir = path.join(dir, '.dsh-chapters')
+  const rulesDir = path.join(storeDir, 'rules', 'hA')
+  fs.mkdirSync(rulesDir, { recursive: true })
+  for (const [slug, body] of [['first', 'The first colliding body.'], ['second', 'The second colliding body.']] as const) {
+    fs.writeFileSync(path.join(rulesDir, `1000-general-${slug}.md`), renderRuleFile({
+      number: 1000, category: 'general', title: slug, sourceSession: 's', at: 'a', body: `${body}\n`,
+      scope: 'session', session: 's', derivedFrom: 'model',
+    }))
+  }
+  const rules = collectStoreRules(storeDir, 'hA')
+  assert.equal(rules.length, 2, 'both files survive collection')
+  const collisions = findRuleIdCollisions(rules)
+  assert.deepEqual(collisions, [{
+    id: 'hA/1000',
+    paths: ['rules/hA/1000-general-first.md', 'rules/hA/1000-general-second.md'],
+  }])
+  fs.rmSync(dir, { recursive: true, force: true })
 })
