@@ -30,7 +30,7 @@ export interface EnrichQueueDeps {
   /** enumerate chapters lacking current-model enrichment (cheap, durable-read only) */
   listPending: (model: string, cap: number) => Promise<{ key: string; label: string }[]>
   /** run the ladder for one chapter; must never throw (S1 core + persistence) */
-  enrichOne: (key: string) => Promise<{ ok: boolean; skipped?: string; resynced?: boolean }>
+  enrichOne: (key: string) => Promise<{ ok: boolean; skipped?: string; resynced?: boolean; progressed?: boolean }>
   /** current enrichment model id ('' = resolver said: conversation model — queue still needs a concrete string for keys) */
   resolveModel: () => Promise<string>
   enabled: boolean
@@ -118,6 +118,7 @@ export function createEnrichQueue(deps: EnrichQueueDeps): EnrichQueue {
         pendingEstimate = pending.length
         if (pending.length === 0) deps.log(`enrichment drain: pending=0 via ${model} (trigger=${deps.trigger}, idleMs=${String(deps.idleMs)})`)
         let done = 0
+        let progressed = 0
         lastAttempted = pending.length
         lastErrored = 0
         for (const item of pending) {
@@ -135,6 +136,9 @@ export function createEnrichQueue(deps: EnrichQueueDeps): EnrichQueue {
             deps.log(`enrichment skipped ${item.key}: ${r.skipped ?? 'no reason given by the ladder'}`)
             if ((r.skipped ?? '').startsWith('error')) lastErrored += 1
           }
+          // #795: a mining receipt is progress even when annotation was refused; keep
+          // the chase alive so a bad annotation cannot starve the remaining chapters.
+          if (r.progressed === true) progressed += 1
           // #577: the resynced note rides AFTER the pairing — additive, never in the if/else chain
           if ((r as { resynced?: boolean }).resynced === true) deps.log(`enrichment resynced registry receipt from file: ${item.key} (#571)`)
         }
@@ -143,7 +147,7 @@ export function createEnrichQueue(deps: EnrichQueueDeps): EnrichQueue {
         // #529: a full batch means the cap clipped the backlog — chase. A partial batch means
         // the queue is empty — nothing to schedule. The honest read of pending.length vs done,
         // not an estimate, because this is the last place the real numbers exist.
-        if (done > 0 && pending.length >= cap) scheduleChase()
+        if ((done > 0 || progressed > 0) && pending.length >= cap) scheduleChase()
         return done
       } catch (error) {
         deps.log(`enrichment drain failed (kept silent for the user): ${String(error)}`)
