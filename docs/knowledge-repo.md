@@ -629,7 +629,7 @@ rules, not a new policy):
   **Live proof (#175):** `model-activities-live.spec.ts` puts an explicit standing order in the
   journey's only human message, drains enrichment against the real provider, and asserts the mined
   rule FILE — `scope: session`, `derivedFrom: model`, and the `basis` warrant (`stated`/`inferred`,
-  decided by the verbatim-quote gate above; an inferred warrant must render with its "the model
+  decided by the quote check below; an inferred warrant must render with its "the model
   wrote this" caveat) — then reads the rule back in full through `/chapters-rule view`. Unit rows
   pin the gate; this leg pins the journey, against a real completion.
   **The quote check survives, demoted to a label.** Matching the chapter's human bytes verbatim
@@ -1393,6 +1393,16 @@ registry records and the on-disk rule files for that harness and returns `max + 
 three-digit wrap or reuse. All id parsing and command resolution (`add`, `list`, `view`, `approve`,
 `revoke`, `pin`, `active`, migration) uses this grammar, not a `\d{3}` assumption.
 
+**Annotation-path mining contract.** The default annotation pass carries the same inferred-rule
+contract as the dedicated mining call (Amendment 2026-10-21): `rules` remains optional, a rule
+carries `text`, optional `category`, optional `quote` and optional `basis` (`stated|inferred`), and
+the model may infer durable, generalizable standing orders from the chapter even when no human
+sentence states one. The parser must accept a rule with no quote; the quote check still CLASSIFIES
+the rendered warrant and `rulesAutoActivate` still decides authority. A malformed `rules` value
+still never costs the chapter its annotation. Because the annotation call shares its output budget
+with title/summary/topics, P1 moves mining to its own bounded call; P0 corrects the contract so the
+default path no longer embeds the overturned quote gate.
+
 **Duplicate IDs fail loudly.** A duplicate id exists when two or more distinct rule files (or
 distinct registry records with different paths) in the same collection scope resolve to one
 canonical `<harness>/<number>`. A mirror copy and its local registry record for the same authored
@@ -1486,6 +1496,8 @@ It does not run against the maintainer's live store without an explicit operator
 - `rule id migration — rollback restores original bytes and verifies successor hashes`
 - `rule id migration — rollback refuses changed successors and preserves evidence`
 - `rule id migration — ambiguous curation facts and project-scoped collisions refuse apply`
+- `annotation mining contract — prompt allows inference and an optional quote`
+- `annotation mining contract — a quote-less inferred rule parses and is labelled inferred`
 
 **Implementation surfaces and writers/readers ledger.** `src/session-rules.ts` owns numbering,
 marker/mined capture and their dedupe predicate; `src/rules.ts` owns collectors, canonical ids,
