@@ -792,7 +792,21 @@ test('rule mining — near-duplicate detection suppresses same-tree paraphrases 
   })
   assert.equal(other.funnel.nearDuplicateOtherTree, 1)
   assert.deepEqual(other.ids, ['hA/002'])
+
+  const project = captureWorld()
+  fs.mkdirSync(project.rulesDir, { recursive: true })
+  fs.writeFileSync(path.join(project.rulesDir, '001-general-project-near.md'), renderRuleFile({
+    number: 1, category: 'general', title: 'Project near', sourceSession: 'manual', at: '2026-10-20', body: `${base}\n`,
+  }))
+  const projectNear = captureMinedRules({
+    storeDir: project.storeDir, harnessId: 'hA', sessionId: 'tree-b', records: project.records,
+    humanText: project.humanText, maxPerChapter: 3, ancestorSessions: new Set(['tree-b']),
+    rules: [mined(paraphrase, 'always run the tape replay')],
+  })
+  assert.equal(projectNear.funnel.nearDuplicateSameTree, 1, 'project-tier near duplicates suppress globally')
+  assert.deepEqual(projectNear.ids, [])
   w.dispose()
+  project.dispose()
 })
 
 test('rule mining — near-duplicate threshold and token normalization are deterministic and pinned', () => {
