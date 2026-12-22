@@ -1140,3 +1140,27 @@ and the live P0/P1/P2 dev-instance journeys. The live `.dsh-chapters` store rema
 the fresh read-only dry-run found one colliding id (`dev2/1000`, 4,326 files, 4,325 would
 renumber) and created no migration directory. Release CI, tarball verification and publication
 evidence are recorded on #790.
+
+## Required acceptance — a Chapters session must produce session rules (#795)
+
+The P1 unit and isolated live rows proved the mining call and its receipts. The 0.2.86 release
+still failed on a real Chapters session with archived chapters (`session-57f3f89e-efd0-4cfb-95d2-
+1fc9d3fab9e0`): four chapters on disk, zero active session rules, no mining receipts, and a
+3,320-chapter global pending backlog with the active session last in iteration order. The required
+acceptance is therefore **session-shaped**, not just a call-shaped unit check:
+
+- [ ] A real Chapters session with archived chapters obtains active session-tier rules
+      automatically on the running plugin, with no project approval and no manual
+      `/chapters-rule reprocess`.
+- [ ] With older pending chapters and a failing chapter present, the active session is processed
+      first and its rules still land; the failure is reported without starving the rest.
+- [ ] A chapter already annotated by the current model but lacking a current mining receipt is
+      still mined, and the resulting receipt is local and idempotent.
+- [ ] The resulting rules are visible and active through `chapters_rules(scope=session)` and the
+      rebuilt head, with `stated`/`inferred` provenance and chapter citations.
+- [ ] The acceptance is run on the canonical Chapters session journey (rig/live), not only an
+      isolated unit fixture; its transcript and exact counts are recorded here.
+- [ ] No destructive migration or renumbering is run against the live `.dsh-chapters` store.
+
+Evidence for this section is added only after the candidate passes; until then the acceptance is
+open.
