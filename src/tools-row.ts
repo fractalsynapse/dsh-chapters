@@ -1,5 +1,5 @@
 /**
- * The `chapters-tools` realm row (#330) — the seven `chapters_*` tools and the three
+ * The `chapters-tools` realm row (#330) — the eight `chapters_*` tools and the three
  * continuation door commands, mounted INSIDE the preset composition (the `preset-chapters`
  * row's `plugins:` list in `cordis.patch.yml`), the same seam the host's own `dsh-tool-fs`
  * and `dsh-tool-subagent` rows use.
@@ -177,7 +177,7 @@ export default class ChaptersToolsRow {
     // a log line claiming a mount that did not happen. The truthful form: tools are counted by this
     // function (they always register), doors are only claimed when the warn branch did not fire.
     const doorsMounted = (this.ctx.get?.('commands') as { register?: unknown } | undefined)?.register !== undefined
-    this.ctx.logger?.info?.('dsh-chapters: chapters-tools row mounted — seven chapters_* tools'
+    this.ctx.logger?.info?.('dsh-chapters: chapters-tools row mounted — eight chapters_* tools'
       + (doorsMounted ? ' + three continuation doors' : ' (DOOR COMMANDS NOT MOUNTED — see the realm:tools:doors warning)')
       + ', this realm only (#330)')
     // The store handle is NOT closed here: the storage facility owns domain teardown

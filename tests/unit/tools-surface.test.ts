@@ -258,14 +258,17 @@ test('search: no mirror answers from the local store and says so; a mirror still
     const found = await w.built.chaptersSearch.execute({ query: 'composer merge' } as never, w.exec as never) as { total: number; results: Array<{ kind: string; path: string }>; note?: string }
     assert.ok(found.total >= 1, 'the local plan document answers with no pool at all')
     assert.equal(found.results[0]!.kind, 'plan')
+    assert.ok(found.results[0]!.path.startsWith(path.join('.dsh-chapters', 'sess-y')), 'local paths carry the store root so read opens them')
     assert.match(found.note ?? '', /searched this machine's store/, 'naming the door it came from')
 
     const chapters = path.join(w.tmp, '.dsh-knowledge', 'chapters', 'PKS', 'sess-x')
     fs.mkdirSync(chapters, { recursive: true })
     fs.writeFileSync(path.join(chapters, '001-composer.md'), '---\ntitle: "Composer rules"\ntopics: ["compose"]\n---\n# Composer rules\n\nhow chapters merge\n')
-    const hit = await w.built.chaptersSearch.execute({ query: 'composer merge' } as never, w.exec as never) as { total: number; results: Array<{ path: string }> }
+    const hit = await w.built.chaptersSearch.execute({ query: 'composer merge' } as never, w.exec as never) as { total: number; results: Array<{ path: string }>; note?: string }
     assert.ok(hit.total >= 1, 'found through the mirror')
-    assert.match(hit.results[0]!.path, /^chapters\/PKS\//, 'paths are mirror-readable')
+    assert.ok(hit.results.some((r) => /^chapters\/PKS\//.test(r.path)), 'the mirror result remains in the merged answer')
+    assert.ok(hit.results.some((r) => r.path.startsWith(path.join('.dsh-chapters', 'sess-y'))), 'the local result is not shadowed')
+    assert.match(hit.note ?? '', /this machine.s store.*pool mirror|pool mirror.*this machine.s store/, 'both doors are named')
   } finally { w.dispose() }
 })
 
@@ -331,7 +334,7 @@ test('registerChaptersTools registers every surface and disposes all of it', asy
     // red first — which is the point: a tool that reaches the model must be added
     // deliberately (it changes every replay prefix, so the tape re-record is a
     // decision, not a surprise).
-    assert.deepEqual(registered.sort(), ['chapters_artifact', 'chapters_continue', 'chapters_fork', 'chapters_rule_propose', 'chapters_rules', 'chapters_search', 'chapters_segment'].sort())
+    assert.deepEqual(registered.sort(), ['chapters_artifact', 'chapters_continue', 'chapters_fork', 'chapters_list', 'chapters_rule_propose', 'chapters_rules', 'chapters_search', 'chapters_segment'].sort())
     assert.ok(registered.includes('chapters_segment'))
     // "and disposes all of it" was in the title; now it is in the assertions — a
     // leaked disposer only shows up after a profile reload doubles the surface

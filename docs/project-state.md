@@ -134,7 +134,7 @@ Independently, the prose handed every chapters agent fuel gauges it cannot verif
 `(N est tokens)`, `window × ratio − header` in refusal reasons) — and they steered by the guess.
 
 **The change.** (1) A `chapters-tools` realm row (`src/tools-row.ts`, export `./tools-row`) mounts
-the seven tools and the three continuation doors inside the `preset-chapters` composition — the host's
+the eight tools and the three continuation doors inside the `preset-chapters` composition — the host's
 own `dsh-tool-fs`/`dsh-tool-subagent` pattern; the host plane keeps only operator reach
 (`/chapters-repair`, `/chapters-restore`, commands/prompt-bar/settlement), because a poisoned child may
 not compose its realm (#319's way in must exist). Maintainer ruling: other presets lose the doors too.

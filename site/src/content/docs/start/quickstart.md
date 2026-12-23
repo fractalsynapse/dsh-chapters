@@ -30,7 +30,7 @@ it ([§26](/operations/changelog/)).
 prints the version the CURRENT process loaded). After restart, in sessions composing the `chapters` agent
 preset — which is the default mount ([§23](/operations/install/)) — you have, with no further configuration:
 
-- the seven agent tools `chapters_segment`, `chapters_continue`, `chapters_fork`, `chapters_search`, `chapters_artifact`, `chapters_rule_propose`, `chapters_rules`;
+- the eight agent tools `chapters_segment`, `chapters_continue`, `chapters_fork`, `chapters_list`, `chapters_search`, `chapters_artifact`, `chapters_rule_propose`, `chapters_rules`;
 - the composer commands `/chapters-link`, `/chapters-status`, `/chapters-enrich`, `/chapters-rule`, `/chapters-models`, `/chapters-prompt`, `/chapters-remove` (host plane, every session), the three door commands `/chapters-fork`, `/chapters-continue`, `/chapters-save` (preset realm), and `/chapters-repair` / `/chapters-restore` (operator doors, host plane — how you fix a broken archive from a session that cannot run the doors);
 - a **Fork with chapters** and a **Continue with chapters** button on assistant messages: ONE
   deterministic door with two intents, each button executing its own command. The archive is identical
@@ -38,7 +38,7 @@ preset — which is the default mount ([§23](/operations/install/)) — you hav
   the child is INHERITED: a branch gets zero plan bytes and zero session-tier rule bytes, a continuation
   carries the operative plan, the session rules of its ancestry, and, while the session is still
   planning, starts in plan mode for real;
-- the `chapters` agent preset itself, which IS the mount point: since 0.2.32 (#330) the seven tools, the three
+- the `chapters` agent preset itself, which IS the mount point: since 0.2.32 (#330) the eight tools, the three
   door commands, the two buttons, and in-place `/compact` through the deterministic engine all ride it — a
   session on another preset sees none of them and pays nothing for them (the standard preset keeps plain
   `/compact`; the operator doors and host-plane commands stay reachable everywhere).

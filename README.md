@@ -82,7 +82,7 @@ dsh plugin --profile web update @fractalsynapse/dsh-chapters   # keep current â€
 ```
 
 `--profile <name>` is required on every `dsh plugin` command (`web` = the browser harness profile).
-After restart you have the fork button, seven agent tools, twelve `/chapters-*` commands (through
+After restart you have the fork button, eight agent tools, twelve `/chapters-*` commands (through
 `0.2.17`, including `/chapters-remove`) â€” and the optional `chapters` preset that routes `/compact`
 through the zero-token engine.
 

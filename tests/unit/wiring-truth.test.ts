@@ -95,7 +95,7 @@ test('#353: registerChaptersTools WARNS when the strict commands service is abse
     const dispose = registerChaptersTools(ctx as never, makeDomainStore(domainLike as never) as never, {
       artifactStoreRoot: tmp, chapterTokenTarget: 8000, toolResultDeferFloorTokens: 200,
     } as never)
-    assert.ok(tools.length >= 7, `the seven tools should still mount (they did: ${String(tools.length)})`)
+    assert.ok(tools.length >= 8, `the eight tools should still mount (they did: ${String(tools.length)})`)
     const flagged = warns.filter((w) => /realm:tools:doors/.test(w))
     assert.equal(flagged.length, 1,
       `a missing commands service must produce exactly one loud warning; got: ${JSON.stringify(warns)}`)
