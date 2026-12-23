@@ -18,7 +18,7 @@ import { rulesCommand, type RulesIo } from '../../src/rules-commands.ts'
 import { buildChaptersTools } from '../../src/tools.ts'
 import { sha256 } from '../../src/render.ts'
 import {
-  appendRatificationRecord, loadRatificationLedger, loadRatificationPolicy, makeRatificationRecord,
+  appendRatificationRecord, loadLocalSharedFacts, loadRatificationLedger, loadRatificationPolicy, makeRatificationRecord,
   readGitApprover, resolveSharedRules, type RatificationAuthority, type RatificationRecord,
 } from '../../src/ratification.ts'
 
@@ -411,5 +411,137 @@ test('shared ratification — a human command refuses an approver outside the po
     assert.equal(out.kind, 'error')
     assert.match(out.text, /not in the pool's maintainer authority list/)
     assert.equal(loadRatificationLedger(f.mirror, PK).records.length, 0)
+  } finally { f.dispose() }
+})
+
+
+test('shared ratification — policy parsing rejects invalid opt-in shapes and accepts local/codeowners defaults', () => {
+  const f = fixture()
+  const policyFile = path.join(f.mirror, 'rules', PK, 'ratification-policy.json')
+  const read = (value: unknown, raw = false): ReturnType<typeof loadRatificationPolicy> => {
+    fs.writeFileSync(policyFile, raw ? String(value) : JSON.stringify(value))
+    return loadRatificationPolicy(f.mirror, PK)
+  }
+  try {
+    assert.equal(loadRatificationPolicy(f.mirror, '').policy.projectRuleRatification, 'local')
+    assert.ok(read('{not json', true).error !== undefined)
+    assert.ok(read([]).error !== undefined)
+    const local = read({ projectRuleRatification: 'local', allowLocalOverride: true }).policy
+    assert.equal(local.projectRuleRatification, 'local')
+    assert.equal(local.allowLocalOverride, true)
+    assert.ok(read({}).error !== undefined)
+    const missingAuthority = read({ projectRuleRatification: 'shared' })
+    assert.equal(missingAuthority.policy.projectRuleRatification, 'shared')
+    assert.ok(missingAuthority.error !== undefined)
+    assert.ok(read({ projectRuleRatification: 'shared', authority: {} }).error !== undefined)
+    assert.ok(read({ projectRuleRatification: 'shared', authority: { mechanism: 'owner', branch: 'main' } }).error !== undefined)
+    assert.ok(read({ projectRuleRatification: 'shared', authority: { mechanism: 'maintainer' } }).error !== undefined)
+    assert.ok(read({ projectRuleRatification: 'shared', authority: { mechanism: 'maintainer', branch: 'main', approvers: [] } }).error !== undefined)
+    assert.ok(read({ projectRuleRatification: 'shared', authority: { mechanism: 'maintainer', branch: 'main', approvers: [''] } }).error !== undefined)
+    const maintainer = read({ projectRuleRatification: 'shared', authority: { mechanism: 'maintainer', branch: 'main', approvers: [' A '] } }).policy
+    assert.deepEqual(maintainer.authority, { mechanism: 'maintainer', branch: 'main', approvers: ['A'], codeownersPath: '' })
+    assert.equal(read({ projectRuleRatification: 'shared', authority: { mechanism: 'codeowners', branch: 'main' } }).policy.authority?.codeownersPath, 'CODEOWNERS')
+    assert.equal(read({ projectRuleRatification: 'shared', authority: { mechanism: 'codeowners', branch: 'main', codeownersPath: '  ' } }).policy.authority?.codeownersPath, 'CODEOWNERS')
+    assert.equal(read({ projectRuleRatification: 'shared', authority: { mechanism: 'codeowners', branch: 'main', codeownersPath: 'docs/OWNERS' } }).policy.authority?.codeownersPath, 'docs/OWNERS')
+  } finally { f.dispose() }
+})
+
+test('shared ratification — ledger parsing rejects malformed records and reports duplicates', () => {
+  const f = fixture()
+  try {
+    const who = readGitApprover(f.mirror)
+    assert.equal(who.ok, true)
+    const base = makeRatificationRecord({
+      projectKey: PK, ruleId: 'hA/001', ruleSha256: f.rule.bodySha256, decision: 'ratify', mode: 'advisory',
+      supersedes: [], approver: who.approver!.identity, authority: { mechanism: 'maintainer', branch: 'main' },
+      at: '2026-12-22T00:00:00.000Z', reason: 'test',
+    })
+    const ledgerFile = path.join(f.mirror, 'rules', PK, 'ratifications.jsonl')
+    const readLines = (...lines: unknown[]): ReturnType<typeof loadRatificationLedger> => {
+      fs.writeFileSync(ledgerFile, lines.map((line) => typeof line === 'string' ? line : JSON.stringify(line)).join('\n') + '\n')
+      return loadRatificationLedger(f.mirror, PK)
+    }
+    assert.equal(readLines(base).records.length, 1)
+    assert.equal(readLines(base, base).duplicates.length, 1)
+    assert.equal(readLines('not json').malformed.length, 1)
+    assert.equal(readLines([]).malformed.length, 1)
+    const invalid: Array<Record<string, unknown>> = [
+      { ...base, v: 2 },
+      { ...base, projectKey: 'OTHER' },
+      { ...base, ruleId: '' },
+      { ...base, ruleSha256: 'nope' },
+      { ...base, decision: 'approve' },
+      { ...base, mode: undefined },
+      { ...base, decision: 'revoke', mode: 'owner' },
+      { ...base, supersedes: 'x' },
+      { ...base, supersedes: [''] },
+      { ...base, approver: '   ' },
+      { ...base, authority: undefined },
+      { ...base, authority: { mechanism: 'owner', branch: 'main' } },
+      { ...base, authority: { mechanism: 'maintainer', branch: '' } },
+      { ...base, authority: { mechanism: 'maintainer', branch: 'main', codeownersPath: 5 } },
+      { ...base, at: 5 },
+      { ...base, reason: 5 },
+      { ...base, recordId: 'nope' },
+      { ...base, reason: 'changed without a new identity' },
+    ]
+    for (const rec of invalid) assert.equal(readLines(rec).malformed.length, 1, JSON.stringify(rec))
+  } finally { f.dispose() }
+})
+
+test('shared ratification — local fact loading handles exceptions, overrides and malformed curation lines', () => {
+  const f = fixture()
+  try {
+    const dir = path.join(f.mirror, 'edits', H)
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, 'curation.jsonl'), [
+      'not json',
+      JSON.stringify({ type: 'rule-exception', rule: 'hA/001', recordId: 'r1', ruleSha256: 'h1', reason: 'manual', at: 't' }),
+      JSON.stringify({ type: 'rule-override', rule: 'hA/002', recordId: 'r2', ruleSha256: 'h2', reason: 'short', at: 't', until: 't2' }),
+      JSON.stringify({ type: 'rule-override', rule: 'hA/003', recordId: 'r3', ruleSha256: 'h3', reason: 5, at: 5, until: 5 }),
+      JSON.stringify({ type: 'rule-exception', rule: 'hA/004', recordId: 5, ruleSha256: 'h4' }),
+      JSON.stringify({ type: 'rule-exception-clear', rule: 'hA/001', at: 't3' }),
+      JSON.stringify({ type: 'rule-override-clear', rule: 'hA/002', at: 't4' }),
+      JSON.stringify({ type: 'other', rule: 'hA/005' }),
+    ].join('\n') + '\n')
+    const facts = loadLocalSharedFacts(f.mirror, H)
+    assert.equal(facts.exceptions.get('hA/001')?.active, false)
+    assert.equal(facts.overrides.get('hA/002')?.active, false)
+    assert.equal(facts.overrides.get('hA/003')?.until, '')
+    assert.equal(facts.exceptions.has('hA/004'), false)
+  } finally { f.dispose() }
+})
+
+
+test('shared ratification — a committed ledger behind the upstream branch is pending, not active', () => {
+  const f = fixture()
+  try {
+    appendRecord(f, f.rule, { mode: 'advisory' })
+    const parent = git(f.mirror, ['rev-parse', 'HEAD~1'])
+    git(f.mirror, ['update-ref', 'refs/remotes/origin/main', parent])
+    const pending = collectMirrorRules(f.mirror, PK, H)[0]!
+    assert.equal(pending.shared?.state, 'pending')
+    assert.match(pending.shared?.reason ?? '', /upstream authority branch/)
+    git(f.mirror, ['update-ref', 'refs/remotes/origin/main', 'HEAD'])
+    assert.equal(collectMirrorRules(f.mirror, PK, H)[0]?.shared?.state, 'active')
+  } finally { f.dispose() }
+})
+
+test('shared ratification — command validation covers flags, absent targets and clear operations', async () => {
+  const f = fixture({ allowLocalOverride: true })
+  try {
+    const { io } = commandIo(f)
+    assert.match((await rulesCommand(io, 'ratify hA/001')).text, /exactly one of --advisory or --binding/)
+    assert.match((await rulesCommand(io, 'ratify hA/001 --advisory --binding')).text, /exactly one of --advisory or --binding/)
+    assert.equal((await rulesCommand(io, 'revoke --shared hA/001')).kind, 'error', 'nothing to revoke')
+    assert.match((await rulesCommand(io, 'except hA/001 --reason x')).text, /no active shared ratification|not an active advisory|shared mode/)
+    // A binding override records and then clears, and the clearing reply is explicit.
+    appendRecord(f, f.rule, { mode: 'binding' })
+    const override = await rulesCommand(io, 'override hA/001 --until 2099-01-01T00:00:00.000Z --reason emergency')
+    assert.equal(override.kind, 'success', override.text)
+    const cleared = await rulesCommand(io, 'unoverride hA/001')
+    assert.equal(cleared.kind, 'success', cleared.text)
+    assert.match(cleared.text, /cleared the machine-local exception\/override/)
+    assert.equal(collectMirrorRules(f.mirror, PK, H)[0]?.shared?.state, 'active')
   } finally { f.dispose() }
 })

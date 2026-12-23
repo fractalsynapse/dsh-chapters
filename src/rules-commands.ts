@@ -657,7 +657,10 @@ export async function rulesCommand(io: RulesIo, args: string): Promise<RulesRepl
       return { kind: 'error', text: `${verb} failed: ${String((error as Error)?.message ?? error).slice(0, 160)}` }
     }
     await io.syncNow(cwd)
-    return { kind: 'success', text: `${verb} recorded for ${id} on this machine — shared ledger unchanged; the head/status reports the machine-local exception/override` }
+    const cleared = verb === 'unexcept' || verb === 'unoverride'
+    return { kind: 'success', text: cleared
+      ? `${verb} cleared the machine-local exception/override for ${id} — shared ledger unchanged`
+      : `${verb} recorded for ${id} on this machine — shared ledger unchanged; the head/status reports the machine-local exception/override` }
   }
 
   if (verb === 'approve' || verb === 'revoke') {
