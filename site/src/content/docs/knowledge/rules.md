@@ -49,6 +49,31 @@ person's `git push` into instructions *everywhere*. On your machine you approve 
 your agents; a teammate decides their own; nobody governs the other by committing text. `revoke` is
 the same fact withdrawn.
 
+### Optional: approve once for the whole team {#shared-ratification}
+
+The per-machine approval boundary above is the default and remains the safe behavior for untrusted or
+disconnected machines. A project pool can opt into **shared ratification** when the team wants one
+human decision to bind every session and instance that syncs that pool. The opt-in is the committed
+pool file `rules/<projectKey>/ratification-policy.json`
+(`projectRuleRatification: "shared"`); in local mode the ledger is ignored and every existing
+approval behavior is unchanged.
+
+Shared records are append-only JSON Lines in `rules/<projectKey>/ratifications.jsonl`, bound to the
+rule id and content hash and authored by a human through `/chapters-rule ratify` or
+`/chapters-rule revoke --shared`. There is no model-visible ratification tool. The pool policy names
+the authority gate — a maintainer `approvers` list or a committed CODEOWNERS file on a protected
+branch — and records only take effect when the policy/ledger are committed on that branch. Records
+without valid authority, a matching rule hash, or a single terminal decision are reported inactive,
+never guessed; concurrent records resolve only by an explicit human supersession.
+
+An **advisory** shared rule can be locally excepted with `/chapters-rule except <id> --reason ...`
+(and cleared with `unexcept`). A **binding** shared rule cannot be locally revoked; if the pool policy
+sets `allowLocalOverride: true`, a human may record a bounded, audited local override with
+`/chapters-rule override <id> --until <ISO> --reason ...` (cleared with `unoverride`). Both are
+machine-local facts and are surfaced in `/chapters-rule active`, `chapters_rules`, and the rebuilt
+head. Binding rules receive reserved display/token budget; if they cannot fit, the head returns a
+refused-with-numbers diagnostic instead of silently capping or clipping them.
+
 ### They already carry across your checkouts
 
 Project rules are keyed by `projectKey`, which is derived from the repository's **remote URL**, not
@@ -180,6 +205,10 @@ never clips.
 /chapters-rule view <id>                    # ONE rule completely: full text, status, basis (#174 — approve deserves a reading surface)
 /chapters-rule active                       # exactly what a rebuilt head will show, + withheld counts + mining posture + lineage-bound notes
 /chapters-rule approve <id> | revoke <id>   # per-machine curation facts, never a shared rewrite
+/chapters-rule ratify <id> --advisory|--binding [--reason <text>]  # opt-in pool-wide human approval
+/chapters-rule revoke --shared <id> [--reason <text>]                # opt-in pool-wide human revocation
+/chapters-rule except <id> --reason <text> | unexcept <id>           # machine-local advisory exception
+/chapters-rule override <id> --until <ISO> --reason <text> | unoverride <id>  # audited local binding override (policy-gated)
 /chapters-rule pin <id> | unpin <id>        # the always-rendered class (human-set only)
 /chapters-rule model [<provider/model> | clear]   # #506/#510: dedicated mining route at runtime — bare `model` SHOWS it; /chapters-models lists its current value with the other model keys
 /chapters-rule conflicts                    # contradictory pairs with ids — one bounded call, report-only
