@@ -2027,6 +2027,83 @@ display cap:
   issue must add cross-machine synced-approval, revocation, conflict/offline, authority, legacy
   local-fact and binding-budget/refusal tests before shared mode can ship.
 
+#### Implementation contract (2026-12-22, #803)
+
+The accepted design above is implemented with the following concrete encodings. Local mode is
+unchanged; shared mode is opt-in.
+
+**Pool policy.** `rules/<projectKey>/ratification-policy.json` in the project mirror/pool is the
+policy object. `projectRuleRatification` is `shared` or `local` (default `local`); `allowLocalOverride`
+defaults to `false`. Shared mode requires an `authority` object:
+
+```json
+{
+  "v": 1,
+  "projectRuleRatification": "shared",
+  "allowLocalOverride": false,
+  "authority": {
+    "mechanism": "maintainer",
+    "branch": "main",
+    "approvers": ["Name <email@example.com>"]
+  }
+}
+```
+
+`mechanism` is `maintainer` (the recorded approver must match an `approvers` entry) or `codeowners`
+(require a committed `codeownersPath`, default `CODEOWNERS`, in the pool; the repository's protected
+branch review remains the authority gate). The implementation verifies that the mirror is a Git
+checkout, is on `authority.branch`, has a clean committed ledger, and — when an upstream ref exists —
+that the ledger's last commit is reachable from that upstream ref. Missing Git/authority evidence,
+an uncommitted ledger, or an unauthorized approver leaves shared records effective only as
+**pending/unverified/inactive**, never as policy. A non-Git pool reports unverified; the provider
+owner-control equivalent is not approximated by a machine `harnessId`.
+
+**Ledger and local facts.** The shared ledger is `rules/<projectKey>/ratifications.jsonl`. A record's
+`recordId` is the lowercase SHA-256 of the canonical JSON of all other fields, with keys sorted
+recursively. `supersedes` references records of the same rule; a new record supersedes every current
+terminal record for that rule (empty when none). Local exceptions/overrides are append-only curation
+facts in `edits/<harness>/curation.jsonl`:
+
+- `rule-exception` / `rule-exception-clear` — advisory local exception keyed by `rule`, `recordId`
+  and `ruleSha256`, with a human reason and time;
+- `rule-override` / `rule-override-clear` — binding audited override keyed the same way, with a
+  reason, `at`, and a boundary `until`.
+
+Only an active fact matching the current terminal ratification id and rule hash has effect. Mode and
+record changes make older local facts inert; no local fact is automatically migrated or uploaded as a
+shared record.
+
+**Human commands.** The shared verbs are human-only and never exposed as model tools:
+
+- `/chapters-rule ratify <rule-id> --advisory|--binding [--reason <text>]` — appends a shared record
+  for an existing project-tier rule; then runs the normal sync attempt and reports whether the record
+  is now effective or pending merge.
+- `/chapters-rule revoke --shared <rule-id> [--reason <text>]` — requires a terminal ratification and
+  appends a revocation superseding it.
+- `/chapters-rule except <rule-id> --reason <text>` and `/chapters-rule unexcept <rule-id>` — local
+  advisory exception lifecycle; refused for binding rules.
+- `/chapters-rule override <rule-id> --until <ISO-8601> --reason <text>` and
+  `/chapters-rule unoverride <rule-id>` — local binding override lifecycle, refused unless the pool
+  policy sets `allowLocalOverride: true`.
+- In shared mode, project-tier `approve`/`revoke` do not activate a rule and return guidance to the
+  shared verbs; local-mode `approve`/`revoke` continue to write the existing curation facts. Session
+  rules remain local and unratifiable.
+
+**Effective state and display.** In shared mode a project rule is active only from a single terminal
+`ratify` record with a matching hash and valid authority; local file status and local `approve`
+facts are retained but reported as legacy/local and do not activate it. `revoke` records, conflicts,
+malformed records, missing rules and hash mismatches are named diagnostics, not guessed winners.
+Advisory exceptions and binding overrides are reported by `/chapters-rule active`, `chapters_rules`,
+and the rebuilt head; binding rule lines are labelled `binding`, advisory shared lines `advisory`.
+The head builder returns `kind: 'binding-refusal'` with every active binding rule's id, category,
+token cost and total against the configured display cap or token budget. It never silently caps,
+truncates or omits a binding rule. Explicit scope/category filtering reports how many active binding
+rules the filter excluded. In `shared` mode a shared active binding set reserves project slots and
+tokens before pinned/advisory/session selection; local mode and pools without shared mode keep the
+existing selection and byte shapes.
+
+No rule file is rewritten, no local fact or rule is deleted, and no migration is performed.
+
 ---
 
 *Cross-references: invariants and the four invariants — `AGENTS.md`; budget math —
