@@ -2105,6 +2105,51 @@ existing selection and byte shapes.
 
 No rule file is rewritten, no local fact or rule is deleted, and no migration is performed.
 
+
+### Amendment 2026-12-23 — current-session chapter listing and local-inclusive search (#819)
+
+Human directive: *"We should implement a chapters_list that displays the information you printed out
+for the session chapters that is available for the agent. And we should ensure that chapters_search
+is actually working as intended. It was not my intention for you to have to run bash commands to read
+the chapters."*
+
+Two agent-discovery defects were measured in the 0.2.90 session. First, no model tool listed the
+current session's archived chapters with their enriched metadata; reporting the four chapters
+required shell `ls`/`read`. Second, `chapters_search` chose the pool mirror whenever one existed and
+only fell back to the local store when the pool produced no hits. A weak pool rule hit therefore
+suppressed a strong local chapter hit — including the current session's chapters. The local result
+paths were also store-relative rather than openable from the workspace.
+
+#### `chapters_list`
+
+`chapters_list` is a read-only chapters-preset tool with no required arguments. It resolves the
+caller's session id, reads that session's chapter archive (no pool mirror required), and returns
+the active chapters in numeric order. Each response includes the available enriched metadata from
+the chapter file: number, title, summary, topics, sequence range, event count (and message count
+when the registry has it), token estimate, SHA-256, a workspace-openable path, and generation
+provenance (`generated` title/summary/topics entries with model/time/plugin version) when present.
+Plan documents (`kind: plan`) are not chapters and are not listed. The result carries the session
+id and count; an empty archive returns an empty array with an explanatory note, not an error.
+Other sessions' archives are never searched.
+
+The tool is additive: it reads the same chapter files and frontmatter the archive already writes.
+It does not create, rewrite, migrate or sync anything.
+
+#### Local-inclusive `chapters_search`
+
+When a pool mirror exists, `chapters_search` searches **both** the local store and the mirror and
+ranks the merged result set with the one shared scorer. A pool hit cannot suppress local chapters.
+The local store is always searched; the mirror is searched when it exists. Results are merged by
+score with deterministic path tie-breaking. A chapter or plan document present in both corpora is
+emitted once, with the local copy preferred; other kinds are not collapsed by title. Local result
+paths carry the configured store root (`.dsh-chapters/…` when relative), so a hit opens directly
+with the read tool. The result note names the doors searched and the local document count when both
+doors are in play; it preserves the existing no-mirror, empty-store and pool-miss explanations.
+This supersedes the pool-hit-shadowing fallback described in Amendment 2026-10-11.
+
+No new durable schema, transport, approval or migration is introduced. The existing local corpus
+scanner and shared ranker remain the only readers/scorers.
+
 ---
 
 *Cross-references: invariants and the four invariants — `AGENTS.md`; budget math —
