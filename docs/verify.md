@@ -1414,3 +1414,13 @@ The cross-machine row uses a real Git pool: machine A's human `ratify` is synced
 the rule as `core`/`binding` with no local approve; A's shared revoke syncs and B sees it revoked.
 The sync path also preserves an uncommitted/mirror-only ledger and local curation facts across a
 mirror rebuild after remote divergence, so a human record is not silently lost before it merges.
+
+**0.2.90 shared project-rule ratification release (2026-12-23).** Forward feature release from
+`staging` (`ae12067`, PR #814) to `main`: the opt-in shared ratification ledger from #803, including
+human-only commands, maintainer/CODEOWNERS authority checks, advisory/binding states, local
+exceptions/overrides, deterministic conflict/hash/pending diagnostics, binding budget refusal, and
+mirror rebuild preservation. Local per-machine approval remains the default; no live `.dsh-chapters`
+migration was run. Version carriers move together to `0.2.90`; build hash
+`3f33c44ad762f637`, `promptAnchor c4fdb3032399cb5b` unchanged. The S1–S7 verification above is the
+behavior evidence; release CI, tarball verification, publication and post-release sync evidence are
+recorded on #815.

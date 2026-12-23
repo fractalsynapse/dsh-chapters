@@ -8,6 +8,32 @@ Releases publish automatically from a bare-semver tag. Since **#261** the publis
 
 **And one dead VERSION, distinct from the dead tags: 0.2.20** reached the registry via a manual `npm publish` from a stale working tree — manifest `0.2.20`, bundled `lib/version.js` still `0.2.18`. Versions, like tags, are forever; it is deprecated, and the release workflow now verifies every published tarball agrees with its tag before the run may pass, while `prepublishOnly: npm run build` makes the stale-tree failure mode unreachable locally. **Three dead tags, for the record: 0.2.17** (cut mid-migration; the old trusted-publisher binding 404'd it), **0.2.18** (token fix landed, the PUT became authorized — the transparency log then rejected its own earlier entry, which no re-run of the same commit escapes), and **0.2.19** (nothing reached the registry at all: a plain-scalar colon in the release workflow's own text poisoned GitHub's parse — zero jobs. The class is now gated: every CI run parses every workflow file as its first step, because a landmine that only explodes on a tag trigger costs one discovery per number). Pushed tags are immutable; each names its commit forever and the ship steps around them. 0.1.0, the one manual ship, predates attestation.
 
+### 0.2.90 — 2026-12-23 · shared project-rule ratification (#803)
+
+A feature release for teams that want a project rule approved once and applied across every session
+and instance syncing the same Chapters knowledge pool. Local per-machine approval remains the
+default; no live store migration is performed.
+
+- **Opt-in shared pool policy** in `rules/<projectKey>/ratification-policy.json`
+  (`projectRuleRatification: "shared"`), with a maintainer-list or CODEOWNERS authority gate.
+- **Append-only ledger** `rules/<projectKey>/ratifications.jsonl`: immutable records bound to the
+  rule id and content hash, explicit `supersedes` chains, revocation and re-ratification. Conflicts,
+  malformed records, missing/mismatched rules and uncommitted or stale-upstream ledgers are reported
+  as inactive diagnostics, never guessed.
+- **Human-only verbs**: `/chapters-rule ratify <id> --advisory|--binding`,
+  `revoke --shared <id>`, `except`/`unexcept` for machine-local advisory exceptions, and
+  `override`/`unoverride` for policy-gated, expiring, audited local binding overrides. Local
+  `approve`/`revoke` remain the local-mode path and return guidance in shared mode.
+- **Effective-state visibility**: shared advisory/binding labels, local exception/override notices,
+  conflict/hash/pending diagnostics, and binding protection in `chapters_rules`, `/chapters-rule
+  active`, and rebuilt heads. Binding rules reserve display/token budget and produce a
+  refused-with-numbers result rather than being capped or clipped; filters report excluded binding
+  rules.
+- Cross-machine approval and revocation travel through a real Git pool; pending mirror-only ledger
+  and local curation facts survive a divergence rebuild.
+- Design, implementation contract and site docs updated; verification rows S1–S7 are recorded in
+  `docs/verify.md`.
+
 ### 0.2.89 — 2026-12-22 · P0 verification transcript and shared-ratification design docs (#784, #803)
 
 Docs-only patch release. No runtime behavior changed and no migration was run.
