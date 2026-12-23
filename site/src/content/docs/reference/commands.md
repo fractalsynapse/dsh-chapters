@@ -151,6 +151,10 @@ The session tier and the audit surface, so automatic capture is never opaque
 /chapters-rule active                                     # exactly what a rebuilt head will show, + withheld counts + the mining posture
 /chapters-rule approve <id>                               # the one action that turns a held mined rule on
 /chapters-rule promote <session-rule-id>                   # promote a session rule into a NEW proposed project rule; approve it per machine
+/chapters-rule ratify <id> --advisory|--binding [--reason <text>]  # opt-in shared pool approval
+/chapters-rule revoke --shared <id> [--reason <text>]                # opt-in shared pool revocation
+/chapters-rule except <id> --reason <text> | unexcept <id>           # machine-local advisory exception
+/chapters-rule override <id> --until <ISO> --reason <text> | unoverride <id>  # audited local binding override (policy-gated)
 /chapters-rule pin <id> | unpin <id>                       # the always-rendered class (human-set only)
 /chapters-rule model [<provider/model> | clear]            # a dedicated model for mining; costs one call per chapter
 /chapters-rule conflicts                                  # report contradictory pairs — never edits a rule
@@ -183,6 +187,27 @@ preserved provenance, leaves the session rule untouched, and syncs the project r
 approves or activates the new rule: each machine still runs `/chapters-rule approve <new-id>`.
 An identical existing project-rule body makes promotion an idempotent no-op that returns the
 existing id.
+
+### Shared project-rule ratification (`#803`)
+
+A project pool can opt into shared ratification with a committed
+`rules/<projectKey>/ratification-policy.json` (`projectRuleRatification: "shared"`, plus an
+`authority` block for maintainer/CODEOWNERS gating). Shared records live in
+`rules/<projectKey>/ratifications.jsonl`, append-only and bound to rule id + content hash; local mode
+is unchanged. Human-only commands:
+
+```
+/chapters-rule ratify <id> --advisory|--binding [--reason <text>]
+/chapters-rule revoke --shared <id> [--reason <text>]
+/chapters-rule except <id> --reason <text> | unexcept <id>
+/chapters-rule override <id> --until <ISO> --reason <text> | unoverride <id>
+```
+
+Advisory rules may be locally excepted; binding rules cannot be locally revoked and may be overridden
+only when the pool sets `allowLocalOverride: true`. Binding rules are never silently capped: an
+over-cap/over-token binding set returns a refusal with every id, category, token cost, total and
+budget. See [Rules & governance](/knowledge/rules/) and the knowledge design record for the full
+authority, conflict and offline rules.
 
 ## The deterministic door: `/chapters-fork [messageSeq] [title]` and `/chapters-continue [messageSeq] [title]`
 

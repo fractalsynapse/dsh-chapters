@@ -1392,3 +1392,35 @@ ratification design amendment from #803/#804. No runtime behavior changed and no
 are unchanged (`promptAnchor c4fdb3032399cb5b`, build hash `0af3da50c312e4e7`). The P0 evidence is
 the disposable-store transcript above; #803 remains open for implementation. Release CI, tarball
 verification, publication and post-release sync evidence are recorded on #810.
+
+## Shared Project-Rule Ratification — #803
+
+**Implementation evidence (2026-12-22, branch `feat/803-shared-rule-ratification`).** The design
+amendment and implementation contract are in `docs/knowledge-repo.md` (Amendment 2026-12-22); local
+mode remains the default. No live `.dsh-chapters` migration was run and no model-visible ratification
+tool exists.
+
+| Row | Claim | Status | Evidence |
+|---|---|---|---|
+| S1 | Opt-in is pool policy; local mode keeps per-machine approval and ignores a shared ledger | ✅ deterministic | `shared-ratification.test.ts` *local mode keeps the per-machine approval path and ignores a shared ledger*; existing local-mode rule suites remain green |
+| S2 | Human `ratify`/`revoke --shared` append hash-bound records; revocation and re-ratification resolve through `supersedes` | ✅ deterministic + cross-machine | `shared-ratification.test.ts` *an append-only human record makes a project rule core and a matching revocation removes it*, *ratify is human-only, records the mode/reason, and syncs the ledger*; `shared-ratification-sync.test.ts` *approval and revocation propagate through the pool across machines* |
+| S3 | Authority requires maintainer list or CODEOWNERS; pending/unverified records are inactive and reported | ✅ deterministic | `shared-ratification.test.ts` *approver authority is required for activation and records without a matching rule are diagnostics*, *codeowners authority requires the committed CODEOWNERS file*, *a human command refuses an approver outside the pool authority list*, *malformed, conflicting, hash-mismatched and pending records are reported and never guessed* |
+| S4 | Advisory local exceptions and binding audited overrides are machine-local, surfaced, and expiry-aware | ✅ deterministic | `shared-ratification.test.ts` *a local exception is advisory-only, machine-local and surfaced; a binding rule needs an allowed audited override*, *an expired binding override is recorded but inert*, *binding overrides refuse when the pool did not allow them; local approve/revoke cannot bypass shared mode* |
+| S5 | Conflicting, malformed, missing/hash-mismatched, pending and unverified records never activate by guess | ✅ deterministic | `shared-ratification.test.ts` *malformed, conflicting, hash-mismatched and pending records are reported and never guessed*; head diagnostic rows assert the named conflict output |
+| S6 | Binding rules reserve display/token budget, are labelled/visible, and produce refused-with-numbers instead of capping; explicit filters report exclusions | ✅ deterministic | `shared-ratification.test.ts` *binding rules reserve display/token budget and refuse with numbers instead of capping*, *chapters_rules labels binding rules, reports filtered binding exclusions and refuses a binding cap* |
+| S7 | Focused suites and candidate checks | ✅ observed | `shared-ratification.test.ts`: 17/17 pass; cross-machine integration: 1/1 pass; focused rule suites: 189/189 pass; full unit: 1808 tests / 1807 pass / 0 fail / 1 todo; non-live integration: 203/203 pass; `npm run typecheck`, `typecheck:client`, `build`, `corpus:check` exit 0; `git diff --check` clean. Build hash `516103c3d5ff3e4d`; `promptAnchor c4fdb3032399cb5b` unchanged (build-stamp advisory only). |
+
+The cross-machine row uses a real Git pool: machine A's human `ratify` is synced, machine B sees
+the rule as `core`/`binding` with no local approve; A's shared revoke syncs and B sees it revoked.
+The sync path also preserves an uncommitted/mirror-only ledger and local curation facts across a
+mirror rebuild after remote divergence, so a human record is not silently lost before it merges.
+
+**0.2.90 shared project-rule ratification release (2026-12-23).** Forward feature release from
+`staging` (`ae12067`, PR #814) to `main`: the opt-in shared ratification ledger from #803, including
+human-only commands, maintainer/CODEOWNERS authority checks, advisory/binding states, local
+exceptions/overrides, deterministic conflict/hash/pending diagnostics, binding budget refusal, and
+mirror rebuild preservation. Local per-machine approval remains the default; no live `.dsh-chapters`
+migration was run. Version carriers move together to `0.2.90`; build hash
+`3f33c44ad762f637`, `promptAnchor c4fdb3032399cb5b` unchanged. The S1–S7 verification above is the
+behavior evidence; release CI, tarball verification, publication and post-release sync evidence are
+recorded on #815.

@@ -942,6 +942,7 @@ export function buildChaptersTools(
       })
       if (built.kind === 'none') return {}
       if (built.kind === 'collision') return { refusal: built.reason }
+      if (built.kind === 'binding-refusal') return { refusal: built.reason }
       if (built.kind === 'refusal') {
         const per = built.perRule.map((r) => `${r.id}=${r.tokens}`).join(', ')
         return { refusal: `core rules overflow their budget (${built.total} tokens > cap ${built.cap}; per rule: ${per}). Revoke or shrink with /chapters-rule — the notice never clips.` }
@@ -1181,7 +1182,7 @@ export function buildChaptersTools(
           store,
           sessionId: caller.session.id,
         })
-        if (built.kind === 'refusal' || built.kind === 'collision') return { ok: false as const, error: built.reason }
+        if (built.kind === 'refusal' || built.kind === 'binding-refusal' || built.kind === 'collision') return { ok: false as const, error: built.reason }
         if (built.kind === 'none') {
           // §7.8: "nothing applies" and "nothing is reachable" are different answers
           const filters = [
@@ -1189,13 +1190,17 @@ export function buildChaptersTools(
             ...(category !== '' ? [`category=${category}`] : []),
           ]
           const filterNote = filters.length > 0 ? `no active rules match ${filters.join(' ')}` : ''
+          const bindingNote = built.binding !== undefined && built.binding.excludedByFilter > 0
+            ? `${String(built.binding.excludedByFilter)} active binding rule(s) excluded by the explicit scope/category filter`
+            : ''
           return {
             ok: true as const, shown: { project: 0, session: 0 }, withheld: { project: 0, session: 0 }, text: '',
-            note: filterNote !== ''
-              ? `${filterNote}${best === undefined ? `; no knowledge project resolves for ${cwd} (/chapters-link)` : ''}`
-              : best === undefined
-                ? `no knowledge project resolves for ${cwd} \u2014 nothing is approved here AND no pool is linked (/chapters-link); session rules still apply once captured`
-                : 'no active rules: approved project rules need a human approve ON THIS MACHINE (/chapters-rule list --all), and this session tree has captured none',
+            note: [
+              ...(filterNote !== '' ? [filterNote] : []),
+              ...(bindingNote !== '' ? [bindingNote] : []),
+              ...(best === undefined ? [`no knowledge project resolves for ${cwd} (/chapters-link)`] : []),
+              ...(filterNote === '' && best !== undefined ? ['no active rules: approved project rules need a human approve ON THIS MACHINE (/chapters-rule list --all), and this session tree has captured none'] : []),
+            ].join('; '),
           }
         }
         const capDesc = args.limit !== undefined
@@ -1207,6 +1212,9 @@ export function buildChaptersTools(
             : 'nothing withheld: this is the complete active set',
           ...(best === undefined ? ['no linked project for this cwd \u2014 the project tier is empty by construction (/chapters-link)'] : []),
           ...(category !== '' ? [`category filter: ${category}`] : []),
+          ...(built.binding !== undefined && built.binding.excludedByFilter > 0
+            ? [`${String(built.binding.excludedByFilter)} active binding rule(s) excluded by the explicit scope/category filter`]
+            : []),
         ]
         return { ok: true as const, shown: built.shown, withheld: built.withheld, text: built.text, tokens: built.tokens, note: note.join('; ') }
       } catch (error) {

@@ -692,6 +692,73 @@ export async function runSync(opts: SyncOpts): Promise<SyncResult> {
   const steps: string[] = []
   const storeDir = resolveStoreRoot(opts.cwd, opts.storeRoot)
   const cloneDir = path.join(opts.cwd, opts.cloneDir)
+  // #803: shared ratification policy/ledger are mirror-only facts. A normal
+  // sync can diverge from the remote and rebuild the mirror from the store;
+  // keep the local append-only ledger (and an unpushed policy) across that
+  // rebuild instead of silently losing a human's pending record.
+  const readOptional = (file: string): string | undefined => {
+    try { return fs.readFileSync(file, 'utf8') } catch { return undefined }
+  }
+  const sharedDir = path.join(cloneDir, 'rules', opts.project.projectKey)
+  const localLedger = readOptional(path.join(sharedDir, 'ratifications.jsonl'))
+  const localPolicy = readOptional(path.join(sharedDir, 'ratification-policy.json'))
+  const localCuration = readOptional(path.join(cloneDir, 'edits', opts.project.harnessId, 'curation.jsonl'))
+  const preserveSharedState = (): void => {
+    const targetDir = path.join(cloneDir, 'rules', opts.project.projectKey)
+    if (localPolicy !== undefined && !fs.existsSync(path.join(targetDir, 'ratification-policy.json'))) {
+      fs.mkdirSync(targetDir, { recursive: true })
+      fs.writeFileSync(path.join(targetDir, 'ratification-policy.json'), localPolicy)
+    }
+    if (localLedger === undefined) return
+    const ledgerFile = path.join(targetDir, 'ratifications.jsonl')
+    const base = readOptional(ledgerFile) ?? ''
+    const seen = new Set<string>()
+    const seenLines = new Set<string>()
+    for (const raw of base.split(/\r?\n/)) {
+      const line = raw.trim()
+      if (line === '') continue
+      seenLines.add(line)
+      try {
+        const rec = JSON.parse(line) as { recordId?: unknown }
+        if (typeof rec.recordId === 'string') seen.add(rec.recordId)
+      } catch { /* malformed base lines stay visible rather than being rewritten */ }
+    }
+    const append: string[] = []
+    for (const raw of localLedger.split(/\r?\n/)) {
+      const line = raw.trim()
+      if (line === '' || seenLines.has(line)) continue
+      try {
+        const rec = JSON.parse(line) as { recordId?: unknown }
+        if (typeof rec.recordId === 'string') {
+          if (seen.has(rec.recordId)) continue
+          seen.add(rec.recordId)
+        }
+      } catch { /* preserve a malformed local line for the reader's diagnostic */ }
+      seenLines.add(line)
+      append.push(line)
+    }
+    if (append.length === 0) {
+      if (base === '' && localLedger.trim() !== '') {
+        fs.mkdirSync(targetDir, { recursive: true })
+        fs.writeFileSync(ledgerFile, localLedger)
+      }
+    } else {
+      fs.mkdirSync(targetDir, { recursive: true })
+      const prefix = base === '' ? '' : base.endsWith('\n') ? base : base + '\n'
+      fs.writeFileSync(ledgerFile, prefix + append.join('\n') + '\n')
+    }
+    if (localCuration !== undefined) {
+      const curationFile = path.join(cloneDir, 'edits', opts.project.harnessId, 'curation.jsonl')
+      const curBase = readOptional(curationFile) ?? ''
+      const curSeen = new Set(curBase.split(/\r?\n/).filter((line) => line.trim() !== ''))
+      const curAppend = localCuration.split(/\r?\n/).filter((line) => line.trim() !== '' && !curSeen.has(line))
+      if (curAppend.length > 0) {
+        fs.mkdirSync(path.dirname(curationFile), { recursive: true })
+        const curPrefix = curBase === '' ? '' : curBase.endsWith('\n') ? curBase : curBase + '\n'
+        fs.writeFileSync(curationFile, curPrefix + curAppend.join('\n') + '\n')
+      }
+    }
+  }
   const record = (ok: boolean, mode: 'synced' | 'local-only', detail: string): SyncResult => {
     const result = { ok, steps, detail, mode }
     try {
@@ -767,6 +834,7 @@ export async function runSync(opts: SyncOpts): Promise<SyncResult> {
         steps.push(`${clone.code === 'auth' ? 'credentials rejected' : 'remote unreachable'} (${clone.detail}) — ${init.detail}`)
       }
     }
+    preserveSharedState()
 
     // #256: the tombstones the PULL just landed — read BEFORE rehydration, so a machine whose
     // own registry never saw the deletion still refuses to resurrect it (store skip below,
@@ -800,6 +868,7 @@ export async function runSync(opts: SyncOpts): Promise<SyncResult> {
       if (!rm.ok) return record(false, 'local-only', `rebuild remove: ${rm.detail}`)
       const recl = await provider.ensureClone(cloneDir, remote)
       if (!recl.ok) return record(false, 'local-only', `rebuild clone: ${recl.detail}`)
+      preserveSharedState()
       await publishCommit()
       const repush = await provider.push(cloneDir, remote)
       steps.push(repush.detail)

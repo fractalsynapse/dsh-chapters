@@ -646,6 +646,7 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
             storeDir: resolveStoreRoot(cwd, config.artifactStoreRoot),
             ancestorSessions: walk.ancestors,
           })
+          if (built.kind === 'binding-refusal' || built.kind === 'collision' || built.kind === 'refusal') return built.reason
           return 'text' in built ? (built as { text: string }).text : ''
         } catch { return '' }
       },
