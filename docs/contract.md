@@ -184,7 +184,7 @@ const chaptersContinue = defineTool({
 })
 ```
 
-Register **in-realm** (#330, 0.2.32): the seven chapters tools and the three continuation door commands
+Register **in-realm** (#330, 0.2.32): the eight chapters tools and the three continuation door commands
 (`/chapters-fork`, `/chapters-continue`, `/chapters-save`) mount through a `chapters-tools` row
 (`@fractalsynapse/dsh-chapters/tools-row`) inside the `preset-chapters` composition — the same seam the host's
 own `dsh-tool-fs` and `dsh-tool-subagent` rows use — and the host plane registers none of them.

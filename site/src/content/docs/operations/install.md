@@ -52,7 +52,7 @@ state is the same directory `npm ls` reads.
 
 ## Restart and check
 
-Restart the harness. Expect on boot: engine-constructed lines in the server log, the seven `chapters_*`
+Restart the harness. Expect on boot: engine-constructed lines in the server log, the eight `chapters_*`
 tools, the thirteen `/chapters-*` commands (ten on the host plane, three in the preset realm — §15 has the table), **both** archive buttons on assistant rows (*Fork with chapters* and
 *Continue with chapters* — one deterministic door, two intents), and the optional `chapters` preset that
 routes `/compact` through the zero-token engine.

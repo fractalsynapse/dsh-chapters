@@ -13,7 +13,7 @@
  *     breaks the boot of every pre-0.1.7 host (measured; docs/contract.md).
  *  2. Open the dsh_chapters storage domain, register the OPERATOR command surface, the
  *     prompt bar, and the repair/restore doors (src/tools.ts adapts the pure cores).
- *     The MODEL surface — the seven `chapters_*` tools and the three continuation doors —
+ *     The MODEL surface — the eight `chapters_*` tools and the three continuation doors —
  *     mounts in-realm through `src/tools-row.ts` (#330): a host-plane tool registration
  *     rides every session's request whatever preset composes it.
  *  3. Witness/dev diagnostics.
@@ -1035,7 +1035,7 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
       },
       enrich,
     }
-    // #330: the seven tools and the three continuation doors mount IN-REALM
+    // #330: the eight tools and the three continuation doors mount IN-REALM
     // (src/tools-row.ts, row id `chapters-tools` in the bundle patch) — a host-plane
     // `ctx.tools.register` rides every session's request whatever preset composes,
     // which is how standard-preset agents started policing a context the plugin owns.

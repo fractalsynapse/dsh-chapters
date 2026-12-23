@@ -31,7 +31,8 @@ import { composeChapters } from './compose.ts'
 import { projectForCwd } from './sync.ts'
 import { deriveRanges, refusalResult, runContinue, runFork, type BudgetProbe, type ContinueConfig, type ContinuePorts } from './continue-core.ts'
 import { saveSession } from './save-core.ts'
-import { searchKnowledge, searchLocalStore } from './search.ts'
+import { searchBoth, searchLocalStore } from './search.ts'
+import { listSessionChapters } from './chapter-list.ts'
 import { resolveArtifactPath, resolveArtifactWithMirror, buildToc, searchArtifact, readLines } from './artifact-query.ts'
 import { makeArchiveFs, type DomainLike, type RegistryStore , resolveStoreRoot } from './store.ts'
 import { appendMissingAccess } from './removal.ts'
@@ -133,7 +134,7 @@ export function buildChaptersTools(
   ctx: ToolsCtx,
   store: RegistryStore,
   config: ToolsConfig,
-): { segment: ReturnType<typeof defineTool>; chaptersContinue: ReturnType<typeof defineTool>; chaptersFork: ReturnType<typeof defineTool>; chaptersSearch: ReturnType<typeof defineTool>; chaptersArtifact: ReturnType<typeof defineTool>; chaptersRulePropose: ReturnType<typeof defineTool>; chaptersRules: ReturnType<typeof defineTool>; forkCommand: HostCommand; continueCommand: HostCommand; saveCommand: HostCommand; repairCommand: HostCommand; restoreCommand: HostCommand } {
+): { segment: ReturnType<typeof defineTool>; chaptersContinue: ReturnType<typeof defineTool>; chaptersFork: ReturnType<typeof defineTool>; chaptersList: ReturnType<typeof defineTool>; chaptersSearch: ReturnType<typeof defineTool>; chaptersArtifact: ReturnType<typeof defineTool>; chaptersRulePropose: ReturnType<typeof defineTool>; chaptersRules: ReturnType<typeof defineTool>; forkCommand: HostCommand; continueCommand: HostCommand; saveCommand: HostCommand; repairCommand: HostCommand; restoreCommand: HostCommand } {
 
   // #52: the delegation edge for rule ancestry, read from whatever this plane can
   // reach (live handles, else the durable session query). undefined ⇒ the walk
@@ -955,13 +956,60 @@ export function buildChaptersTools(
 
   // ------------------------------------------------- knowledge search
 
-  // The mirror (clone) is the corpus: it holds local + pulled files, so
-  // searching it is searching the whole knowledge pool for this project.
+  const chaptersList = defineTool({
+    name: 'chapters_list',
+    description:
+      'List this session\u2019s archived chapters with their enriched metadata: number, title, summary, topics, '
+      + 'seqRange, event/message count, token estimate, sha256, workspace-readable path and generation provenance. '
+      + 'Read-only; no pool mirror required. Plan documents are not chapters.',
+    parameters: {},
+    output: jsonOutput((value: unknown) => JSON.stringify(value, null, 1)),
+    async execute(_args: Record<string, never>, exec: ToolRunContext) {
+      const caller = callerOf(exec)
+      if ('reason' in caller) return { ...CALLER_MISSING }
+      const sessionId = String((caller.session as { id?: string }).id ?? '')
+      const cwd = (caller.session as { header?: { cwd?: string } }).header?.cwd ?? ''
+      const storeRoot = resolveStoreRoot(cwd, config.artifactStoreRoot)
+      let state: SessionState | undefined
+      try { state = await store.get(sessionId) } catch { state = undefined }
+      const listed = listSessionChapters(storeRoot, sessionId, {
+        pathPrefix: config.artifactStoreRoot,
+        ...(state !== undefined ? { state } : {}),
+      })
+      // Fresh literals (not the helper's interfaces) carry the implicit index
+      // signature the host's JsonValue output schema needs.
+      return {
+        ok: true as const,
+        sessionId: listed.sessionId,
+        total: listed.total,
+        chapters: listed.chapters.map((c) => ({
+          number: c.number,
+          title: c.title,
+          summary: c.summary,
+          topics: c.topics,
+          ...(c.seqRange !== undefined ? { seqRange: c.seqRange } : {}),
+          ...(c.events !== undefined ? { events: c.events } : {}),
+          ...(c.messages !== undefined ? { messages: c.messages } : {}),
+          ...(c.tokens !== undefined ? { tokens: c.tokens } : {}),
+          ...(c.sha256 !== undefined ? { sha256: c.sha256 } : {}),
+          path: c.path,
+          ...(c.generated !== undefined ? { generated: c.generated } : {}),
+        })),
+        ...(listed.note !== undefined ? { note: listed.note } : {}),
+      }
+    },
+  })
+
+  // The mirror (clone) holds local + pulled files; the workspace store holds
+  // this machine's archive. Search BOTH when a mirror exists so a weak pool hit
+  // cannot hide a strong local chapter. One scorer ranks the merged set.
   const chaptersSearch = defineTool({
     name: 'chapters_search',
     description:
-      'Search this project\u2019s chapter knowledge pool (past sessions, indexed by topic/title/summary). '
-      + 'Pass a topic or keyword query; raise maxTokens to see more of the ranked list. Results are file paths readable with the read tool.',
+      'Search past sessions (indexed by topic/title/summary) across this machine\u2019s store and, when linked, '
+      + 'the project pool mirror; both are searched and merged. For the current session\u2019s chapters use '
+      + 'chapters_list. Pass a topic or keyword query; raise maxTokens to see more of the ranked list. '
+      + 'Results are file paths readable with the read tool.',
     parameters: {
       query: { type: 'string', required: true, description: 'Topic or keyword query.' },
       maxTokens: { type: 'number', description: 'Cap on the returned list length (default 400; raise to page deeper).' },
@@ -972,22 +1020,12 @@ export function buildChaptersTools(
       if ('reason' in caller) return { ...CALLER_MISSING }
       bumpRetrieval(String((caller.session as { id?: string }).id ?? '?'), 'search') // #531: counted at the door itself
       const cwd = (caller.session as { header?: { cwd?: string } }).header?.cwd ?? ''
-      // Typed once rather than spread from a conditional: the union of `{…} | {}` is
-      // not spreadable under this tsconfig, and the alternative was casting blind.
-      const localOpts = (): { rulesCoreBonus?: number } =>
-        config.rulesCoreBonus !== undefined ? { rulesCoreBonus: config.rulesCoreBonus } : {}
       const cloneDir = path.join(cwd, DEFAULT_CLONE_DIR)
       const budget = args.maxTokens ?? config.searchMaxTokens ?? 400
-      // Two doors, one scorer. The pool mirror when a project is linked; the workspace
-      // store when it is not — because the chapters, `kind: plan` documents and rules
-      // are ALREADY here, and "link a remote first" is not an answer to a question a
-      // local archive can reply to. Which door answered is stated in `note`, so a
-      // session never mistakes "this machine only" for "the whole project".
-      // "not linked" and "linked but not pulled yet" are different situations with
-      // different fixes; one note for both would send a session to link a project it
-      // already linked (measured: the pinned row for exactly that case). The door is
-      // named on EVERY branch, including the empty store — a session cannot tell
-      // "nothing here" from "I did not look here" without it.
+      // Both doors share one scorer. Local chapters are always searched; the mirror
+      // is searched when present and its hits are merged, never substituted for the
+      // local archive. Notes still name the door(s), so "this machine only" is never
+      // mistaken for "the whole project".
       const doorTail = (): string => {
         let linked = false
         try { linked = projectForCwd(store.projects(), cwd) !== undefined } catch { linked = false }
@@ -996,8 +1034,13 @@ export function buildChaptersTools(
           : 'no pool mirror — link one with /chapters-link to reach other machines\u2019 work'
       }
       const localNote = (n: number): string => `searched this machine's store (${String(n)} indexed document(s); ${doorTail()})`
+      const storeRoot = resolveStoreRoot(cwd, config.artifactStoreRoot)
+      const localOpts = (): { rulesCoreBonus?: number; pathPrefix?: string } => ({
+        ...(config.rulesCoreBonus !== undefined ? { rulesCoreBonus: config.rulesCoreBonus } : {}),
+        pathPrefix: config.artifactStoreRoot,
+      })
       if (!fs.existsSync(cloneDir)) {
-        const local = searchLocalStore(resolveStoreRoot(cwd, config.artifactStoreRoot), args.query, budget, localOpts())
+        const local = searchLocalStore(storeRoot, args.query, budget, localOpts())
         return {
           ok: true as const,
           results: local.results.map((r) => ({ score: r.score, date: r.date, kind: r.kind, title: r.title, path: r.path, topics: r.topics })),
@@ -1005,34 +1048,37 @@ export function buildChaptersTools(
           shown: local.shown,
           line: local.line,
           budget: local.budget,
-          ...(local.results.length > 0 ? { note: localNote(local.documents) } : { note: `nothing archived in this workspace yet — nothing to search (${String(local.documents)} indexed documents; ${doorTail()})` }),
+          ...(local.results.length > 0
+            ? { note: localNote(local.documents) }
+            : { note: local.documents === 0
+              ? `nothing archived in this workspace yet — nothing to search (0 indexed documents; ${doorTail()})`
+              : `no match in this machine's store (${String(local.documents)} indexed document(s) searched; ${doorTail()})` }),
         }
       }
-      const outcome = searchKnowledge(cloneDir, args.query, budget, {
+      const both = searchBoth(cloneDir, storeRoot, args.query, budget, {
         ...(config.harnessId !== undefined ? { harnessId: config.harnessId } : {}),
         ...(config.rulesCoreBonus !== undefined ? { rulesCoreBonus: config.rulesCoreBonus } : {}),
+        localPathPrefix: config.artifactStoreRoot,
       })
-      if (outcome.results.length === 0) {
-        const local = searchLocalStore(resolveStoreRoot(cwd, config.artifactStoreRoot), args.query, budget, localOpts())
-        if (local.results.length > 0) {
-          return {
-            ok: true as const,
-            results: local.results.map((r) => ({ score: r.score, date: r.date, kind: r.kind, title: r.title, path: r.path, topics: r.topics })),
-            total: local.total,
-            shown: local.shown,
-            line: local.line,
-            budget: local.budget,
-            note: `no pool match; found ${String(local.results.length)} in this machine's store`,
-          }
-        }
-      }
+      const trimNote = both.total > both.shown
+        ? `showing ${both.shown} of ${both.total} within ${both.budget.requested} tokens — raise maxTokens to see the rest`
+        : undefined
+      const doorNote = both.sources.poolMatches === 0 && both.sources.localMatches > 0
+        ? `no pool match; found ${both.results.length} in this machine's store (${String(both.sources.localDocuments)} indexed document(s))`
+        : both.sources.localMatches > 0 && both.sources.poolMatches > 0
+          ? `searched this machine's store (${String(both.sources.localDocuments)} indexed document(s)) and the pool mirror; merged ${both.sources.localMatches} local and ${both.sources.poolMatches} pool match(es)`
+          : both.sources.localMatches === 0 && both.sources.poolMatches === 0
+            ? `nothing matched in the pool mirror or this machine's store (${String(both.sources.localDocuments)} local document(s) searched)`
+            : undefined
+      const note = [doorNote, trimNote].filter((part): part is string => part !== undefined).join('; ')
       return {
         ok: true as const,
-        results: outcome.results.map((r) => ({ score: r.score, date: r.date, kind: r.kind, title: r.title, path: r.path, topics: r.topics })),
-        total: outcome.total,
-        shown: outcome.shown,
-        budget: { requested: outcome.budget.requested, used: outcome.budget.used, remaining: outcome.budget.remaining },
-        ...(outcome.total > outcome.shown ? { note: `showing ${outcome.shown} of ${outcome.total} within ${outcome.budget.requested} tokens — raise maxTokens to see the rest` } : {}),
+        results: both.results.map((r) => ({ score: r.score, date: r.date, kind: r.kind, title: r.title, path: r.path, topics: r.topics })),
+        total: both.total,
+        shown: both.shown,
+        ...(both.sources.localMatches > 0 ? { line: both.line } : {}),
+        budget: both.budget,
+        ...(note !== '' ? { note } : {}),
       }
     },
   })
@@ -1351,11 +1397,11 @@ export function buildChaptersTools(
   
   const restoreCommand = makeRestoreCommand({ store, config, portsFor, runRepair })
 
-return { segment: chaptersSegment, chaptersContinue, chaptersFork, chaptersSearch, chaptersArtifact, chaptersRulePropose, chaptersRules, forkCommand, continueCommand, saveCommand, repairCommand, restoreCommand }
+return { segment: chaptersSegment, chaptersContinue, chaptersFork, chaptersList, chaptersSearch, chaptersArtifact, chaptersRulePropose, chaptersRules, forkCommand, continueCommand, saveCommand, repairCommand, restoreCommand }
 }
 
 /**
- * The realm-side registrar (#330): the seven `chapters_*` tools and the three
+ * The realm-side registrar (#330): the eight `chapters_*` tools and the three
  * continuation door commands mount on the plane that requested them — ONLY the
  * `chapters-tools` row inside the preset composition calls this, from
  * `src/tools-row.ts`. The host plane never calls it: a tool registered on the host
@@ -1372,6 +1418,7 @@ export function registerChaptersTools(
   const disposeSegment = ctx.tools.register(built.segment)
   const disposeContinue = ctx.tools.register(built.chaptersContinue)
   const disposeFork = ctx.tools.register(built.chaptersFork)
+  const disposeList = ctx.tools.register(built.chaptersList)
   const disposeSearch = ctx.tools.register(built.chaptersSearch)
   const disposeArtifact = ctx.tools.register(built.chaptersArtifact)
   const disposeRulePropose = ctx.tools.register(built.chaptersRulePropose)
@@ -1380,12 +1427,12 @@ export function registerChaptersTools(
   // #353: `commands` is deliberately NOT in the realm row's `inject`, and cordis `ctx.get(name)` is
   // STRICT — it returns undefined unless the providing fiber is ACTIVE (cordis lib/index.js:763-769).
   // The branch below silently skipped door registration when that happened, while the row went on to
-  // log "seven tools + three continuation doors, this realm only". A mount that did not happen must
+  // log "eight tools + three continuation doors, this realm only". A mount that did not happen must
   // not be reported as one that did (AGENTS: deliver detected failures).
   const commands = ctx.get?.('commands') as { register?: (def: unknown) => (() => void) | unknown } | undefined
   if (commands?.register === undefined) {
     const why = commands === undefined ? 'commands service absent from this context' : 'commands service has no register()'
-    diagnosticWarn(ctx.logger, 'realm:tools:doors', `the three continuation door commands are NOT mounted — ${why}. The seven chapters_* tools work; nothing offers /chapters-continue, /chapters-fork or /chapters-save as a command.`)
+    diagnosticWarn(ctx.logger, 'realm:tools:doors', `the three continuation door commands are NOT mounted — ${why}. The eight chapters_* tools work; nothing offers /chapters-continue, /chapters-fork or /chapters-save as a command.`)
   }
   if (commands?.register !== undefined) {
     try {
@@ -1404,7 +1451,7 @@ export function registerChaptersTools(
   // Pre-existing comma operator here (`disposeArtifact(), disposeRulePropose()`) ran both,
   // so behaviour was right — but it reads as a typo and would silently break if anyone
   // reordered the line. Semicolons, since this is the unload path a test cannot cover.
-  return () => { disposeSegment(); disposeContinue(); disposeFork(); disposeSearch();
+  return () => { disposeSegment(); disposeContinue(); disposeFork(); disposeList(); disposeSearch();
     disposeArtifact(); disposeRulePropose(); disposeRules(); disposeCommand?.() }
 }
 
