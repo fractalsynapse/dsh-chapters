@@ -1870,9 +1870,10 @@ rules reference updated.
 
 ### Amendment 2026-12-22 — shared project-rule ratification: opt-in pool-approved policy (#803)
 
-**Status: design only.** This amendment defines a proposed opt-in mechanism. It adds no code,
-no runtime behavior, no schema execution, and no store migration. The current per-machine
-approval boundary (§7.2, §11.3) remains the default until a separate implementation issue lands.
+**Status: design accepted and implemented under #803.** The design below defines the opt-in
+mechanism; the implementation contract later in this amendment records how it is encoded.
+Local mode remains the default and the per-machine approval boundary (§7.2, §11.3) is unchanged.
+No store migration was performed.
 
 The project tier already syncs rule files, but approval is a machine-local curation fact: each
 machine's human approves independently. That is the right default for untrusted or disconnected
