@@ -1470,4 +1470,41 @@ The real browser session `session-d06cd2f6-3df8-4744-8ad1-03ddd7539096` received
   pool mirror; merged 1 local and 1 pool match(es)` — the weak pool hit no longer shadows the local
   match, and the doors are reported.
 
-Published-registry identity and installed-from-registry proof are recorded after publication.
+Published-registry identity and the installed-from-registry proof follow below.
+
+
+**0.2.91 publication and installed-from-registry proof (2026-12-23).** Release PR #824 merged to
+`main` as `951dc0e`; annotated tag `0.2.91` (`7c10c6b9774b884e64dc3bb61a33aae3743b4fbd`, pointing to
+`951dc0e68fde38c33b064b537a25b68b45c62a12`) triggered release workflow `51406296748`, which
+completed `success` through pack preview, publish, bundle verification and `shipped`. Registry
+identity: `@fractalsynapse/dsh-chapters@0.2.91`,
+`https://registry.npmjs.org/@fractalsynapse/dsh-chapters/-/dsh-chapters-0.2.91.tgz`, integrity
+`sha512-ciTWmwY/+KJiFUfc5wwXDwbkl4qnic5i4e57/Tbhfj1vpRJlcus/KMdIB+zkbV0MR0EhchxezUmCh32VhOZRuw==`
+(SHA-256 `3845541fae2a6b8e3e70eb05a058268fa560740de828ff0ecc492157b54d995e`). The pre-publish
+local `npm pack` identity in the candidate paragraph above is a different tarball (`RUI…`); the
+registry integrity above is the authoritative published identity and was re-fetched with `npm pack
+@fractalsynapse/dsh-chapters@0.2.91`.
+
+The published package was installed with `dsh plugin --profile web add @fractalsynapse/dsh-chapters@0.2.91`
+into a fresh scratch web profile under `DSH_HOME=/tmp/dsh-0.2.91-webhome` (installed package version
+`0.2.91`; `dsh --version 0.3.0-rc.4`; provider route `qwen-token-plan/deepseek-v4.1-flash-1214`).
+The disposable workspace was `/tmp/dsh-0.2.91-webhome/Documents/deepseek-harness/default-workspace`; no
+live `.dsh-chapters` store was read or written. A real browser session
+`session-c8d4cd87-d5f4-491f-9c2d-22321371125d` received one seeded active chapter and one plan file,
+plus a weak pool rule. The model called `chapters_list`, `read`, and `chapters_search` in that order
+with no bash call. Durable tool results:
+
+- `chapters_list` (`{}`) returned `total: 1` and the active chapter `Renderer local shadow chapter`
+  with `seqRange: [1, 2]`, `events: 4`, `tokens: 64`, SHA-256
+  `120e9c08bde8240c6fb036cca0635a369af97fab13c49f90f55b65cdf915a5b4`, generation provenance
+  (`test-installed-release`, plugin `0.2.91`) and path
+  `.dsh-chapters/session-c8d4cd87-d5f4-491f-9c2d-22321371125d/chapters/001-renderer-local-shadow.md`.
+  The plan file (`Plan not listed by chapters_list`) was not listed.
+- `read` on that returned path succeeded, named the absolute workspace path, and returned the
+  chapter body (`Chapter body: local renderer evidence that must be findable.`).
+- `chapters_search` (`query: "renderer local shadow"`) returned the local chapter (score 11) and the
+  weak pool rule `Shadow pool rule` (score 3) with note `searched this machine's store (2 indexed
+  document(s)) and the pool mirror; merged 1 local and 1 pool match(es)`. The local chapter was the
+  first result at the same path; the weak pool hit did not shadow it and the doors were named.
+
+Main→staging sync PR #825 merged to `staging` as `b992e91`; its CI run `51408260854` was green.
