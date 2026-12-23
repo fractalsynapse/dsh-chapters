@@ -1424,3 +1424,50 @@ migration was run. Version carriers move together to `0.2.90`; build hash
 `3f33c44ad762f637`, `promptAnchor c4fdb3032399cb5b` unchanged. The S1–S7 verification above is the
 behavior evidence; release CI, tarball verification, publication and post-release sync evidence are
 recorded on #815.
+
+## Agent Chapter Discovery — #819
+
+**Implementation evidence (2026-12-23, branch `fix/819-chapter-discovery`).** The docs-first contract
+is committed at `8bfec9e` (`docs(#819)`); implementation is `bb7ef78`. No live `.dsh-chapters`
+migration or destructive operation was run.
+
+| Row | Claim | Status | Evidence |
+|---|---|---|---|
+| N1 | `chapters_list` is a chapters-preset tool, read-only and independent of a pool mirror | ✅ deterministic | `tools-plane-isolation.test.ts` registers the eight-tool surface; `find-without-a-pool.test.ts` *chapters_list returns the current session chapters with enriched metadata and a readable path*; `chapter-list.test.ts` |
+| N2 | It returns the current session's active chapters in numeric order with enriched title, summary, topics, seqRange, event/message count, token estimate, sha256, read path and generation provenance; plans and other sessions are excluded; empty is a note, not an error | ✅ deterministic | `chapter-list.test.ts` (3 rows) and the named integration row above; records with a superseded chapter filter it and contribute message counts |
+| N3 | With a pool mirror present, `chapters_search` searches the local store too and a weak pool rule cannot suppress a local chapter | ✅ deterministic | `search-merged.test.ts` *chapters_search searches the local store even when the pool mirror has a matching rule*; `find-without-a-pool.test.ts` *chapters_search keeps a local chapter when a linked mirror has a matching rule*; source ranking uses one `rankEntries` |
+| N4 | Local result paths are workspace-openable; local and mirror chapter/plan copies emit once with local preferred; the note names the door(s) and preserves empty/no-match explanations | ✅ deterministic | `search-merged.test.ts` dedupe/blank rows, `tools-surface.test.ts` merged-search row, `find-without-a-pool.test.ts` empty/no-match row; local paths carry `.dsh-chapters/…` |
+| N5 | Focused, full, coverage and build checks | ✅ observed | focused suite: 104/104 pass; full unit: 1814 tests / 1813 pass / 0 fail / 1 todo; non-live integration: 205/205 pass; coverage: statements 92.15%, branches 85.14% (gate 85%), functions 88.17%, lines 92.15%; `typecheck`, `typecheck:client`, `build`, `client build`, `docs:build`, `git diff --check` exit 0. The coverage command exits nonzero only for the five configured-but-unreachable external TreeDX live tests. |
+| N6 | Model-facing tool surface and corpus | ✅ re-recorded | Tool addition moved `promptAnchor c4fdb3032399cb5b -> d23dad742e1621b3`; `suite`, `heavy`, `arrival`, `enrich`, `fanout`, `rules`, `fork`, `plans`, `prompt-off` and `reload` were re-recorded with the harness provider and each record+replay was green in CI (run `51330968503` also passed `prompt` and `prompt-revival`). The re-recorded `compose` tape passed local record+replay but missed in CI's tracked-local replay; its pre-change tape was restored and replays green locally with this build. The prompt-bar legs could not render their dock on this workstation before or after the tool change (no tape MISS), which is why their existing tapes were retained; CI passed them. `npm run corpus:stamp` recorded `lib=155e954519792ffd`, `promptAnchor=d23dad742e1621b3`; `npm run corpus:check` passes. |
+
+**0.2.91 chapters_list and local-inclusive search release (2026-12-23).** Forward feature release from
+`staging` (`4d62ae4`, PR #821) to `main`: the current-session `chapters_list` tool and the
+local-inclusive, merged `chapters_search` from #819. Version carriers move together to `0.2.91`;
+`promptAnchor d23dad742e1621b3` is unchanged from the tool-bearing 0.2.90 corpus, and the build hash
+moved to `fa384ed275c07d5c` (version-only build change). The N1–N6 behavior evidence above is the
+feature evidence; no live `.dsh-chapters` migration was run.
+
+**Installed candidate proof (pre-publish, 2026-12-23).** `npm pack` produced
+`fractalsynapse-dsh-chapters-0.2.91.tgz` with SHA-512 integrity
+`sha512-RUIpewYIBdzCT9qmB+nYgEyBGNasR8khNFuEY8DtAVT5ogj+SUw3mRrA1YX953sbWsJDVdNydId4U8Tjl5hqPQ==`.
+It was installed with `dsh plugin add` into a disposable web profile under
+`DSH_HOME=/tmp/dsh-0.2.91-webhome` (installed package `0.2.91`; provider route
+`qwen-token-plan/deepseek-v4.1-flash-1214`; disposable workspace under the same scratch home, never
+the live store).
+
+The real browser session `session-d06cd2f6-3df8-4744-8ad1-03ddd7539096` received a seeded active chapter
+(and a plan document to exclude) plus a weak pool rule. The model called, in order,
+`chapters_list`, `read` and `chapters_search` — no bash call. Observed durable results:
+
+- `chapters_list` returned `total: 1`, title `Renderer local shadow chapter`, `seqRange: [1, 2]`,
+  `events: 4`, `tokens: 64`, the SHA-256, generation provenance (`test-installed-release`, 0.2.91) and
+  path `.dsh-chapters/session-d06cd2f6-3df8-4744-8ad1-03ddd7539096/chapters/001-renderer-local-shadow.md`.
+  The plan file (`Plan not listed by chapters_list`) was not listed.
+- `read` on that exact path succeeded; its result named the absolute workspace path and returned the
+  chapter body (`Chapter body: local renderer evidence that must be findable.`).
+- `chapters_search` for `renderer local shadow` returned the local chapter (score 11) and the pool rule
+  `Shadow pool rule` (score 3), with note `searched this machine's store (2 indexed document(s)) and the
+  pool mirror; merged 1 local and 1 pool match(es)` — the weak pool hit no longer shadows the local
+  match, and the doors are reported.
+
+Published-registry identity and installed-from-registry proof are recorded after publication.

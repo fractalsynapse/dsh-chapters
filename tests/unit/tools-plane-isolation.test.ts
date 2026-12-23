@@ -3,7 +3,7 @@
  *
  *  - the realm row (`src/tools-row.ts`), through its REAL construction (AGENTS: changes
  *    to host wiring exercise the default real construction and observe the assembled
- *    entry point), mounts exactly the seven `chapters_*` tools + the three continuation
+ *    entry point), mounts exactly the eight `chapters_*` tools + the three continuation
  *    doors, and yields a disposer that unregisters all of them;
  *  - the host plane registers none of them: `apply()` calls only
  *    `registerChaptersRepairRestore`, whose two operator doors are commands (human
@@ -27,7 +27,7 @@ import { registerChaptersRepairRestore } from '../../src/tools.ts'
 import { makeDomainStore } from '../../src/store.ts'
 
 const TOOL_NAMES = [
-  'chapters_segment', 'chapters_continue', 'chapters_fork', 'chapters_search',
+  'chapters_segment', 'chapters_continue', 'chapters_fork', 'chapters_list', 'chapters_search',
   'chapters_artifact', 'chapters_rule_propose', 'chapters_rules',
 ] as const
 const DOOR_NAMES = ['chapters-fork', 'chapters-continue', 'chapters-save'] as const
@@ -115,7 +115,7 @@ function rowConfig(): never {
   } as never
 }
 
-test('#330 the chapters-tools row mounts the seven tools and the three continuation doors', async () => {
+test('#330 the chapters-tools row mounts the eight tools and the three continuation doors', async () => {
   const w = world()
   try {
     const row = new (ChaptersToolsRow as unknown as new (ctx: never, config: never) => { [Service.init]: () => AsyncGenerator<() => void> })(w as never, rowConfig())
@@ -123,7 +123,7 @@ test('#330 the chapters-tools row mounts the seven tools and the three continuat
     const first = await gen.next()
     assert.equal(first.done, false, 'the init generator must yield the disposer, not finish')
     assert.deepEqual(w.registeredTools.map((t) => t.name).sort(), [...TOOL_NAMES].sort(),
-      'the row registers EXACTLY the seven chapters tools — one more is a new surface, one fewer is a silent drop')
+      'the row registers EXACTLY the eight chapters tools — one more is a new surface, one fewer is a silent drop')
     assert.deepEqual(w.registeredCommands.map((c) => c.name).sort(), [...DOOR_NAMES].sort(),
       'the row registers EXACTLY the three continuation doors; repair/restore belong to the host plane (#330)')
     // The operator doors must NOT be registered from this row — that split is the point.

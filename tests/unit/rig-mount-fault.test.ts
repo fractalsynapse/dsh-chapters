@@ -5,7 +5,7 @@
  * 44-id profile including the 21 `tool-*` rows) and registers only our 7 plugin tools, while this host registers
  * 34. Nothing in the boot output says so — CI's server log is 292 bytes. Every tape mismatch downstream of that
  * is therefore silent and arrives as a corrupt-looking corpus. AGENTS.md is explicit: a detected failure is a
- * delivered failure. This turns "seven tools showed up" into a loud, early refusal.
+ * delivered failure. This turns "eight tools showed up" into a loud, early refusal.
  *
  * Declared ids use the profile's own namespace (`tool-bash`); registered names are what the model sees
  * (`bash`). The mapping is deliberately narrow — one representative tool per row family, never a guess at the

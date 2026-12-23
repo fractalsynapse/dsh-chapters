@@ -8,6 +8,15 @@ Releases publish automatically from a bare-semver tag. Since **#261** the publis
 
 **And one dead VERSION, distinct from the dead tags: 0.2.20** reached the registry via a manual `npm publish` from a stale working tree — manifest `0.2.20`, bundled `lib/version.js` still `0.2.18`. Versions, like tags, are forever; it is deprecated, and the release workflow now verifies every published tarball agrees with its tag before the run may pass, while `prepublishOnly: npm run build` makes the stale-tree failure mode unreachable locally. **Three dead tags, for the record: 0.2.17** (cut mid-migration; the old trusted-publisher binding 404'd it), **0.2.18** (token fix landed, the PUT became authorized — the transparency log then rejected its own earlier entry, which no re-run of the same commit escapes), and **0.2.19** (nothing reached the registry at all: a plain-scalar colon in the release workflow's own text poisoned GitHub's parse — zero jobs. The class is now gated: every CI run parses every workflow file as its first step, because a landmine that only explodes on a tag trigger costs one discovery per number). Pushed tags are immutable; each names its commit forever and the ship steps around them. 0.1.0, the one manual ship, predates attestation.
 
+### 0.2.91 — 2026-12-23 · chapters_list and local-inclusive chapters_search (#819)
+
+Feature release for agents working with the current session's archive and with local history alongside a linked pool.
+
+- **New `chapters_list` tool** in the chapters preset: lists the current session's active archived chapters in numeric order with enriched title, summary, topics, sequence range, event/message count, token estimate, SHA-256, a workspace-readable chapter path, and generation provenance (model/time/plugin version). Plan documents and other sessions are excluded; an empty archive is a note, not an error. It is read-only, needs no pool mirror, and its paths open directly with the read tool.
+- **`chapters_search` searches local + mirror results.** When a pool mirror exists and local chapters do too, both corpora are searched and merged with the shared scorer. A weak pool rule hit can no longer suppress a matching local chapter. Local paths carry the store root so they open from the workspace; chapter/plan copies present in both corpora are emitted once with the local copy preferred; the note names the doors searched. The unlinked, empty-store and no-match explanations remain distinct.
+- The continuation notice names `chapters_list`; site tool/quickstart/architecture docs and the knowledge-repo contract are updated.
+- Tool-surface, chapter-list, merged-search and integration regressions cover registration, metadata, session isolation, plan exclusion, pool-hit shadowing, paths, dedupe and notes. No live `.dsh-chapters` migration or destructive operation.
+
 ### 0.2.90 — 2026-12-23 · shared project-rule ratification (#803)
 
 A feature release for teams that want a project rule approved once and applied across every session

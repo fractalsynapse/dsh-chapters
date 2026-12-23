@@ -77,6 +77,8 @@ test('with no pool linked, a real search call still answers — and says which d
     fs.existsSync(path.join(w.tmp, '.dsh-chapters', parsed.results[0]!.path)), 'the cited path opens')
   const rules = await w.built.chaptersSearch.execute({ query: 'exempt the meter budget', maxTokens: 800 } as never, { agent: caller } as never)
   assert.match(JSON.stringify(rules), /"kind":"rule"/, 'curated rules answer locally too')
+  const none = await w.built.chaptersSearch.execute({ query: 'zzzzqx qqqqx xxxxq', maxTokens: 800 } as never, { agent: caller } as never)
+  assert.match(JSON.stringify(none), /no match in this machine.s store/, 'a store with documents that do not match is not described as empty')
   fs.rmSync(w.tmp, { recursive: true, force: true })
 })
 
@@ -109,4 +111,56 @@ test('the hint is additive: switch it off and the notice is what it always was',
   assert.equal(off.includes('chapters_search'), false)
   assert.match(off, /## Chapters/, 'the archive itself is unaffected')
   assert.match(off, /Ancestry: root r/, 'and the tail is untouched')
+})
+
+test('chapters_list returns the current session chapters with enriched metadata and a readable path', async () => {
+  const w = world()
+  try {
+    const chapters = path.join(w.tmp, '.dsh-chapters', 'sess-9', 'chapters')
+    fs.mkdirSync(chapters, { recursive: true })
+    fs.writeFileSync(path.join(chapters, '002-enriched.md'), [
+      '---', 'title: "Enriched chapter"', 'summary: "How the rendered body is checked"',
+      'topics: ["renderer", "check"]', 'seqRange: [8, 930]', 'events: 42', 'tokens: 1234',
+      'sha256: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+      'generated:', '  title:', '    - by: model', '      model: test-model', '      at: 2026-12-22T17:52:31.509Z', '      pluginVersion: 0.2.90',
+      '---', '', '**Assistant:** body', '',
+    ].join('\n'))
+    fs.writeFileSync(path.join(chapters, 'plan-003-plan.md'), '---\nkind: plan\ntitle: "A plan"\nsummary: "not a chapter"\n---\n\nplan body\n')
+    const caller = { session: { id: 'sess-9', header: { cwd: w.tmp } }, agentId: 'a' } as never
+    const out = await w.built.chaptersList.execute({} as never, { agent: caller } as never)
+    const parsed = JSON.parse(typeof out === 'string' ? out : JSON.stringify(out)) as { total: number; chapters: Array<Record<string, unknown>>; note?: string }
+    assert.equal(parsed.total, 1)
+    const c = parsed.chapters[0]!
+    assert.equal(c.title, 'Enriched chapter')
+    assert.equal(c.summary, 'How the rendered body is checked')
+    assert.deepEqual(c.topics, ['renderer', 'check'])
+    assert.deepEqual(c.seqRange, [8, 930])
+    assert.equal(c.events, 42)
+    assert.equal(c.tokens, 1234)
+    assert.ok(typeof c.path === 'string' && fs.existsSync(path.join(w.tmp, c.path)), 'the chapter path opens from the workspace')
+    assert.equal((c.generated as { title?: Array<{ model?: string }> } | undefined)?.title?.[0]?.model, 'test-model')
+    assert.equal(parsed.chapters.some((x) => x.title === 'A plan'), false, 'plans are not chapters')
+    const empty = await w.built.chaptersList.execute({} as never, { agent: { session: { id: 'sess-empty', header: { cwd: w.tmp } }, agentId: 'a' } } as never)
+    assert.match(JSON.stringify(empty), /no archived chapters for this session yet/)
+  } finally { fs.rmSync(w.tmp, { recursive: true, force: true }) }
+})
+
+test('chapters_search keeps a local chapter when a linked mirror has a matching rule', async () => {
+  const w = world()
+  try {
+    seedStore(w.tmp)
+    const mirrorRules = path.join(w.tmp, '.dsh-knowledge', 'rules', 'PKS', 'hA')
+    fs.mkdirSync(mirrorRules, { recursive: true })
+    fs.writeFileSync(path.join(mirrorRules, '001-rule.md'), [
+      '---', 'kind: rule', 'title: "Renderer rule"', 'category: security', '---', '',
+      'renderer bodies written rule', '',
+    ].join('\n'))
+    const caller = { session: { id: 'sess-9', header: { cwd: w.tmp } }, agentId: 'a' } as never
+    const out = await w.built.chaptersSearch.execute({ query: 'renderer bodies written', maxTokens: 800 } as never, { agent: caller } as never)
+    const parsed = JSON.parse(typeof out === 'string' ? out : JSON.stringify(out)) as { results: Array<{ kind: string; path: string }>; note?: string }
+    assert.ok(parsed.results.some((r) => r.kind === 'chapter' && r.path === path.join('.dsh-chapters', 'sess-9', 'chapters', '001-renderer.md')), `local chapter was shadowed: ${JSON.stringify(parsed)}`)
+    assert.ok(parsed.results.some((r) => r.kind === 'rule'), 'the pool rule remains answerable')
+    assert.match(parsed.note ?? '', /this machine.s store/)
+    assert.match(parsed.note ?? '', /pool mirror/)
+  } finally { fs.rmSync(w.tmp, { recursive: true, force: true }) }
 })

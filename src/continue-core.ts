@@ -258,11 +258,12 @@ export function assembleNotice(input: {
     lines.push(`${e.number}. [${e.title}](${e.path}) — ${e.summary}${msgs}${mark}`)
   }
   if (input.retrievalHints !== false) {
-    // Three verbs, one line each: the child's question decides which to reach for.
+    // Each lookup verb gets one line: the child's question decides which to reach for.
     lines.push(
       '',
       '## Finding things',
       '- Chapter detail: open its path above with the read tool.',
+      "- This session's archived chapters and enriched metadata: chapters_list — titles, summaries, topics, ranges and read paths.",
       "- A deferred tool result: chapters_artifact (the path, or the bare sha a chapter cites) — action 'toc' | 'search' | 'read'.",
       "- Anything else on this project — other sessions' work, archived plans (`kind: plan`), curated rules: chapters_search.",
       // #50 §7.9: the one rule verb a session is told to reach for, and WHEN to

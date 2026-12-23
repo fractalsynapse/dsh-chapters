@@ -199,10 +199,23 @@ export function rankEntries(
     ...(x.e.paths !== undefined ? { paths: x.e.paths } : {}),
     topics: x.e.topics,
   }))
+  return packSearchResults(results, maxTokens)
+}
+
+/** One result line in the contract's `score | date | kind | title | path (topics)` shape. */
+export function formatSearchResult(r: SearchResult): string {
+  return `${r.score.toFixed(2)} | ${r.date} | ${r.kind} | ${r.title} | ${r.path}${r.paths !== undefined && r.paths.length > 1 ? ` [+${r.paths.length - 1} stitched part(s)]` : ''}${r.topics.length > 0 ? ` (topics: ${r.topics.join(', ')})` : ''}`
+}
+
+/** Pack already-ranked results into the requested token budget. */
+export function packSearchResults(
+  results: SearchResult[],
+  maxTokens: number,
+): { results: SearchResult[]; total: number; shown: number; budget: { requested: number; used: number; remaining: number }; line: string } {
   const lines: string[] = []
   let used = 0
   for (const r of results) {
-    const line = `${r.score.toFixed(2)} | ${r.date} | ${r.kind} | ${r.title} | ${r.path}${r.paths !== undefined && r.paths.length > 1 ? ` [+${r.paths.length - 1} stitched part(s)]` : ''}${r.topics.length > 0 ? ` (topics: ${r.topics.join(', ')})` : ''}`
+    const line = formatSearchResult(r)
     const cost = estimateTokens(line)
     if (lines.length > 0 && used + cost > maxTokens) break
     lines.push(line)
@@ -230,10 +243,14 @@ export function rankEntries(
  * of a citation. Scope is stated by the caller, not assumed: this is this machine's
  * store, not the shared pool, and the result note says so.
  */
-export function buildLocalCorpus(storeRoot: string): { entries: IndexEntry[]; summaries: Map<string, string> } {
+export function buildLocalCorpus(
+  storeRoot: string,
+  opts: { pathPrefix?: string } = {},
+): { entries: IndexEntry[]; summaries: Map<string, string> } {
   const entries: IndexEntry[] = []
   const summaries = new Map<string, string>()
   if (!fs.existsSync(storeRoot)) return { entries, summaries }
+  const prefix = (leaf: string): string => opts.pathPrefix !== undefined ? path.join(opts.pathPrefix, leaf) : leaf
   const addFile = (abs: string, rel: string): void => {
     let text: string
     try { text = fs.readFileSync(abs, 'utf8') } catch { return }
@@ -257,12 +274,12 @@ export function buildLocalCorpus(storeRoot: string): { entries: IndexEntry[]; su
     if (!top.isDirectory()) continue
     if (top.name === 'artifacts') continue // blobs are queried by chapters_artifact, not indexed twice
     const abs = path.join(storeRoot, top.name)
-    if (top.name === 'rules') { walk(abs, '', 'rules'); continue }
+    if (top.name === 'rules') { walk(abs, '', prefix('rules')); continue }
     // a session tree: chapters/ holds transcript chapters AND plan documents
     const chapters = path.join(abs, 'chapters')
-    if (fs.existsSync(chapters)) walk(chapters, '', path.posix.join(top.name, 'chapters'))
+    if (fs.existsSync(chapters)) walk(chapters, '', prefix(path.posix.join(top.name, 'chapters')))
     const rules = path.join(abs, 'rules')
-    if (fs.existsSync(rules)) walk(rules, '', path.posix.join(top.name, 'rules'))
+    if (fs.existsSync(rules)) walk(rules, '', prefix(path.posix.join(top.name, 'rules')))
   }
   return { entries, summaries }
 }
@@ -277,13 +294,121 @@ export function searchLocalStore(
   storeRoot: string,
   query: string,
   maxTokens: number,
-  opts: { rulesCoreBonus?: number } = {},
+  opts: { rulesCoreBonus?: number; pathPrefix?: string } = {},
 ): { results: SearchResult[]; total: number; shown: number; budget: { requested: number; used: number; remaining: number }; line: string; documents: number; empty: boolean } {
-  const { entries, summaries } = buildLocalCorpus(storeRoot)
+  const { entries, summaries } = buildLocalCorpus(storeRoot, opts.pathPrefix !== undefined ? { pathPrefix: opts.pathPrefix } : {})
   const terms = tokenize(query)
   if (terms.length === 0) {
     return { results: [], total: 0, shown: 0, budget: { requested: maxTokens, used: 0, remaining: maxTokens }, line: '', documents: entries.length, empty: entries.length === 0 }
   }
   const ranked = rankEntries(entries, summaries, terms, Date.now(), null, opts.rulesCoreBonus ?? 0, maxTokens)
   return { ...ranked, documents: entries.length, empty: entries.length === 0 }
+}
+
+export interface SearchBothOutcome extends SearchOutcome {
+  sources: {
+    localDocuments: number
+    poolDocuments: number
+    localMatches: number
+    poolMatches: number
+  }
+}
+
+/**
+ * The chapter/plan identity shared by the local and mirror copies. The local path
+ * is `<storeRoot>/<session>/chapters/<file>`; the mirror path is
+ * `chapters/<projectKey>/<session>/chapters/<file>`. Their last three segments
+ * are the same document, so a merged search emits it once and prefers the local
+ * copy. Rules keep their own partitions and are not collapsed by this key.
+ */
+function mergedDocumentKey(e: IndexEntry): string | null {
+  if (e.kind !== 'chapter' && e.kind !== 'plan') return null
+  const parts = e.path.split('/').filter((part) => part !== '')
+  if (parts.length < 3) return null
+  return `${e.kind}:${parts.slice(-3).join('/')}`
+}
+
+function matchingEntryCount(
+  entries: readonly IndexEntry[],
+  summaries: Map<string, string>,
+  terms: string[],
+  now: number,
+  coreRuleIds: Set<string> | null,
+  rulesCoreBonus: number,
+): number {
+  let count = 0
+  for (const e of entries) {
+    const score = scoreEntry(e, terms, now, summaries.get(e.path) ?? '')
+      + (coreRuleIds !== null && e.kind === 'rule' && coreRuleIds.has(e.path) ? rulesCoreBonus : 0)
+      + codegraphBoost(e, terms)
+    if (score > 0) count += 1
+  }
+  return count
+}
+
+/**
+ * Search both real corpora at once: the materialized mirror (when present) and
+ * this machine's store. One scorer ranks the merged set; a pool hit never hides
+ * a local chapter. `localPathPrefix` makes local hits open directly with the read
+ * tool (`<storeRoot>/<session>/chapters/...`).
+ */
+export function searchBoth(
+  cloneDir: string,
+  storeRoot: string,
+  query: string,
+  maxTokens: number,
+  opts: {
+    now?: number
+    projectKey?: string
+    harnessId?: string
+    rulesCoreBonus?: number
+    localPathPrefix?: string
+  } = {},
+): SearchBothOutcome {
+  const now = opts.now ?? Date.now()
+  const terms = tokenize(query)
+  const local = buildLocalCorpus(
+    storeRoot,
+    opts.localPathPrefix !== undefined ? { pathPrefix: opts.localPathPrefix } : {},
+  )
+  const pool = loadCorpus(cloneDir)
+  const poolEntries = opts.projectKey !== undefined
+    ? pool.entries.filter((e) => e.path.startsWith(`chapters/${opts.projectKey}`) || e.path.startsWith(`rules/${opts.projectKey}`))
+    : pool.entries
+  let coreRuleIds: Set<string> | null = null
+  if (opts.harnessId !== undefined && opts.rulesCoreBonus !== undefined && opts.rulesCoreBonus > 0) {
+    try {
+      coreRuleIds = new Set(collectMirrorRules(cloneDir, opts.projectKey ?? '', opts.harnessId)
+        .filter((r) => r.status === 'core').map((r) => r.relPath))
+    } catch { coreRuleIds = null }
+  }
+  const bonus = opts.rulesCoreBonus ?? 0
+  const sources = {
+    localDocuments: local.entries.length,
+    poolDocuments: poolEntries.length,
+    localMatches: matchingEntryCount(local.entries, local.summaries, terms, now, null, bonus),
+    poolMatches: matchingEntryCount(poolEntries, pool.summaries, terms, now, coreRuleIds, bonus),
+  }
+  if (terms.length === 0) {
+    return {
+      results: [], total: 0, shown: 0,
+      budget: { requested: maxTokens, used: 0, remaining: maxTokens },
+      line: '', sources,
+    }
+  }
+  const seen = new Set<string>()
+  for (const e of local.entries) {
+    const key = mergedDocumentKey(e)
+    if (key !== null) seen.add(key)
+  }
+  const dedupedPool = poolEntries.filter((e) => {
+    const key = mergedDocumentKey(e)
+    if (key === null) return true
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+  const summaries = new Map<string, string>([...local.summaries, ...pool.summaries])
+  const ranked = rankEntries([...local.entries, ...dedupedPool], summaries, terms, now, coreRuleIds, bonus, maxTokens)
+  return { ...ranked, sources }
 }
