@@ -1483,6 +1483,10 @@ export class ChaptersCompactionEngine extends BasicCompactionEngine {
       this.#diagnostic(`dsh-chapters: rule id collision at this checkpoint — ${built.reason}`)
       return `Rules NOT carried into this checkpoint (rule id collision — nothing was chosen or overwritten): ${built.reason}`
     }
+    if (built.kind === 'binding-refusal') {
+      this.#diagnostic(`dsh-chapters: binding project rules refused at this checkpoint — ${built.reason}`)
+      return `Rules NOT carried into this checkpoint (binding project rule budget refusal — nothing was capped or clipped): ${built.reason}`
+    }
     if (built.kind === 'refusal') {
       // announced, never clipped: the head says the rules did not fit rather
       // than silently carrying none of them

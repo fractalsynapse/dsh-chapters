@@ -31,6 +31,7 @@ import { estimateTokens, sha256 } from './render.ts'
 import { parseCuration } from './indexing.ts'
 import { parseChapterFile } from './enrich-store.ts'
 import { diagnostic } from './diag.ts'
+import { loadRatificationPolicy, resolveSharedRules, type SharedRuleState } from './ratification.ts'
 
 export const RULE_STATUS = ['proposed', 'core', 'revoked'] as const
 export type RuleStatus = (typeof RULE_STATUS)[number]
@@ -341,6 +342,10 @@ export interface MirrorRule {
   title: string
   body: string
   bodyTokens: number
+  /** exact rule-body SHA-256 (the provenance hash; may be absent on test-built rows) */
+  bodySha256?: string | undefined
+  /** #803: present only for project rules while the pool is in shared mode */
+  shared?: SharedRuleState | undefined
   /** §7.1 tier. A session rule has no business appearing in the mirror (§7.5);
    * if one does (a hand-copied pool, an older build), the builder still only
    * renders session rules collected from the LOCAL store for this ancestor
@@ -376,6 +381,7 @@ export function collectMirrorRules(mirrorDir: string, projectKey: string, harnes
       out.push({
         id, relPath, status, category: rule.category, title: rule.title,
         body: rule.body.trim(), bodyTokens: estimateTokens(rule.body.trim()),
+        bodySha256: sha256(rule.body),
         scope: rule.scope, session: rule.session, derivedFrom: rule.derivedFrom,
         // file-level pin (an authored default) OR this machine's pin fact (§7.4)
         pinned: rule.pinned || pins.has(id),
@@ -384,13 +390,27 @@ export function collectMirrorRules(mirrorDir: string, projectKey: string, harnes
     }
   }
   walk(root, '')
+  const policy = loadRatificationPolicy(mirrorDir, projectKey).policy
+  if (policy.projectRuleRatification === 'shared') {
+    const resolution = resolveSharedRules({
+      mirrorDir, projectKey, harnessId,
+      rules: out.filter((r) => r.scope === 'project').map((r) => ({ id: r.id, bodySha256: r.bodySha256 ?? '' })),
+    })
+    for (const r of out) {
+      if (r.scope !== 'project') continue
+      const state = resolution.rules.get(r.id) ?? { state: 'none' as const, diagnostics: [] }
+      r.shared = state
+      r.status = state.state === 'active' ? 'core' : state.state === 'revoked' ? 'revoked' : 'proposed'
+    }
+  }
   return out.sort((a, b) => a.category < b.category ? -1 : a.category > b.category ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : a.relPath < b.relPath ? -1 : a.relPath > b.relPath ? 1 : 0)
 }
 
 export type RulesSectionResult =
-  | { kind: 'none' }
-  | { kind: 'ok'; text: string; tokens: number; shown: { project: number; session: number }; withheld: { project: number; session: number } }
+  | { kind: 'none'; binding?: { active: number; excludedByFilter: number } | undefined }
+  | { kind: 'ok'; text: string; tokens: number; shown: { project: number; session: number }; withheld: { project: number; session: number }; binding?: { active: number; excludedByFilter: number } | undefined }
   | { kind: 'refusal'; reason: string; perRule: Array<{ id: string; tokens: number }>; cap: number; total: number }
+  | { kind: 'binding-refusal'; reason: string; perRule: Array<{ id: string; category: string; tokens: number }>; cap?: number | undefined; budget: number; total: number; count: number }
   | { kind: 'collision'; reason: string; collisions: RuleCollision[] }
 
 /** §7.3 options. Every #50 field is optional: with none of them supplied the
@@ -622,11 +642,14 @@ export function buildRulesSection(
   const revoked = new Set<string>([...statusFacts].filter(([, f]) => f.status === 'revoked').map(([id]) => id))
   const all = collectMirrorRules(mirrorDir, opts.projectKey, opts.harnessId)
   const includeProject = opts.includeProject !== false
+  const sharedMode = loadRatificationPolicy(mirrorDir, opts.projectKey).policy.projectRuleRatification === 'shared'
   const categoryFilter = (opts.category ?? '').trim().toLowerCase()
   const matchesCategory = (r: { category: string }): boolean => categoryFilter === '' || r.category.toLowerCase() === categoryFilter
-  const projectActive = includeProject
-    ? all.filter((r) => r.scope === 'project' && r.status === 'core').filter(matchesCategory)
-    : []
+  const allProject = all.filter((r) => r.scope === 'project')
+  const bindingAll = sharedMode ? allProject.filter((r) => r.shared?.state === 'active' && r.shared.mode === 'binding') : []
+  const bindingActive = includeProject ? bindingAll.filter(matchesCategory) : []
+  const bindingExcluded = sharedMode ? bindingAll.length - bindingActive.length : 0
+  const projectActive = includeProject ? allProject.filter((r) => r.status === 'core').filter(matchesCategory) : []
   const sessionActive = opts.storeDir !== undefined && opts.ancestorSessions !== undefined
     ? collectActiveSessionRules(opts.storeDir, opts.harnessId, { ancestorSessions: opts.ancestorSessions, revoked, facts: statusFacts })
       .filter(matchesCategory)
@@ -653,7 +676,9 @@ export function buildRulesSection(
       })
     }
   }
-  if (projectActive.length === 0 && sessionActive.length === 0 && categories.size === 0) return { kind: 'none' }
+  if (projectActive.length === 0 && sessionActive.length === 0 && categories.size === 0) {
+    return { kind: 'none', ...(sharedMode ? { binding: { active: bindingAll.length, excludedByFilter: bindingExcluded } } : {}) }
+  }
 
   // #113, and the reason this is a note rather than a comment: the rig's local boots contribute the rules
   // section and a GitHub runner does not, and the section is message 0 of every request — so the whole tape
@@ -664,15 +689,97 @@ export function buildRulesSection(
     + ` projectKey=${opts.projectKey ?? 'none'} harness=${opts.harnessId ?? 'none'}`)
 
   const topics = opts.relevanceTopics
-  const pSel = selectRules(projectActive, topics)
+  const isBinding = (r: MirrorRule): boolean => r.shared?.state === 'active' && r.shared.mode === 'binding'
+  const hasBinding = sharedMode && bindingActive.length > 0
+  if (hasBinding && opts.projectCap !== undefined && bindingActive.length > opts.projectCap) {
+    return {
+      kind: 'binding-refusal',
+      reason: `binding project rules exceed the project display cap: ${String(bindingActive.length)} active > cap ${String(opts.projectCap)} (${bindingActive.map((r) => r.id).join(', ')}) — no binding rule was capped or omitted.`,
+      perRule: bindingActive.map((r) => ({ id: r.id, category: r.category, tokens: r.bodyTokens })),
+      cap: opts.projectCap,
+      budget: opts.budgetTokens,
+      total: bindingActive.reduce((n, r) => n + r.bodyTokens, 0),
+      count: bindingActive.length,
+    }
+  }
+  const bindingTokens = hasBinding ? bindingActive.reduce((n, r) => n + r.bodyTokens, 0) : 0
+  if (hasBinding && bindingTokens > opts.budgetTokens) {
+    return {
+      kind: 'binding-refusal',
+      reason: `binding project rules exceed the rules token budget: ${String(bindingTokens)} tokens > budget ${String(opts.budgetTokens)} (${bindingActive.map((r) => r.id).join(', ')}) — no binding rule was clipped or omitted.`,
+      perRule: bindingActive.map((r) => ({ id: r.id, category: r.category, tokens: r.bodyTokens })),
+      budget: opts.budgetTokens,
+      total: bindingTokens,
+      count: bindingActive.length,
+    }
+  }
+  const pSel = hasBinding
+    ? [...bindingActive, ...selectRules(projectActive.filter((r) => !isBinding(r)), topics)]
+    : selectRules(projectActive, topics)
   const sSel = selectRules(sessionActive, topics)
-  const pShown = opts.projectCap === undefined ? pSel : pSel.slice(0, Math.max(0, opts.projectCap))
-  const sShown = opts.sessionCap === undefined ? sSel : sSel.slice(0, Math.max(0, opts.sessionCap))
+  let pShown = opts.projectCap === undefined ? pSel : pSel.slice(0, Math.max(0, opts.projectCap))
+  let sShown = opts.sessionCap === undefined ? sSel : sSel.slice(0, Math.max(0, opts.sessionCap))
   const withheld = { project: pSel.length - pShown.length, session: sSel.length - sShown.length }
+
+  if (hasBinding) {
+    // Binding rules reserve their slots/tokens first; advisory and session
+    // rules use what remains. A dropped advisory/session row is counted in
+    // `withheld`; a binding rule is never dropped (its own constraints above
+    // already refused with numbers).
+    const fixed = pShown.filter(isBinding)
+    const advisoryP = pShown.filter((r) => !isBinding(r))
+    const budgetLeft = opts.budgetTokens - fixed.reduce((n, r) => n + r.bodyTokens, 0)
+    let used = 0
+    const keepP: MirrorRule[] = []
+    const keepS: MirrorRule[] = []
+    for (const r of advisoryP) {
+      if (used + r.bodyTokens <= budgetLeft) { keepP.push(r); used += r.bodyTokens }
+      else withheld.project += 1
+    }
+    for (const r of sShown) {
+      if (used + r.bodyTokens <= budgetLeft) { keepS.push(r); used += r.bodyTokens }
+      else withheld.session += 1
+    }
+    pShown = [...fixed, ...keepP]
+    sShown = keepS
+  }
+  const sharedNotices = sharedMode && includeProject
+    ? allProject.filter((r) => (r.shared?.state === 'excepted' || r.shared?.state === 'overridden') && matchesCategory(r))
+    : []
+  const sharedProblems = sharedMode && includeProject
+    ? allProject.filter((r) => r.shared !== undefined && ['conflict', 'malformed', 'hash-mismatch', 'missing', 'pending', 'unverified'].includes(r.shared.state) && matchesCategory(r))
+    : []
+  const sharedGlobalDiagnostics = sharedMode && includeProject
+    ? resolveSharedRules({
+        mirrorDir, projectKey: opts.projectKey, harnessId: opts.harnessId,
+        rules: allProject.map((r) => ({ id: r.id, bodySha256: r.bodySha256 ?? '' })),
+      }).diagnostics
+    : []
+  const problemTexts: string[] = [
+    ...sharedProblems.map((r) => `[${r.id}] (${r.category}) shared ${r.shared?.state ?? 'unknown'} — ${r.shared?.reason ?? (r.shared?.diagnostics.join('; ') || 'record needs operator review')}`),
+    ...sharedGlobalDiagnostics,
+  ]
+  const problemLines = problemTexts.length === 0 ? [] : [
+    '## SHARED PROJECT RULE DIAGNOSTICS (reported, not guessed)',
+    ...problemTexts,
+    '',
+  ]
+  const noticeLines = sharedNotices.length === 0 ? [] : [
+    '## SHARED PROJECT RULE LOCAL EXCEPTIONS (machine-local — the shared ledger is unchanged)',
+    ...sharedNotices.map((r) => {
+      if (r.shared?.state === 'excepted') {
+        return `[${r.id}] (${r.category}; advisory) locally excepted — ${r.shared.localException?.reason ?? r.shared.reason ?? 'reason not recorded'}`
+      }
+      return `[${r.id}] (${r.category}; binding) locally OVERRIDDEN until ${r.shared?.localOverride?.until ?? '?'} — ${r.shared?.localOverride?.reason ?? r.shared?.reason ?? 'reason not recorded'}`
+    }),
+    '',
+  ]
 
   // the token ceiling is measured on what would actually render (§1.2)
   let total = 0
   for (const r of [...pShown, ...sShown]) total += r.bodyTokens
+  if (noticeLines.length > 0) total += estimateTokens(noticeLines.join('\n'))
+  if (problemLines.length > 0) total += estimateTokens(problemLines.join('\n'))
   if (total > opts.budgetTokens) {
     return {
       kind: 'refusal',
@@ -686,7 +793,10 @@ export function buildRulesSection(
   const lines: string[] = []
   if (pShown.length > 0) {
     lines.push('## CORE RULES (approved for this project — follow them)')
-    for (const r of pShown) lines.push(`[${r.id}] (${r.category}) ${r.body}`, '')
+    for (const r of pShown) {
+      const sharedTag = r.shared?.mode === 'advisory' || r.shared?.mode === 'binding' ? `; ${r.shared.mode}` : ''
+      lines.push(`[${r.id}] (${r.category}${sharedTag}) ${r.body}`, '')
+    }
   }
   // Every rule carries its WARRANT, because a human has to be able to tell a
   // standing order they gave from a standing order a model inferred (§7.5).
@@ -697,6 +807,8 @@ export function buildRulesSection(
   }
   const pWithheld = capLine('project', pSel.length, pShown.length)
   if (pWithheld !== null) lines.push(pWithheld, '')
+  if (noticeLines.length > 0) lines.push(...noticeLines)
+  if (problemLines.length > 0) lines.push(...problemLines)
   if (sShown.length > 0) {
     lines.push('## SESSION RULES (captured this session — they refine the project rules above; they never override them)')
     for (const r of sShown) { const t = tag(r); lines.push(`[${r.id}] (${r.category}${t !== '' ? `; ${t}` : ''}) ${r.body}`, '') }
@@ -718,5 +830,8 @@ export function buildRulesSection(
     }
   }
   const text = lines.join('\n').trimEnd()
-  return { kind: 'ok', text, tokens: estimateTokens(text), shown: { project: pShown.length, session: sShown.length }, withheld }
+  return {
+    kind: 'ok', text, tokens: estimateTokens(text), shown: { project: pShown.length, session: sShown.length }, withheld,
+    ...(sharedMode ? { binding: { active: bindingAll.length, excludedByFilter: bindingExcluded } } : {}),
+  }
 }

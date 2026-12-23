@@ -31,6 +31,11 @@ import {
   canonicalRuleId, findRuleIdCollisions, formatRuleCollisions, normalizeRuleId,
   type RuleRecord, type RuleStatus,
 } from './rules.ts'
+import {
+  appendLocalException, appendLocalOverride, appendRatificationRecord, authorizeApproval, clearLocalException,
+  clearLocalOverride, loadRatificationLedger, loadRatificationPolicy, makeRatificationRecord, readGitApprover,
+  type RatificationMode, type SharedRuleState,
+} from './ratification.ts'
 import { nextRuleNumber } from './session-rules.ts'
 import { applyRuleIdMigration, formatMigrationPlan, planRuleIdMigration, rollbackRuleIdMigration } from './rule-migration.ts'
 import type { ProjectRecord } from './sync.ts'
@@ -79,7 +84,7 @@ export interface RulesIo {
 
 export interface RulesReply { kind: 'success' | 'error'; text: string }
 
-const HELP = 'usage: /chapters-rule add <category> <text> | promote <session-rule-id> | list [--all|--proposed|--category <c>|--scope project|session] | view <id> | active | approve <id> | revoke <id> | pin <id> | unpin <id> | model [<provider/model|clear>] | conflicts | reprocess [n] | migrate-ids [apply|rollback <migration-id>]'
+const HELP = 'usage: /chapters-rule add <category> <text> | promote <session-rule-id> | list [--all|--proposed|--category <c>|--scope project|session] | view <id> | active | approve <id> | revoke <id> | pin <id> | unpin <id> | ratify <id> --advisory|--binding [--reason <text>] | revoke --shared <id> [--reason <text>] | except <id> --reason <text> | unexcept <id> | override <id> --until <ISO> --reason <text> | unoverride <id> | model [<provider/model|clear>] | conflicts | reprocess [n] | migrate-ids [apply|rollback <migration-id>]'
 
 /** one row per rule, both tiers, with the effective status of THIS machine */
 interface RuleRow {
@@ -92,6 +97,8 @@ interface RuleRow {
   active?: boolean
   pinned: boolean
   body: string
+  bodySha256?: string | undefined
+  shared?: SharedRuleState | undefined
   sourceSession: string
   /** stored/mirror path for collision reporting and single-id refusal */
   sourcePath?: string | undefined
@@ -188,7 +195,10 @@ export async function rulesCommand(io: RulesIo, args: string): Promise<RulesRepl
       const scope = r.scope === 'session' ? 'session' : 'project'
       byResource.set(`${scope}:${r.id}:${baseName(r.relPath)}`, {
         id: r.id, scope: r.scope === 'session' ? 'session' : 'project', category: r.category, title: r.title,
-        status: r.status, pinned: r.pinned || pins.has(r.id), body: r.body, sourceSession: '',
+        status: r.status, pinned: r.pinned || pins.has(r.id), body: r.body,
+        bodySha256: r.bodySha256,
+        ...(r.shared !== undefined ? { shared: r.shared } : {}),
+        sourceSession: '',
         sourcePath: r.relPath,
       })
     }
@@ -202,6 +212,8 @@ export async function rulesCommand(io: RulesIo, args: string): Promise<RulesRepl
       byResource.set(key, {
         id, scope, category: rec.category, title: rec.title,
         status: prev?.status ?? 'proposed', pinned: prev?.pinned === true || pins.has(id), body: prev?.body ?? '',
+        ...(prev?.bodySha256 !== undefined ? { bodySha256: prev.bodySha256 } : {}),
+        ...(prev?.shared !== undefined ? { shared: prev.shared } : {}),
         sourceSession: io.sourceSession ?? 'manual',
         sourcePath: prev?.sourcePath ?? rec.path,
       })
@@ -381,7 +393,16 @@ export async function rulesCommand(io: RulesIo, args: string): Promise<RulesRepl
       : `\n\nRULE ID COLLISION — ${knownView.collisions.length} id(s) resolve to multiple files (no rule was overwritten):\n`
         + knownView.collisions.map((c) => `- ${c.id}: ${c.paths.join(' | ')}`).join('\n')
     if (rows.length === 0 && collisionBlock === '') return { kind: 'success', text: scope === 'all' ? 'no rules match' : `no ${scope}-tier rules match` }
-    const text = rows.map((r) => `${r.id.padEnd(12)} ${r.scope.padEnd(8)} ${(r.scope === 'session' ? (r.status === 'revoked' ? 'revoked' : (r.active === true ? 'active' : (r.reviewOnly === true ? 'review   ' : 'inactive'))) : r.status).padEnd(10)} ${(r.pinned ? 'pin ' : '    ')}${r.category.padEnd(14)} ${r.title}${collidedIds.has(r.id) ? ` — ${r.sourcePath ?? '(unknown path)'}` : ''}`).join('\n')
+    const sharedSuffix = (r: RuleRow): string => {
+      const s = r.shared
+      if (s === undefined) return ''
+      if (s.state === 'active' && s.mode !== undefined) return ` [shared ${s.mode}]`
+      if (s.state === 'excepted') return ' [locally excepted]'
+      if (s.state === 'overridden') return ' [locally overridden]'
+      if (s.state !== 'none') return ` [shared ${s.state}]`
+      return ''
+    }
+    const text = rows.map((r) => `${r.id.padEnd(12)} ${r.scope.padEnd(8)} ${(r.scope === 'session' ? (r.status === 'revoked' ? 'revoked' : (r.active === true ? 'active' : (r.reviewOnly === true ? 'review   ' : 'inactive'))) : r.status).padEnd(10)} ${(r.pinned ? 'pin ' : '    ')}${r.category.padEnd(14)} ${r.title}${sharedSuffix(r)}${collidedIds.has(r.id) ? ` — ${r.sourcePath ?? '(unknown path)'}` : ''}`).join('\n')
     return { kind: knownView.collisions.length > 0 ? 'error' : 'success', text: `id           scope    status     pin   category       title\n${text}${collisionBlock}` }
   }
 
@@ -439,6 +460,13 @@ export async function rulesCommand(io: RulesIo, args: string): Promise<RulesRepl
     } else {
       lines.push(`status:     ${row.status} (on THIS machine — other machines curate independently)`)
     }
+    if (row.shared !== undefined) {
+      const s = row.shared
+      const sharedMode = s.mode !== undefined ? ` (${s.mode})` : ''
+      lines.push(`shared:     ${s.state}${sharedMode}${s.recordId !== undefined ? ` — record ${s.recordId}` : ''}${s.reason !== undefined && s.reason !== '' ? ` — ${s.reason}` : ''}`)
+      if (s.localException?.active === true) lines.push(`exception:  locally excepted — ${s.localException.reason}${s.localException.at !== '' ? ` (${s.localException.at})` : ''}`)
+      if (s.localOverride?.active === true) lines.push(`override:   locally OVERRIDDEN until ${s.localOverride.until} — ${s.localOverride.reason}`)
+    }
     if (basis !== undefined) lines.push(`basis:      ${basis}${basis === 'inferred' ? ' — the model wrote this; you never said it' : ''}`)
     lines.push(`pinned:     ${row.pinned ? 'yes (renders into every rebuilt head regardless of caps)' : 'no'}`)
     if (derivedFrom !== undefined || chapter !== undefined) {
@@ -449,7 +477,9 @@ export async function rulesCommand(io: RulesIo, args: string): Promise<RulesRepl
     lines.push('')
     lines.push(body === '' ? 'body: NOT ON THIS MACHINE — the rule is known from the registry, but its file has not synced here. Run /chapters-status (sync) or view it on the machine that authored it; nothing was hidden, there is nothing local to show.' : body)
     lines.push('')
-    lines.push(`actions:    /chapters-rule approve ${row.id} | revoke ${row.id} | pin ${row.id} — approve/revoke are THIS machine's curation facts; the file bytes are write-once`)
+    lines.push(row.scope === 'project' && row.shared !== undefined
+      ? `actions:    /chapters-rule ratify ${row.id} --advisory|--binding | revoke --shared ${row.id} | pin ${row.id} — shared records are human-only and pool-wide; local exception/override verbs are on /chapters-rule active`
+      : `actions:    /chapters-rule approve ${row.id} | revoke ${row.id} | pin ${row.id} — approve/revoke are THIS machine's curation facts; the file bytes are write-once`)
     return { kind: 'success', text: lines.join('\n') }
   }
 
@@ -473,10 +503,17 @@ export async function rulesCommand(io: RulesIo, args: string): Promise<RulesRepl
     const head = `project tier: ${rows.filter((r) => r.scope === 'project' && r.status === 'core').length} approved-core on THIS machine, ${rows.filter((r) => r.scope === 'project' && r.status === 'proposed').length} proposed\n`
       + `session tier: ${rows.filter((r) => r.scope === 'session' && r.active === true).length} active for this session tree`
       + ` (${rows.filter((r) => r.scope === 'session' && (r.basis ?? '') === 'inferred').length} of them inferred by the model, never said by you)`
+      + (() => {
+        const shared = rows.filter((r) => r.scope === 'project' && r.shared !== undefined && r.shared.state !== 'none')
+        if (shared.length === 0) return ''
+        const count = (state: string): number => shared.filter((r) => r.shared?.state === state).length
+        return `\nshared project policy: ${String(count('active'))} active (${String(shared.filter((r) => r.shared?.state === 'active' && r.shared.mode === 'binding').length)} binding, ${String(shared.filter((r) => r.shared?.state === 'active' && r.shared.mode === 'advisory').length)} advisory), ${String(count('excepted'))} locally excepted, ${String(count('overridden'))} locally overridden, ${String(shared.filter((r) => ['pending', 'unverified', 'conflict', 'malformed', 'hash-mismatch', 'missing'].includes(r.shared?.state ?? '')).length)} unresolved; local approve facts are legacy and do not activate in shared mode`
+      })()
       + `\nmining posture: ${io.autoActivate === false ? 'REVIEW — mined rules stay inert until you approve them' : 'AUTO — mined rules govern on arrival (revoke is the undo)'}${ancestorsNote}\n`
       + `activation: a session rule reaches its own tree, its continuation children, and its delegated subagents (#52); a parent never inherits from a child\n`
       + `${lineageTruncated ? 'LINEAGE TRUNCATED: the ancestry walk hit its cap, so some ancestors were not consulted\n' : ''}\n`
     if (built.kind === 'refusal') return { kind: 'success', text: `${head}RENDERED: nothing — ${built.reason}` }
+    if (built.kind === 'binding-refusal') return { kind: 'error', text: `${head}RENDERED: nothing — ${built.reason}` }
     if (built.kind === 'collision') return { kind: 'error', text: `${head}RENDERED: nothing — ${built.reason}` }
     if (built.kind === 'none') return { kind: 'success', text: `${head}RENDERED: zero rule bytes (an empty tier injects NOTHING — the tape-safe shape)` }
     return {
@@ -484,6 +521,146 @@ export async function rulesCommand(io: RulesIo, args: string): Promise<RulesRepl
       text: `${head}RENDERED: ${built.shown.project} project + ${built.shown.session} session rule(s), `
         + `withheld ${built.withheld.project} + ${built.withheld.session}; tokens ${built.tokens}\n\n${built.text}`,
     }
+  }
+
+  const optionText = (args: string[], flag: string): string => {
+    const i = args.indexOf(flag)
+    if (i < 0) return ''
+    const out: string[] = []
+    for (let j = i + 1; j < args.length; j += 1) {
+      const token = args[j]!
+      if (token.startsWith('--')) break
+      out.push(token)
+    }
+    return out.join(' ').trim()
+  }
+  const firstNonFlag = (args: string[]): string => {
+    for (const token of args) {
+      if (token === '--reason') break
+      if (!token.startsWith('--')) return token
+    }
+    return ''
+  }
+
+  if (verb === 'ratify' || (verb === 'revoke' && parts.includes('--shared'))) {
+    const args = parts.slice(1)
+    const rawId = firstNonFlag(args)
+    const id = normalizeIdArg(rawId)
+    if (rawId === '' || id === null) return { kind: 'error', text: `${verb} needs a rule id (see /chapters-rule list)` }
+    if (verb === 'ratify') {
+      const advisory = args.includes('--advisory')
+      const binding = args.includes('--binding')
+      if (advisory === binding) return { kind: 'error', text: 'ratify needs exactly one of --advisory or --binding' }
+    }
+    const policy = loadRatificationPolicy(mirror, project.projectKey).policy
+    if (policy.projectRuleRatification !== 'shared') {
+      return { kind: 'error', text: 'shared ratification mode is not enabled for this pool (projectRuleRatification: local) — no shared record was written' }
+    }
+    const who = readGitApprover(mirror)
+    if (!who.ok || who.approver === undefined) return { kind: 'error', text: `shared ratification refused: ${who.error ?? 'no human git identity'}` }
+    const authorityCheck = authorizeApproval({ mirrorDir: mirror, projectKey: project.projectKey, policy, identity: who.approver })
+    if (!authorityCheck.ok) return { kind: 'error', text: `shared ratification refused: ${authorityCheck.error ?? 'authority gate failed'}` }
+    const knownView = await known()
+    const matches = knownView.rows.filter((r) => r.id === id)
+    if (matches.length > 1) return idCollisionRefusal(id, matches)
+    const row = matches[0]
+    if (row === undefined) return { kind: 'error', text: `no rule ${id} in project ${project.slug}` }
+    if (row.scope !== 'project') return { kind: 'error', text: `${id} is a SESSION rule; session rules are never ratifiable` }
+    if (row.bodySha256 === undefined) return { kind: 'error', text: `cannot bind a shared ratification for ${id}: its project rule file/content hash is not readable here` }
+    const ledger = loadRatificationLedger(mirror, project.projectKey)
+    if (ledger.malformed.length > 0) return { kind: 'error', text: `shared ratification ledger is malformed: ${ledger.malformed[0]}` }
+    const recs = ledger.records.filter((r) => r.ruleId === id)
+    const superseded = new Set(recs.flatMap((r) => r.supersedes))
+    const terminals = recs.filter((r) => !superseded.has(r.recordId))
+    if (verb === 'revoke') {
+      if (terminals.length === 0) return { kind: 'error', text: `shared revoke refused: ${id} has no terminal ratification to revoke` }
+      if (terminals.every((r) => r.decision === 'revoke')) return { kind: 'error', text: `shared revoke refused: ${id} is already revoked` }
+    }
+    if (policy.authority === undefined) return { kind: 'error', text: 'shared ratification refused: no configured authority gate' }
+    const a = policy.authority
+    const record = makeRatificationRecord({
+      projectKey: project.projectKey,
+      ruleId: id,
+      ruleSha256: row.bodySha256,
+      decision: verb === 'revoke' ? 'revoke' : 'ratify',
+      ...(verb === 'ratify' ? { mode: (args.includes('--binding') ? 'binding' : 'advisory') as RatificationMode } : {}),
+      supersedes: terminals.map((r) => r.recordId),
+      approver: who.approver.identity,
+      authority: {
+        mechanism: a.mechanism,
+        branch: a.branch,
+        ...(a.mechanism === 'codeowners' ? { codeownersPath: a.codeownersPath } : {}),
+      },
+      at: io.now().toISOString(),
+      reason: optionText(args, '--reason'),
+    })
+    try {
+      appendRatificationRecord(mirror, project.projectKey, record)
+    } catch (error) {
+      return { kind: 'error', text: `shared ratification append failed: ${String((error as Error)?.message ?? error).slice(0, 200)}` }
+    }
+    await io.syncNow(cwd)
+    const after = collectMirrorRules(mirror, project.projectKey, io.harnessId).find((r) => r.id === id)?.shared
+    const state = after?.state ?? 'pending'
+    const effective = verb === 'revoke' ? state === 'revoked' : state === 'active'
+    return {
+      kind: 'success',
+      text: `${verb === 'revoke' ? 'shared revocation' : 'shared ratification'} record ${record.recordId} appended for ${id}${verb === 'revoke' ? '' : ` (${record.mode ?? '?'})`}; state=${state}${effective ? ' — effective in this pool' : ` — pending/not effective${after?.reason !== undefined ? `: ${after.reason}` : ''}; commit or merge the ledger on the authorized branch, then sync`}`,
+    }
+  }
+
+  if (verb === 'except' || verb === 'unexcept' || verb === 'override' || verb === 'unoverride') {
+    const args = parts.slice(1)
+    const rawId = firstNonFlag(args)
+    const id = normalizeIdArg(rawId)
+    if (rawId === '' || id === null) return { kind: 'error', text: `${verb} needs a rule id (see /chapters-rule list)` }
+    const policy = loadRatificationPolicy(mirror, project.projectKey).policy
+    if (policy.projectRuleRatification !== 'shared') {
+      return { kind: 'error', text: 'shared ratification mode is not enabled for this pool (projectRuleRatification: local) — no local shared-rule fact was written' }
+    }
+    const knownView = await known()
+    const matches = knownView.rows.filter((r) => r.id === id)
+    if (matches.length > 1) return idCollisionRefusal(id, matches)
+    const row = matches[0]
+    if (row === undefined) return { kind: 'error', text: `no rule ${id} in project ${project.slug}` }
+    if (row.scope !== 'project') return { kind: 'error', text: `${id} is a SESSION rule; local shared-rule exceptions/overrides apply only to project rules` }
+    const at = io.now().toISOString()
+    try {
+      if (verb === 'unexcept') {
+        clearLocalException(mirror, io.harnessId, id, at)
+      } else if (verb === 'unoverride') {
+        clearLocalOverride(mirror, io.harnessId, id, at)
+      } else {
+        const s = row.shared
+        if (s === undefined || s.recordId === undefined || row.bodySha256 === undefined) {
+          return { kind: 'error', text: `${verb} refused: ${id} has no active shared ratification record to bind` }
+        }
+        if (verb === 'except') {
+          if (s.mode !== 'advisory') return { kind: 'error', text: `except refused: ${id} is a binding shared rule — use override if the pool allows it, or a shared revoke` }
+          if (s.state !== 'active' && s.state !== 'excepted') return { kind: 'error', text: `except refused: ${id} is not an active advisory shared rule (state=${s.state})` }
+          const reason = optionText(args, '--reason')
+          if (reason === '') return { kind: 'error', text: 'except needs --reason <text> (the machine-local exception is audited)' }
+          appendLocalException(mirror, io.harnessId, { rule: id, recordId: s.recordId, ruleSha256: row.bodySha256, reason, at })
+        } else {
+          if (s.mode !== 'binding') return { kind: 'error', text: `override refused: ${id} is not a binding shared rule` }
+          if (!policy.allowLocalOverride) return { kind: 'error', text: 'override refused: project pool policy does not set allowLocalOverride: true for binding rules' }
+          if (s.state !== 'active' && s.state !== 'overridden') return { kind: 'error', text: `override refused: ${id} is not an active binding shared rule (state=${s.state})` }
+          const reason = optionText(args, '--reason')
+          if (reason === '') return { kind: 'error', text: 'override needs --reason <text> (the local override is audited)' }
+          const untilRaw = optionText(args, '--until')
+          const untilMs = Date.parse(untilRaw)
+          if (untilRaw === '' || !Number.isFinite(untilMs) || untilMs <= io.now().getTime()) return { kind: 'error', text: 'override needs --until <future ISO-8601 time>' }
+          appendLocalOverride(mirror, io.harnessId, { rule: id, recordId: s.recordId, ruleSha256: row.bodySha256, reason, at, until: new Date(untilMs).toISOString() })
+        }
+      }
+    } catch (error) {
+      return { kind: 'error', text: `${verb} failed: ${String((error as Error)?.message ?? error).slice(0, 160)}` }
+    }
+    await io.syncNow(cwd)
+    const cleared = verb === 'unexcept' || verb === 'unoverride'
+    return { kind: 'success', text: cleared
+      ? `${verb} cleared the machine-local exception/override for ${id} — shared ledger unchanged`
+      : `${verb} recorded for ${id} on this machine — shared ledger unchanged; the head/status reports the machine-local exception/override` }
   }
 
   if (verb === 'approve' || verb === 'revoke') {
@@ -496,6 +673,13 @@ export async function rulesCommand(io: RulesIo, args: string): Promise<RulesRepl
     if (matches.length > 1) return idCollisionRefusal(id, matches)
     const row = matches[0]
     if (row === undefined) return { kind: 'error', text: `no rule ${id} in project ${project.slug} — unknown id (list shows what exists)` }
+    if (row.scope === 'project' && loadRatificationPolicy(mirror, project.projectKey).policy.projectRuleRatification === 'shared') {
+      return verb === 'approve'
+        ? { kind: 'error', text: `${id} is governed by the pool's shared ledger — local approve is legacy in shared mode; a human must run /chapters-rule ratify ${id} --advisory|--binding` }
+        : { kind: 'error', text: row.shared?.mode === 'binding'
+          ? `${id} is a binding shared rule — local revoke cannot remove it; use /chapters-rule override ${id} --until <ISO> --reason <text> (only if the pool allows local overrides) or /chapters-rule revoke --shared ${id}`
+          : `${id} is a shared advisory rule — use /chapters-rule except ${id} --reason <text> for a machine-local exception or /chapters-rule revoke --shared ${id} for the pool` }
+    }
     // §7.5: a SUGGESTED model rule is exactly what approve is FOR; a marker rule
     // is already active, so approving it would be theatre.
     if (verb === 'approve' && row.scope === 'session' && row.reviewOnly !== true) {
