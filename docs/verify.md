@@ -1424,3 +1424,18 @@ migration was run. Version carriers move together to `0.2.90`; build hash
 `3f33c44ad762f637`, `promptAnchor c4fdb3032399cb5b` unchanged. The S1–S7 verification above is the
 behavior evidence; release CI, tarball verification, publication and post-release sync evidence are
 recorded on #815.
+
+## Agent Chapter Discovery — #819
+
+**Implementation evidence (2026-12-23, branch `fix/819-chapter-discovery`).** The docs-first contract
+is committed at `8bfec9e` (`docs(#819)`); implementation is `bb7ef78`. No live `.dsh-chapters`
+migration or destructive operation was run.
+
+| Row | Claim | Status | Evidence |
+|---|---|---|---|
+| N1 | `chapters_list` is a chapters-preset tool, read-only and independent of a pool mirror | ✅ deterministic | `tools-plane-isolation.test.ts` registers the eight-tool surface; `find-without-a-pool.test.ts` *chapters_list returns the current session chapters with enriched metadata and a readable path*; `chapter-list.test.ts` |
+| N2 | It returns the current session's active chapters in numeric order with enriched title, summary, topics, seqRange, event/message count, token estimate, sha256, read path and generation provenance; plans and other sessions are excluded; empty is a note, not an error | ✅ deterministic | `chapter-list.test.ts` (3 rows) and the named integration row above; records with a superseded chapter filter it and contribute message counts |
+| N3 | With a pool mirror present, `chapters_search` searches the local store too and a weak pool rule cannot suppress a local chapter | ✅ deterministic | `search-merged.test.ts` *chapters_search searches the local store even when the pool mirror has a matching rule*; `find-without-a-pool.test.ts` *chapters_search keeps a local chapter when a linked mirror has a matching rule*; source ranking uses one `rankEntries` |
+| N4 | Local result paths are workspace-openable; local and mirror chapter/plan copies emit once with local preferred; the note names the door(s) and preserves empty/no-match explanations | ✅ deterministic | `search-merged.test.ts` dedupe/blank rows, `tools-surface.test.ts` merged-search row, `find-without-a-pool.test.ts` empty/no-match row; local paths carry `.dsh-chapters/…` |
+| N5 | Focused, full, coverage and build checks | ✅ observed | focused suite: 104/104 pass; full unit: 1814 tests / 1813 pass / 0 fail / 1 todo; non-live integration: 205/205 pass; coverage: statements 92.15%, branches 85.14% (gate 85%), functions 88.17%, lines 92.15%; `typecheck`, `typecheck:client`, `build`, `client build`, `docs:build`, `git diff --check` exit 0. The coverage command exits nonzero only for the five configured-but-unreachable external TreeDX live tests. |
+| N6 | Model-facing tool surface and corpus | ✅ re-recorded | Tool addition moved `promptAnchor c4fdb3032399cb5b -> d23dad742e1621b3`; `suite`, `heavy`, `arrival`, `enrich`, `fanout`, `rules`, `fork`, `plans`, `prompt-off`, `reload` and `compose` were re-recorded with the harness provider and each record+replay was green. The prompt-bar legs (`prompt`, `prompt-revival`) could not render their dock on this workstation before or after the tool change (no tape MISS; the pre-change local chain log shows the same failure), so their existing tapes were restored; CI acceptance remains the check for those two legs. `npm run corpus:stamp` recorded `lib=155e954519792ffd`, `promptAnchor=d23dad742e1621b3`; `npm run corpus:check` passes. |
