@@ -1,0 +1,29 @@
+{
+  "version": "0.3.0-rc.5",
+  "swap": {
+    "ok": true,
+    "detail": "re-resolved 14 direct entries to 0.3.0-rc.5 (legacy-peer-deps fallback, closed in 1 pass)"
+  },
+  "legs": [
+    {
+      "leg": "unit",
+      "ok": true,
+      "ms": 84925,
+      "detail": "pass 1785 / fail 0 / todo 1"
+    },
+    {
+      "leg": "integration",
+      "ok": true,
+      "ms": 7798,
+      "detail": "pass 200 / fail 0 / todo 0"
+    },
+    {
+      "leg": "compose",
+      "ok": true,
+      "ms": 38440,
+      "detail": "pass — composed with no loud preset failure — the healthy registration line is logger.info on the host log stream, not this pipe"
+    }
+  ],
+  "verdict": "pass",
+  "ts": "2026-12-23T11:41:26.502Z"
+}
