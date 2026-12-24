@@ -71,9 +71,7 @@ export interface PromptRunnerDeps {
   /** Session eligibility: root, interactive, preset-mounted. Headless children never pay the call. */
   eligible: (session: { id: string; header?: Record<string, unknown> }) => boolean
   store: { mutate(sessionId: string, fn: (state: SessionState) => SessionState): Promise<unknown> }
-  /** #743: `opts.fresh` marks the cadence re-derivation's ask — the surface skips its cache READ
-   *  (a re-derive is by definition generated after the round's latest steps). */
-  generate: (session: { id: string; header?: Record<string, unknown> }, turnSeq: number, opts?: { fresh?: boolean }) => Promise<GenerateOutcome>
+  generate: (session: { id: string; header?: Record<string, unknown> }, turnSeq: number) => Promise<GenerateOutcome>
   /**
    * Called after a `ready` offer is durably written, with the state as written. The autorun loop rides this
    * rather than polling the row: firing on a persisted offer is what makes "the offer the human would have
@@ -92,21 +90,26 @@ export interface PromptRunnerDeps {
    *  loop is armed — an unarmed plane never pays a call nobody asked for. Read live, never snapshotted:
    *  disarming mid-backoff must stop the chain (one predicate per decision, #59). */
   armed?: ((sessionId: string) => boolean) | undefined
-  /** #709: is a goal DRIVING right now (active AND armed) — the runner's generation
+  /** #709/#829: is a goal DRIVING right now (active AND armed) — the runner's generation
    *  trigger (turn-start while driving, turn-end otherwise) reads this single
    *  predicate, wired to the loop's `driving`, never a phase-only re-typing. */
   goalDriving?: ((sessionId: string) => boolean) | undefined
-  /** #723: minimum ms between PAIRING generations inside one running round (step
-   *  boundaries re-derive fresh steers for rounds that outlive their first suggestion). */
-  pairingIntervalMs?: (() => number) | undefined
-  /** #743: is the step-boundary cadence ENABLED? Default OFF (absent dep reads as off) — each
-   *  goal round is steered once by its round-start suggestion (maintainer ruling 2026-12-11,
-   *  superseding #723's always-on cadence). One predicate, shared with the verb and status (#505). */
-  stepPairing?: (() => boolean) | undefined
-  /** #723: injectable epoch clock for the pairing interval (tests); defaults to Date.now. */
-  clock?: (() => number) | undefined
   /** #583: injectable timer for the re-decide backoff (tests arm a fake queue; the wiring uses setTimeout). */
   setTimer?: ((fn: () => void, ms: number) => { cancel(): void }) | undefined
+}
+
+/** Event door plus the round-start directive lookup used by the pre-step override. */
+export interface PromptRoundRunner {
+  (session: { id: string; header?: Record<string, unknown> }, event: unknown): void
+  /**
+   * Await the directive generated for the latest goal-driven round start.
+   * `undefined` when no generation owns that turn, it was a goal-edit offer,
+   * or the generation failed; the pre-step listener then keeps the host prompt.
+   * @param sessionId - session whose goal round started.
+   * @param turn - optional turn ordinal; a different current turn returns `undefined`.
+   * @returns the worker-step directive text, or `undefined`.
+   */
+  goalRoundDirective(sessionId: string, turn?: number): Promise<string | undefined>
 }
 
 /**
@@ -126,8 +129,9 @@ export function reconcilePromptRow<T extends { promptSuggestion?: PromptSuggesti
   return row
 }
 
-export function makePromptRoundRunner(deps: PromptRunnerDeps): (session: { id: string; header?: Record<string, unknown> }, event: unknown) => void {
+export function makePromptRoundRunner(deps: PromptRunnerDeps): PromptRoundRunner {
   const chains = new Map<string, Promise<void>>()
+  const roundDirectives = new Map<string, { turn: number; promise: Promise<string | undefined> }>()
   const section = (id: string, job: () => Promise<void>, boundary: string): void => {
     const prev = chains.get(id) ?? Promise.resolve()
     const run = async (): Promise<void> => {
@@ -165,9 +169,6 @@ export function makePromptRoundRunner(deps: PromptRunnerDeps): (session: { id: s
   // an unarmed bar, and retries there would be model calls nobody asked for.
   const RETRY_DELAYS_MS = [60_000, 180_000, 540_000]
   const retryState = new Map<string, { turnSeq: number; attempt: number; timer?: { cancel(): void } }>()
-  // #723: last pairing-claim instant per session (turn/start AND step boundaries share
-  // one cadence clock, so a round's opening claim naturally defers the first re-derive).
-  const lastPairingAt = new Map<string, number>()
   const scheduleRetry = (session: { id: string; header?: Record<string, unknown> }, turnSeq: number): void => {
     const id = session.id
     if (deps.setTimer === undefined) return
@@ -205,10 +206,10 @@ export function makePromptRoundRunner(deps: PromptRunnerDeps): (session: { id: s
       }, `retry turn ${String(turnSeq)}`)
     }, waitMs)
   }
-  const runAttempt = async (session: { id: string; header?: Record<string, unknown> }, turnSeq: number, fresh?: boolean): Promise<void> => {
+  const runAttempt = async (session: { id: string; header?: Record<string, unknown> }, turnSeq: number): Promise<PromptSuggestionState | undefined> => {
     const id = session.id
     try {
-      const out = await deps.generate(session, turnSeq, fresh === true ? { fresh: true } : undefined)
+      const out = await deps.generate(session, turnSeq)
       if (out.ok && typeof out.text === 'string' && out.text !== '') {
         // Classified HERE, at the moment of authorship: intent is a property of the durable offer, so the
         // bar, the `state` verb and the loop read the same fact instead of re-parsing the text three ways
@@ -224,12 +225,12 @@ export function makePromptRoundRunner(deps: PromptRunnerDeps): (session: { id: s
         if (!landed) {
           deps.log?.(`prompt: offer dropped for ${id} — the plane moved on while it was being generated; the running line stands (#624)`)
           deps.pushRow?.(session, id)
-          return
+          return undefined
         }
         deps.pushRow?.(session, id)
         deps.log?.(`prompt: recommended next step ready for ${id} (turn ${String(turnSeq)}, ${offer.intent})`)
         deps.onReady?.(id, ready)
-        return
+        return ready
       }
       if (out.quiet === true) {
         // #609: 'nothing to recommend' is IDLE, not off — the feature is enabled and waiting.
@@ -238,12 +239,13 @@ export function makePromptRoundRunner(deps: PromptRunnerDeps): (session: { id: s
         await write(id, { ...noSuggestion, status: 'idle', turnSeq: null }, turnSeq)
         deps.pushRow?.(session, id)
         deps.log?.(`prompt: nothing to recommend for ${id} — bar stays silent`)
-        return
+        return undefined
       }
       await write(id, { ...noSuggestion, status: 'failed', turnSeq, error: out.reason ?? 'the suggestion call returned nothing', at: deps.now() }, turnSeq)
       deps.pushRow?.(session, id)
       deps.warn?.(`prompt: generation failed for ${id}: ${out.reason ?? 'unknown'}`)
       scheduleRetry(session, turnSeq)
+      return undefined
     } catch (error) {
       // A failed generation is a DELIVERED failure (#61): the bar shows it, it does not vanish.
       const message = String((error as Error)?.message ?? error).slice(0, 200)
@@ -251,10 +253,11 @@ export function makePromptRoundRunner(deps: PromptRunnerDeps): (session: { id: s
       deps.pushRow?.(session, id)
       deps.warn?.(`prompt: generation threw for ${id}: ${message}`)
       scheduleRetry(session, turnSeq)
+      return undefined
     }
   }
 
-  return (session, event) => {
+  const handler = (session: { id: string; header?: Record<string, unknown> }, event: unknown): void => {
     try {
       const ev = event as { type?: string; seq?: number; data?: unknown } | undefined
       // #620: SUPERSEDE at turn start. A ready offer is a directive for the NEXT turn; the moment any
@@ -264,41 +267,54 @@ export function makePromptRoundRunner(deps: PromptRunnerDeps): (session: { id: s
       // there is no offer on screen. The stale-run class the 15:02 incident opened with dies here:
       // a directive stops being clickable the instant a new turn begins.
       if (ev?.type === 'turn/start') {
+        const sid = session.id
+        roundDirectives.delete(sid)
         if (!deps.enabled()) return
         if (!deps.eligible(session)) return
-        const sid = session.id
         const ordinal = typeof (ev.data as { turn?: unknown } | undefined)?.turn === 'number' ? (ev.data as { turn: number }).turn : null
-        // #709 (maintainer ruling 2026-12-02): WHILE A GOAL IS DRIVING, the generation
-        // belongs to the round's START, not its end — every round must get a fresh steer
-        // a few seconds in, the first round after a resume included. "Driving" is
-        // goalSignal + goalDriverOwnsTheTurn (phase active AND armed) — a goal that is
-        // paused, deactivated, blocked or complete is NOT driving: no start-generation,
-        // and the halt gate in the loop stays the only authority. The claim lives in the
-        // row (promptGenTurn === ordinal), so start and end can never both answer a turn,
-        // whichever way the goal flips in between.
+        // #709/#829: WHILE A GOAL IS DRIVING, the generation belongs to the round's START,
+        // not its end — the pre-step override awaits this result and composes the round's
+        // admitted prompt from it. "Driving" is goalSignal + goalDriverOwnsTheTurn (phase
+        // active AND armed) — a goal that is paused, deactivated, blocked or complete is
+        // NOT driving: no start-generation, and the halt gate in the loop stays the only
+        // authority. The claim lives in the row (promptGenTurn === ordinal), so start and
+        // end can never both answer a turn, whichever way the goal flips in between.
         const driving = deps.goalDriving?.(sid) === true
-        section(sid, async () => {
-          if (driving && ordinal !== null) {
-            if (typeof ev.seq !== 'number') return
-            const startSeq = ev.seq
-            let claim = false
-            await deps.store.mutate(sid, (row) => {
-              if (row.promptGenTurn === ordinal) return row // this turn is answered already
-              claim = true
-              return {
-                ...row,
-                promptGenTurn: ordinal,
-                promptSuggestion: { ...noSuggestion, status: 'analyzing', turnSeq: startSeq, at: deps.now() },
+        if (driving && ordinal !== null) {
+          if (typeof ev.seq !== 'number') return
+          const startSeq = ev.seq
+          let resolvePending: (value: string | undefined) => void = () => undefined
+          const directive = new Promise<string | undefined>((resolve) => { resolvePending = resolve })
+          roundDirectives.set(sid, { turn: ordinal, promise: directive })
+          section(sid, async () => {
+            try {
+              let claim = false
+              await deps.store.mutate(sid, (row) => {
+                if (row.promptGenTurn === ordinal) return row // this turn is answered already
+                claim = true
+                return {
+                  ...row,
+                  promptGenTurn: ordinal,
+                  promptSuggestion: { ...noSuggestion, status: 'analyzing', turnSeq: startSeq, at: deps.now() },
+                }
+              })
+              if (!claim) {
+                resolvePending(undefined)
+                return
               }
-            })
-            if (claim) {
-              lastPairingAt.set(sid, (deps.clock ?? (() => Date.now()))())
-              deps.log?.(`prompt: pairing generation begins at round start for ${sid} (turn ${String(ordinal)}) — fresh as of the round opening, it will steer this round (#709)`)
+              deps.log?.(`prompt: goal-round directive generation begins at round start for ${sid} (turn ${String(ordinal)}) — the pre-step override composes this round's prompt (#829)`)
               deps.pushRow?.(session, sid)
-              await runAttempt(session, startSeq)
+              const offer = await runAttempt(session, startSeq)
+              resolvePending(offer !== undefined && offer.intent === 'worker-step' ? offer.text : undefined)
+            } catch (error) {
+              const message = String((error as Error)?.message ?? error).slice(0, 160)
+              deps.warn?.(`prompt: goal-round directive generation failed for ${sid}: ${message}`)
+              resolvePending(undefined)
             }
-            return
-          }
+          }, `turn/start${typeof ev.seq === 'number' ? ` seq ${String(ev.seq)}` : ''}`)
+          return
+        }
+        section(sid, async () => {
           let superseded = false
           await deps.store.mutate(sid, (row) => {
             const cur = row.promptSuggestion ?? noSuggestion
@@ -313,43 +329,6 @@ export function makePromptRoundRunner(deps: PromptRunnerDeps): (session: { id: s
             deps.pushRow?.(session, sid)
           }
         }, `turn/start${typeof ev.seq === 'number' ? ` seq ${String(ev.seq)}` : ''}`)
-        return
-      }
-      // #723 (maintainer ruling 2026-12-04), made OPT-IN by #743 (maintainer ruling 2026-12-11:
-      // the DEFAULT is one steer per round — the live SAIP session showed the always-on cadence
-      // re-steering near-identical advice every ~2 minutes inside one unfinished turn). At every
-      // STEP boundary of a RUNNING goal-driven round, IF the cadence is enabled AND the human's
-      // loop is armed (#723's own ruling text said "and autorun armed"; the shipped handler never
-      // consulted it — claims kept landing after the maintainer disarmed at 21:32:09), IF the
-      // pairing interval elapsed and nothing is in flight, re-derive a FRESH suggestion
-      // (cache-read bypassed — freshness as of the round's latest steps is the point) and let it
-      // steer the same round through the loop's existing gates (one-per-turnSeq AND the #743
-      // sameness gate: identical advice is suppressed loudly, never re-sent).
-      if (ev?.type === 'step/end' && typeof ev.seq === 'number') {
-        if (!deps.enabled() || !deps.eligible(session)) return
-        const sid = session.id
-        if (deps.goalDriving?.(sid) !== true) return
-        if (deps.stepPairing?.() !== true) return
-        if (deps.armed?.(sid) !== true) return
-        const interval = deps.pairingIntervalMs?.() ?? 120_000
-        const nowMs = (deps.clock ?? (() => Date.now()))()
-        const prev = lastPairingAt.get(sid) ?? 0
-        if (nowMs - prev < interval) return
-        const stepSeq = ev.seq
-        section(sid, async () => {
-          let claim = false
-          await deps.store.mutate(sid, (row) => {
-            const cur = row.promptSuggestion ?? noSuggestion
-            if (cur.status === 'analyzing') return row // one generation in flight, never stacked
-            claim = true
-            return { ...row, promptSuggestion: { ...noSuggestion, status: 'analyzing', turnSeq: stepSeq, at: deps.now() } }
-          })
-          if (!claim) return
-          lastPairingAt.set(sid, nowMs)
-          deps.log?.(`prompt: pairing re-derives at the step boundary for ${sid} (turn ${String(stepSeq)}) — a fresh steer is due for the running round (#723, opt-in per #743)`)
-          deps.pushRow?.(session, sid)
-          await runAttempt(session, stepSeq, true)
-        }, `step/end seq ${String(stepSeq)}`)
         return
       }
       if (ev?.type !== 'turn/end' || typeof ev.seq !== 'number') return
@@ -392,9 +371,10 @@ export function makePromptRoundRunner(deps: PromptRunnerDeps): (session: { id: s
           // #700 keeps its voice HERE: a host-initiated pause ABORTS the running round, and
           // this boundary of a start-claimed turn is the edge where the loop must re-see the
           // goal. Skipping the CALL must not skip the DECISION — hand the live offer back to
-          // the loop's gate, which alone decides: goal still driving → nothing repeats (the
-          // steer dedup holds); goal stopped → the halt speaks, disarms and mirrors as the
-          // ruling demands. No new timing, no second model call, one predicate.
+          // the loop's gate, which alone decides: goal still driving → nothing fires (the
+          // chapters pre-step override owns the round prompt); goal stopped → the halt speaks,
+          // disarms and mirrors as the ruling demands. No new timing, no second model call,
+          // one predicate.
           if (offerAtSkip !== undefined && offerAtSkip.status === 'ready' && offerAtSkip.text !== '') deps.onReady?.(id, offerAtSkip)
           return
         }
@@ -410,4 +390,12 @@ export function makePromptRoundRunner(deps: PromptRunnerDeps): (session: { id: s
       deps.warn?.(`prompt: turn listener failed: ${String((error as Error)?.message ?? error).slice(0, 160)}`)
     }
   }
+  const runner = handler as PromptRoundRunner
+  runner.goalRoundDirective = (sessionId, turn) => {
+    const pending = roundDirectives.get(sessionId)
+    if (pending === undefined) return Promise.resolve(undefined)
+    if (turn !== undefined && pending.turn !== turn) return Promise.resolve(undefined)
+    return pending.promise
+  }
+  return runner
 }

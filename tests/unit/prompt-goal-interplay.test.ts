@@ -15,8 +15,9 @@ const ROOT = path.resolve(import.meta.dirname, '..', '..')
  *    activation==='armed'` (`dsh-goal-round-driver/src/index.ts:107`). That predicate is
  *    `goalDriverOwnsTheTurn`, and it is the ONLY authority test in the fire path.
  *  - A PRESENT goal owns the loop absolutely, by STATE, never by history:
- *      active+armed → the driver STARTS the turns; the loop STEERS each running round with the
- *                     fresh suggestion via the host's steer lane (#709; slot stays armed);
+ *      active+armed → the driver STARTS the turns; the chapters pre-step override composes each
+ *                     round's prompt from the generated directive (#829; slot stays armed; the
+ *                     loop neither starts the turn nor delivers into the running round);
  *      present, anything else → the loop HALTS — refuses LOUDLY, self-disarms, mirrors the flip at once;
  *      no goal → the #113 suggestion loop fires.
  *    The earlier actor bookkeeping (#691) kept firing after a human stop — the live 2026-12-01 incident:
@@ -39,7 +40,7 @@ const offer = (over: Partial<PromptSuggestionState> = {}): PromptSuggestionState
 })
 const GOAL = { phase: 'active' as const, activation: 'armed' as const, revision: 3 }
 
-function loop(deps: { maxRounds?: number, steer?: (id: string, text: string) => void, running?: boolean } = {}) {
+function loop(deps: { maxRounds?: number, running?: boolean } = {}) {
   const fired: Array<{ id: string; text: string }> = []
   const logs: string[] = []
   const warns: string[] = []
@@ -48,7 +49,6 @@ function loop(deps: { maxRounds?: number, steer?: (id: string, text: string) => 
     followup: (id, text) => { fired.push({ id, text }) },
     maxRounds: () => deps.maxRounds ?? 10,
     onRefuse: (id) => { refusals.push(id) },
-    ...(deps.steer === undefined ? {} : { steer: deps.steer }),
     ...(deps.running === undefined ? {} : { running: () => deps.running }),
     log: (m) => { logs.push(m) },
     warn: (m) => { warns.push(m) },
@@ -57,101 +57,17 @@ function loop(deps: { maxRounds?: number, steer?: (id: string, text: string) => 
   return { l, fired, logs, warns, refusals }
 }
 
-test('#709: an ACTIVE+ARMED goal starts the turns; the loop STEERS the running round, stays armed, says so', () => {
-  const steered: Array<{ id: string; text: string }> = []
-  const { l, fired, logs } = loop({ steer: (id, text) => { steered.push({ id, text }) }, running: true })
+test('#709/#829: an ACTIVE+ARMED goal never FIRES and the loop no longer steers — the pre-step override owns the prompt', () => {
+  const { l, fired, logs } = loop({ running: true })
   assert.equal(goalDriverOwnsTheTurn(GOAL), true, 'the measured host rule: the driver queues at active+armed')
   assert.equal(l.maybeFire('S', offer({ goalRevision: 3 }), GOAL), false,
     'the turn belongs to the goal round — the loop never starts one beside an armed goal (#700 absolutes stand)')
-  assert.deepEqual(fired, [], 'and it never QUEUES one either: no next-turn message on the steer path')
-  assert.deepEqual(steered, [{ id: 'S', text: 'Run the eight-leg replay and report.' }],
-    'the fresh suggestion joined the RUNNING round through the host steer lane (maintainer pairing)')
-  assert.ok(logs.some((m) => m.includes('STEERED the running goal round')),
-    'the steer is announced, never silent (#61)')
-  assert.equal(l.statusOf('S').autorun, 'armed', 'steering never consumes or disarms the slot')
-  // one steer per suggestion: re-presenting the same turnSeq must not double the message
-  assert.equal(l.maybeFire('S', offer({ goalRevision: 3 }), GOAL), false)
-  assert.equal(steered.length, 1, 'one steer per suggestion')
-  // #743 FLIPPED ROW — this row encoded the old contract ("the NEXT suggestion steers the next
-  // round" for ANY new turnSeq). The live timestamps that forced the flip: SAIP cd372e57,
-  // 21:30:01 and 21:32:25 UTC 2026-12-11 — two near-identical steers inside ONE unfinished turn,
-  // because cadence re-derivations carry fresh step seqs. Same round + same text is now
-  // suppressed; the NEXT round (noteRound at turn/start) is owed its steer again.
+  assert.deepEqual(fired, [], 'and it never QUEUES one either: no next-turn message from the loop')
+  assert.equal(l.statusOf('S').autorun, 'armed', 'yielding to the override never consumes or disarms the slot')
+  assert.ok(!logs.some((m) => m.includes('STEERED')), 'the old steer delivery is gone — no delivery line may exist')
   assert.equal(l.maybeFire('S', offer({ turnSeq: 11, goalRevision: 3 }), GOAL), false)
-  assert.equal(steered.length, 1, 'an identical directive never re-steers the same round (#743)')
-  l.noteRound('S')
-  assert.equal(l.maybeFire('S', offer({ turnSeq: 11, goalRevision: 3 }), GOAL), false)
-  assert.equal(steered.length, 2, 'the next round is owed its steer even when the text repeats (#743)')
+  assert.deepEqual(fired, [], 'repeated offers under a driving goal still never start a turn')
   assert.equal(l.statusOf('S').autorun, 'armed')
-})
-
-// #743 (maintainer ruling 2026-12-11): "we need to do something about the sameness." The gate is
-// exact-normalized-match per round — fuzzy similarity would invent suppressions (#289's rule).
-test('#743: identical text is suppressed inside a round, different text steers, a new round resets the memory', () => {
-  const steered: string[] = []
-  const { l, logs } = loop({ steer: (_id, text) => { steered.push(text) }, running: true })
-  assert.equal(l.maybeFire('S', offer({ goalRevision: 3, text: 'Run the full test suite.' }), GOAL), false)
-  assert.deepEqual(steered, ['Run the full test suite.'])
-  // same round, a cadence re-derivation's fresh offer seq, identical advice → suppressed
-  assert.equal(l.maybeFire('S', offer({ turnSeq: 11, goalRevision: 3, text: 'Run the full test suite.' }), GOAL), false)
-  assert.equal(steered.length, 1, 'the drumbeat is dead: one directive per round, not one per interval')
-  assert.ok(logs.some((m) => m.includes("identical to this round's last delivered steer")), 'the suppression is loud, never silent (#61)')
-  // case/whitespace folding: a regeneration that only drifted in spacing is still the same directive
-  assert.equal(l.maybeFire('S', offer({ turnSeq: 12, goalRevision: 3, text: 'run the FULL  test suite.' }), GOAL), false)
-  assert.equal(steered.length, 1)
-  // genuinely different advice passes the SAME gate — sameness is the gate, not freshness
-  assert.equal(l.maybeFire('S', offer({ turnSeq: 13, goalRevision: 3, text: 'Commit Phase 1 and open Phase 2.' }), GOAL), false)
-  assert.equal(steered.length, 2)
-  // a new round owes its steer even when the directive repeats (noteRound rides turn/start)
-  l.noteRound('S')
-  assert.equal(l.maybeFire('S', offer({ turnSeq: 20, goalRevision: 3, text: 'Commit Phase 1 and open Phase 2.' }), GOAL), false)
-  assert.equal(steered.length, 3, 'once per TURN: every round gets its steer (#743 contract)')
-})
-
-test('#743: a failed steer never poisons the sameness memory — delivery first, mark after', () => {
-  let broken = true
-  const steered: string[] = []
-  const l = makePromptLoop({
-    followup: () => undefined, maxRounds: () => 10,
-    steer: (_id, text) => { if (broken) throw new Error('lane gone'); steered.push(text) },
-    running: () => true, log: () => undefined, warn: () => undefined,
-  })
-  l.setArmed('S', true)
-  l.maybeFire('S', offer({ goalRevision: 3, text: 'Land the fix.' }), GOAL)
-  assert.deepEqual(steered, [], 'the throw left nothing delivered')
-  broken = false
-  l.maybeFire('S', offer({ turnSeq: 11, goalRevision: 3, text: 'Land the fix.' }), GOAL)
-  assert.deepEqual(steered, ['Land the fix.'], 'the retry delivers: only a SUCCESSFUL steer writes the text memory')
-})
-
-test('#709: a GOAL: suggestion never rides the steer lane — a re-cut waits for the keystroke (#113 stands)', () => {
-  const steered: string[] = []
-  const { l, fired, logs } = loop({ steer: (id) => { steered.push(id) }, running: true })
-  const cut = offer({ intent: 'goal-edit', text: 'Narrow the goal to the eight remaining defects.', goalRevision: 3 })
-  assert.equal(l.maybeFire('S', cut, GOAL), false)
-  assert.deepEqual(steered, [], 'steering a re-cut would launder goal-edit authority into a running round — refused')
-  assert.deepEqual(fired, [])
-  assert.ok(logs.some((m) => m.includes('NOT steering') && /re-cuts the goal/.test(m)), `named: ${logs.join(' | ')}`)
-  assert.equal(l.statusOf('S').autorun, 'armed', 'holding one offer does not disarm the loop')
-})
-
-test('#709: steer only joins a RUNNING round — an idle moment starts nothing (no queue, no turns)', () => {
-  const steered: string[] = []
-  const { l, fired } = loop({ steer: (id) => { steered.push(id) }, running: false })
-  assert.equal(l.maybeFire('S', offer({ goalRevision: 3 }), GOAL), false)
-  assert.deepEqual(steered, [], 'no running turn to join')
-  assert.deepEqual(fired, [], 'and never-queue forbids parking it into a future turn')
-})
-
-test('#709: a failed steer does not consume the offer — delivery first, mark after', () => {
-  const { l } = loop({ steer: () => { throw new Error('no steer lane for session') }, running: true })
-  assert.equal(l.maybeFire('S', offer({ goalRevision: 3 }), GOAL), false)
-  const steeredAgain: string[] = []
-  // a later present with a WORKING lane must still deliver (the offer was not swallowed)
-  const l2 = makePromptLoop({ followup: () => undefined, maxRounds: () => 10, steer: (id) => { steeredAgain.push(id) }, running: () => true, log: () => undefined, warn: () => undefined })
-  l2.setArmed('S', true)
-  assert.equal(l2.maybeFire('S', offer({ goalRevision: 3 }), GOAL), false)
-  assert.deepEqual(steeredAgain, ['S'], 'steer retried because the first attempt never delivered')
 })
 
 test('a goal edit is never auto-run — Run is the human\'s keystroke, and the only one the host authorises (#113 stands)', () => {
@@ -169,15 +85,11 @@ test('a goal edit is never auto-run — Run is the human\'s keystroke, and the o
   assert.equal(l.statusOf('S').autorun, 'disarmed', 'a present-but-not-owning goal halts the loop, edit offer or not')
 })
 
-test('a goal re-cut cannot be raced: under an armed goal the loop never fires, and a revision-stale steer is dropped (#709)', () => {
-  const steered: string[] = []
-  const { l, fired, logs } = loop({ steer: (id) => { steered.push(id) }, running: true })
-  const stale = offer({ goalRevision: 3 })
-  assert.equal(l.maybeFire('S', stale, { phase: 'active', activation: 'armed', revision: 4 }), false,
-    'revision moved 3 → 4 under an armed goal: refused')
+test('under an armed goal the loop never fires any offer; a stopped goal still halts (#700)', () => {
+  const { l, fired, logs } = loop({ running: true })
+  assert.equal(l.maybeFire('S', offer({ goalRevision: 3 }), { phase: 'active', activation: 'armed', revision: 4 }), false,
+    'an armed goal owns the turn regardless of the offer revision')
   assert.equal(fired.length, 0)
-  assert.deepEqual(steered, [], 'a stale directive must not steer the round that was cut against the NEW revision')
-  assert.ok(logs.some((m) => m.includes('dropping a stale offer') && m.includes('#709')), `named: ${logs.join(' | ')}`)
   assert.equal(l.maybeFire('S', offer({ turnSeq: 13, goalRevision: 4 }), { phase: 'active', activation: 'disarmed', revision: 4 }), false,
     'the same fresh offer under a STOPPED goal: halt, not fire — the gate dominates every goal-present shape')
   assert.ok(logs.some((m) => m.includes('the goal is stopped (active/disarmed)')), 'the halt still names the pair (#700)')
@@ -239,24 +151,21 @@ test('#697 halt: a stopped goal ends the loop by ITSELF — refuse LOUD, self-di
   assert.equal(l.statusOf('S').autorun, 'disarmed', 'a re-armed loop halts again at the next boundary — no actor bookkeeping')
 })
 
-test('#709 the flip sequence: state decides at each boundary — steer while armed, halt when stopped', () => {
+test('#709/#829 the flip sequence: state decides at each boundary — the loop yields while armed, halts when stopped', () => {
   // One live goal object, three service states in order — the same sequence the GoalBar shows
-  // the human. The plugin never writes the bit, so the bit IS the story; what the loop DOES
-  // with it is the pairing: steer the running round while armed, halt when you stop it.
+  // the human. The plugin never writes the bit, so the bit IS the story: while armed the
+  // pre-step override owns the goal round's prompt and the loop stays idle; when stopped the
+  // loop halts with the goal.
   let activation: 'armed' | 'disarmed' = 'armed'
-  let running = true
   const fired: string[] = []
-  const steered: number[] = []
   const logs: string[] = []
   const l = makePromptLoop({
     followup: (_id, t) => { fired.push(t) }, maxRounds: () => 10,
-    steer: () => { steered.push(1) }, running: () => running,
     log: (m) => { logs.push(m) }, warn: (m) => { logs.push(m) },
   })
   l.setArmed('S', true)
   assert.equal(l.maybeFire('S', offer({ turnSeq: 1, goalRevision: 1 }), { phase: 'active', activation, revision: 1 }), false,
     'the loop never starts turns under an armed goal — the goal round leads')
-  assert.equal(steered.length, 1, 'armed+armed: the suggestion STEERS the running round (#709 pairing)')
   assert.deepEqual(fired, [], 'no next-turn message queued')
   assert.equal(l.statusOf('S').autorun, 'armed')
   activation = 'disarmed' // the human presses STOP on the goal bar — the only hand that touches this bit
@@ -266,33 +175,27 @@ test('#709 the flip sequence: state decides at each boundary — steer while arm
   activation = 'armed' // the human replays the goal
   l.setArmed('S', true) // and re-arms the loop
   assert.equal(l.maybeFire('S', offer({ turnSeq: 3, goalRevision: 1 }), { phase: 'active', activation, revision: 1 }), false)
-  assert.equal(steered.length, 2, 'steer again under the replayed goal — the pairing resumes, still no takeover')
   assert.deepEqual(fired, [], 'across the whole sequence the loop never STARTED a turn while a goal was present')
 })
 
-test('#718: a delivered steer retires the row through the wiring — and only AFTER delivery', () => {
-  const delivered: Array<{ id: string; turnSeq: number | null }> = []
-  const mk = (fail: boolean) => {
-    const l = makePromptLoop({
-      followup: () => undefined, maxRounds: () => 10,
-      steer: () => { if (fail) throw new Error('no steer lane for session') },
-      offerDelivered: (id, turnSeq) => { delivered.push({ id, turnSeq }) },
-      running: () => true, log: () => undefined, warn: () => undefined,
-    })
-    l.setArmed('S', true)
-    return l
-    }
-  mk(false).maybeFire('S', offer({ turnSeq: 12, goalRevision: 3 }), GOAL)
-  assert.deepEqual(delivered, [{ id: 'S', turnSeq: 12 }], 'delivery reports the exact claim it landed')
-  delivered.length = 0
-  mk(true).maybeFire('S', offer({ turnSeq: 13, goalRevision: 3 }), GOAL)
-  assert.deepEqual(delivered, [], 'a steer that threw RETIRES NOTHING — the offer stays deliverable')
-  // the index side: the retire must exist and be wired, guarded on the same claim
+test('#829: the index wires the pre-step goal-round override, and the old steer delivery is gone', () => {
   const idx = readFileSync(path.join(ROOT, 'src', 'index.ts'), 'utf8')
-  assert.ok(idx.includes('offerDelivered: markOfferDelivered'), 'wired')
-  const m = idx.slice(idx.indexOf('const markOfferDelivered'), idx.indexOf('const markOfferDelivered') + 900)
-  assert.ok(m.includes("cur.status !== 'ready'") && m.includes('cur.turnSeq !== turnSeq'), 'guarded: only the delivered claim retires')
-  assert.ok(m.includes("status: 'running' as const"), 'retire mirrors supersede vocabulary')
+  assert.ok(idx.includes('makeChaptersGoalRoundOverride({'), 'the plugin builds the wired override')
+  assert.ok(idx.includes('goalRoundDirective: (sessionId, turn) => promptRunner.goalRoundDirective(sessionId, turn)'),
+    'the directive generator delegates to the prompt.suggest runner path')
+  assert.ok(idx.includes('onOverride: (sessionId) => markGoalRoundDelivered(sessionId)'),
+    'a consumed directive retires its ready offer row')
+  assert.ok(idx.includes("ctx.on?.('agent/pre-step', goalRoundOverride as never)"),
+    'the override listener is registered on agent/pre-step')
+  for (const word of ['steeredPromptMessage', 'submitSteer', 'offerDelivered', 'noteRound'])
+    assert.ok(!idx.includes(word), `old steer delivery survived in index.ts: '${word}'`)
+  const loopSrc = readFileSync(path.join(ROOT, 'src', 'prompt-loop.ts'), 'utf8')
+  for (const word of ['steer?:', 'offerDelivered', 'steeredFor', 'steeredText', 'noteRound', 'STEER_PREFIX', 'steeredPromptMessage', 'Agent.steer'])
+    assert.ok(!loopSrc.includes(word), `old steer machinery survived in prompt-loop.ts: '${word}'`)
+  const runnerSrc = readFileSync(path.join(ROOT, 'src', 'prompt-runner.ts'), 'utf8')
+  assert.ok(runnerSrc.includes('goalRoundDirective = (sessionId, turn)'), 'the runner exposes its round-start directive')
+  assert.ok(!runnerSrc.includes('step/end') && !runnerSrc.includes('pairingIntervalMs') && !runnerSrc.includes('stepPairing'),
+    'step-boundary re-steer cadence is gone')
 })
 
 test('#696: yields never notify the mirror; halts do — the seam speaks when the bar truth CHANGES', () => {
@@ -355,28 +258,17 @@ test('#697 byte-pin: the gate calls goalDriverOwnsTheTurn — one predicate, liv
   assert.ok(state.includes('#697/#700'), 'the tombstone naming the supersession rides the file')
 })
 
-test('#743 byte-pin: every new gate has its WIRED consumer — a predicate with zero callers is documentation (F12)', () => {
-  // 1. The sameness gate lives in the loop's steer path and is fed by the turn/start wiring.
+test('#829 byte-pin: producer identity consumers stay wired — a predicate with zero callers is documentation (F12)', () => {
+  // The producer identity consumers stay wired after the steer path is removed.
   const loopSrc = readFileSync(path.join(ROOT, 'src', 'prompt-loop.ts'), 'utf8')
-  assert.ok(loopSrc.includes('s.steeredText === norm'), 'the steer path consults the per-round text memory')
   assert.ok(loopSrc.includes('export function isSuggestedProducer'), 'the producer predicate is exported from the identity module')
   const idx = readFileSync(path.join(ROOT, 'src', 'index.ts'), 'utf8')
-  assert.ok(idx.includes("event?.type === 'turn/start') promptLoop.noteRound(session.id)"),
-    'noteRound has a LIVE caller at turn/start — without it the suppression would stick across rounds')
   assert.ok(idx.includes('isSuggestedProducer('), 'the disarm listener uses the shared predicate, not an inline copy')
-  assert.ok(idx.includes('stepPairing: () => prompt.stepPairing().enabled'),
-    'the runner gate reads the ONE resolver (override > config) — never a second reading of the setting')
-  // 2. The cadence arm consults BOTH new gates before any claim.
-  const runnerSrc = readFileSync(path.join(ROOT, 'src', 'prompt-runner.ts'), 'utf8')
-  assert.ok(runnerSrc.includes('deps.stepPairing?.() !== true') && runnerSrc.includes('deps.armed?.(sid) !== true'),
-    'step/end claims nothing unless the cadence is opted in AND the loop is armed (#723 ruling text, #743)')
-  assert.ok(runnerSrc.includes('runAttempt(session, stepSeq, true)'), 'the cadence ask is FRESH — it bypasses the cache read')
-  // 3. The cache key and the director input both skip plugin-authored messages.
   const promptSrc = readFileSync(path.join(ROOT, 'src', 'prompt.ts'), 'utf8')
   assert.ok(promptSrc.includes('if (isSuggestedProducer(data)) continue'),
-    'lastHumanTurnSeq never counts our own [steer]/[auto] as the human turn (the self-invalidation loop)')
+    'lastHumanTurnSeq never counts our own [auto] as the human turn (the self-invalidation loop)')
   assert.ok(promptSrc.includes('human: isHumanAuthored(data) && !suggested'),
-    'the director-input cut cannot start at our own previous steer')
+    'the director-input cut cannot start at our own previous suggestion')
   assert.ok(promptSrc.includes('...(suggested ? { suggested: true } : {})'),
     'the producer flag rides the tail entry — conditional, so the #340 rows keep their exact shape')
   assert.ok(promptSrc.includes('ALREADY DELIVERED — never re-issue it'),

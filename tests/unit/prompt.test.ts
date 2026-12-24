@@ -7,8 +7,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  PROMPT_SETTING_KEY, ROUNDS_SETTING_KEY, STEP_PAIRING_SETTING_KEY, buildSuggestInput, createPromptSurface, type ChapterHistoryEntry, effectivePromptSpec, effectiveRoundsCap,
-  effectiveStepPairing, lastHumanTurnSeq, lastTurnFromEvents, promptChaptersOf, resolvePromptRoute, tailFromEvents, validateSuggestion,
+  PROMPT_SETTING_KEY, ROUNDS_SETTING_KEY, buildSuggestInput, createPromptSurface, type ChapterHistoryEntry, effectivePromptSpec, effectiveRoundsCap,
+  lastHumanTurnSeq, lastTurnFromEvents, promptChaptersOf, resolvePromptRoute, tailFromEvents, validateSuggestion,
   type PromptDeps, type PromptRoute,
 } from '../../src/prompt.ts'
 
@@ -331,44 +331,6 @@ test('#743: our own [steer] never invalidates the cache; a real human message st
   const third = await w.surface.suggest(typed)
   assert.equal(third.text, 'second advice')
   assert.equal(w.calls(), 2, 'the human keystroke is the only mid-turn retirer')
-})
-
-test('#743: fresh:true (the cadence re-derive) bypasses the cache READ but still WRITES it', async () => {
-  const w = world({ settings: new Map([[PROMPT_SETTING_KEY, 'p/m']]), fetches: ['opening advice', 'cadence advice'] })
-  const first = await w.surface.suggest(SESSION)
-  assert.equal(first.text, 'opening advice')
-  // the default path stays cached…
-  const again = await w.surface.suggest(SESSION)
-  assert.equal(again.text, 'opening advice')
-  assert.equal(w.calls(), 1)
-  // …the cadence ask is by definition fresh (generated after the round's latest steps)
-  const fresh = await w.surface.suggest(SESSION, { fresh: true })
-  assert.equal(fresh.text, 'cadence advice')
-  assert.equal(w.calls(), 2, 'fresh skips the cache read')
-  // and its write lands: the next default read sees the newest advice with no new call
-  const after = await w.surface.suggest(SESSION)
-  assert.equal(after.text, 'cadence advice')
-  assert.equal(w.calls(), 2, 'the fresh write updated the entry under the same key')
-})
-
-test('#743: effectiveStepPairing — override > config, default OFF, one predicate for verb/status/runner', async () => {
-  assert.deepEqual(effectiveStepPairing(undefined, undefined), { enabled: false, source: 'config' }, 'the shipped default is once-per-round')
-  assert.deepEqual(effectiveStepPairing(undefined, false), { enabled: false, source: 'config' })
-  assert.deepEqual(effectiveStepPairing(undefined, true), { enabled: true, source: 'config' }, 'a profile CAN enable the cadence')
-  assert.deepEqual(effectiveStepPairing('on', false), { enabled: true, source: 'override' })
-  assert.deepEqual(effectiveStepPairing('OFF', true), { enabled: false, source: 'override' }, 'case-folded, like every stored verb')
-  assert.deepEqual(effectiveStepPairing(' ON ', false), { enabled: true, source: 'override' })
-  assert.deepEqual(effectiveStepPairing('garbage', true), { enabled: true, source: 'config' }, 'a junk override falls through to config, never guesses')
-  assert.deepEqual(effectiveStepPairing('', true), { enabled: true, source: 'config' }, 'empty = cleared = config')
-  // the surface spine: setStepPairing writes the SAME key the resolver reads
-  const w = world({ settings: new Map(), fetches: [] })
-  assert.deepEqual(w.surface.stepPairing(), { enabled: false, source: 'config' })
-  await w.surface.setStepPairing('on')
-  assert.equal(w.settings.get(STEP_PAIRING_SETTING_KEY), 'on')
-  assert.deepEqual(w.surface.stepPairing(), { enabled: true, source: 'override' })
-  await w.surface.setStepPairing(null)
-  assert.equal(w.settings.has(STEP_PAIRING_SETTING_KEY), false, 'null DELETES the override (config governs again)')
-  assert.deepEqual(w.surface.stepPairing(), { enabled: false, source: 'config' })
 })
 
 test('concurrent requests for one session share ONE in-flight call', async () => {
