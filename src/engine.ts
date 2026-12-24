@@ -510,9 +510,9 @@ export class ChaptersCompactionEngine extends BasicCompactionEngine {
       enrichmentEnabled, enrichmentModel, enrichmentTrigger, enrichmentIdleMs, enrichmentBatchCap,
       vocabApply, vocabCoMin, vocabOverlapMin, enrichmentMaxTokens,
       treedxFetchTimeoutMs, treedxWorkspaceTtlSeconds, treedxLeaseRetries, treedxLeaseRetryDelayMs,
-      ...baseConfig
+      ...rawBaseConfig
     } = config
-    super(ctx, baseConfig)
+    super(ctx, baseCompactionConfigForHost(rawBaseConfig as Record<string, unknown>) as BasicCompactionConfig)
     // The realm's module copy owns its own provider registry (cordis isolation
     // between planes): register the configured TreeDX transport HERE, exactly
     // as the host plane does in its apply(). Row defaults keep this correct
@@ -1597,6 +1597,43 @@ export class ChaptersCompactionEngine extends BasicCompactionEngine {
     if (cwdNow !== undefined) void this.#scheduler().then((s) => s.schedule(cwdNow, 'archive:compaction')).catch(() => undefined)
     for (const w of wrote.warnings) this.ctx.logger?.warn?.(`dsh-chapters: ${w}`)
   }
+}
+
+/**
+ * The keys the installed host's own `BasicCompactionConfig` schema declares.
+ *
+ * 0.4.0-alpha.1 removed `compactionRetries` from the base config (and from its per-model
+ * policies), while every older supported host still declares it. Reading the host's actual
+ * static schema is the gate; a version comparison would hard-code a boundary that can move.
+ * `null` means this host exposes no readable schema — keep the historical pass-through.
+ */
+export function hostBasicCompactionFields(): ReadonlySet<string> | null {
+  const schema = (BasicCompactionEngine as unknown as { Config?: { dict?: Record<string, unknown> } }).Config
+  if (schema?.dict === undefined || schema.dict === null || typeof schema.dict !== 'object') return null
+  return new Set(Object.keys(schema.dict))
+}
+
+/**
+ * Shape the config for `super()`. When the host no longer declares `compactionRetries`,
+ * remove it from both the top level and every model policy; newer hosts reject unknown keys.
+ * Input objects and arrays are never mutated.
+ */
+export function baseCompactionConfigForHost(
+  config: Record<string, unknown>,
+  hostFields: ReadonlySet<string> | null = hostBasicCompactionFields(),
+): Record<string, unknown> {
+  if (hostFields === null || hostFields.has('compactionRetries')) return config
+  const base: Record<string, unknown> = { ...config }
+  delete base.compactionRetries
+  if (Array.isArray(base.modelPolicies)) {
+    base.modelPolicies = base.modelPolicies.map((policy) => {
+      if (policy === null || typeof policy !== 'object' || Array.isArray(policy)) return policy
+      const next = { ...(policy as Record<string, unknown>) }
+      delete next.compactionRetries
+      return next
+    })
+  }
+  return base
 }
 
 export default ChaptersCompactionEngine

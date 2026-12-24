@@ -14,7 +14,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { ChaptersCompactionEngine } from '../../src/engine.ts'
+import { ChaptersCompactionEngine, baseCompactionConfigForHost, hostBasicCompactionFields } from '../../src/engine.ts'
 import { selectProvider, gitProvider } from '../../src/provider.ts'
 import { makeDomainStore } from '../../src/store.ts'
 
@@ -106,7 +106,7 @@ function harness(config: Record<string, unknown> = {}, opts: { plotStream?: bool
   const engine = new ChaptersCompactionEngine(ctx as never, {
     thresholdRatio: 0.9, retainRatio: 0.15,
     summarizationProvider: '', summarizationModel: '',
-    maxTokens: 900, compactionRetries: 1, maxOverflowRetries: 0, auto: false,
+    maxTokens: 900, maxOverflowRetries: 0, auto: false,
     artifactStoreRoot: '.dsh-chapters', chapterTokenTarget: 4000,
     ...config,
   } as never)
@@ -150,6 +150,40 @@ test('construction: logger line, listeners armed, TreeDX provider registered on 
     await h.settle()
     const st = await h.store.get('s-boot')
     assert.equal(st.collections.length, 1, 'the signature listener is live on the constructed engine')
+  } finally { h.dispose() }
+})
+
+test('0.4.0-alpha.1 host shape: base config drops compactionRetries when the host schema omits it', () => {
+  const input = {
+    maxTokens: 900, compactionRetries: 2, maxOverflowRetries: 0, auto: false,
+    modelPolicies: [{ provider: 'p', model: 'm', compactionRetries: 3, maxTokens: 100 }],
+  }
+  const hostFields = new Set(['maxTokens', 'maxOverflowRetries', 'auto', 'modelPolicies'])
+  const shaped = baseCompactionConfigForHost(input, hostFields)
+  assert.equal(Object.hasOwn(shaped, 'compactionRetries'), false, 'top-level key removed')
+  assert.equal(
+    Object.hasOwn((shaped.modelPolicies as Array<Record<string, unknown>>)[0]!, 'compactionRetries'),
+    false,
+    'per-model key removed',
+  )
+  assert.equal(Object.hasOwn(input, 'compactionRetries'), true, 'input was not mutated')
+  const legacy = baseCompactionConfigForHost(input, new Set([...hostFields, 'compactionRetries']))
+  assert.equal(legacy.compactionRetries, 2, 'a host that declares the field still receives it')
+})
+
+test('0.4.0-alpha.1 host shape: constructor accepts legacy config and strips only undeclared compactionRetries', () => {
+  const h = harness({
+    compactionRetries: 2,
+    modelPolicies: [{ provider: 'p', model: 'm', compactionRetries: 3, maxTokens: 100 }],
+  })
+  try {
+    const fields = hostBasicCompactionFields()
+    const config = (h.engine as unknown as { config: Record<string, unknown> }).config
+    if (fields !== null && !fields.has('compactionRetries')) {
+      assert.equal('compactionRetries' in config, false, 'the 0.4.0-alpha.1 shape constructs without the removed key')
+    } else {
+      assert.equal(config.compactionRetries, 2, 'older hosts still receive the declared key')
+    }
   } finally { h.dispose() }
 })
 

@@ -45,7 +45,8 @@ import { carryActivePlan, detectPlans } from './plans.ts'
 import { buildRulesSection, collectMirrorRules } from './rules.ts'
 import { createPromptSurface, promptChaptersForLineage, PROMPT_SETTING_KEY } from './prompt.ts'
 import type { ModelsLlm } from './models-command.ts'
-import { isSuggestedProducer, makePromptLoop, steeredPromptMessage, suggestPromptMessage } from './prompt-loop.ts'
+import { isSuggestedProducer, makePromptLoop, suggestPromptMessage } from './prompt-loop.ts'
+import { makeChaptersGoalRoundOverride } from './goal-round-override.ts'
 import { formatRetrievalSummary } from './retrieval-stats.ts'
 import { deliveredOffer, makePromptRoundRunner, reconcilePromptRow } from './prompt-runner.ts'
 import { makeReloadSelfCheckListener, type ReloadCheckDeps } from './reload-check.ts'
@@ -218,14 +219,6 @@ export interface Config {
   /** #113: how many turns an armed autorun may start before it stops and says so. Re-arming does NOT
    * refresh it, so arming cannot become an infinite loop; the budget is per process, like the flag. */
   promptMaxRounds: number
-  /** #723: minimum seconds between PAIRING generations inside one running goal round
-   *  (step-boundary re-derivation). Floor 30; the round's start always claims its own. */
-  promptPairingMinIntervalSec: number
-  /** #743: is the step-boundary cadence enabled at all? Default FALSE — each goal round is
-   *  steered ONCE by the suggestion generated as the round opens (maintainer ruling
-   *  2026-12-11, superseding #723's always-on cadence). `/chapters-prompt pairing on|off`
-   *  overrides live; the interval knob above only means something while this is on. */
-  promptStepPairing: boolean
   /** #497: push the birth 'idle' record at a session's first event? Default false — loads never write. */
   promptPushBirth: boolean
   /** #117: cap on the printed `/chapters-repair` report, so one dry-run cannot emit 300 KB into a 32K window. */
@@ -362,11 +355,6 @@ export const Config = Schema.object({
   // raise at runtime. /chapters-prompt rounds <n|unlimited> overrides live; a positive config
   // value still means an operator asked for one.
   promptMaxRounds: Schema.number().default(0),
-  // #723: step-boundary pairing cadence inside a long goal round. Default 120 s; a
-  // smaller value is floored to 30 s by the reader so the knob cannot become a hammer.
-  promptPairingMinIntervalSec: Schema.number().default(120),
-  // #743: the cadence itself is OPT-IN — the default contract is one steer per round.
-  promptStepPairing: Schema.boolean().default(false),
   // #497: the birth push (the #218 first-event 'idle' record) is OFF by default, because it
   // runs on every session LOAD in a fresh process and its dedup depends on reading the host
   // projection at boot — a path that fails exactly when generations shift, appending another
@@ -666,7 +654,6 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
       config: {
         model: config.promptModel,
         maxRounds: config.promptMaxRounds, // #505
-        stepPairing: config.promptStepPairing, // #743
         contextChars: config.promptContextChars,
         maxChars: config.promptMaxChars,
         contextRatio: config.promptContextRatio,
@@ -708,25 +695,14 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
       if (agent?.followup === undefined) throw new Error(`no live agent for ${String(sessionId)}`)
       agent.followup(suggestPromptMessage(text, sessionId, turnSeq))
     }
-    // #709: the steering lane. The host's OWN primitive — Agent.steer inserts at the RUNNING
-    // turn's next step (agent-loop/src/agent.ts:183) — exactly the pairing the maintainer
-    // ruled: the goal round starts the turn, the ready suggestion joins it, separated in the
-    // timeline. A missing steer throws; the loop treats that dep as absent and warns ONCE.
-    const submitSteer = (sessionId: string, text: string, turnSeq: number | null): void => {
-      const agents = ctx.agents as unknown as { get?: (id: string) => { steer?: (message: unknown) => unknown } }
-      const agent = agents?.get?.(sessionId)
-      if (agent?.steer === undefined) throw new Error(`no steer lane for ${String(sessionId)}`)
-      agent.steer(steeredPromptMessage(text, sessionId, turnSeq))
-    }
-    // #718: a delivered steer retires the row exactly like a supersede — the fired path never
-    // needed this because its message STARTS a turn and turn/START clears the row; a steer
-    // joins a running round, so no such event comes. Guarded on the same claim the steer used.
-    const markOfferDelivered = (sessionId: string, turnSeq: number | null): void => {
+    // #829: the pre-step override admits the generated directive as the goal-round prompt;
+    // retire the ready offer row it consumed (ready -> running) and mirror the change.
+    const markGoalRoundDelivered = (sessionId: string): void => {
       const prev = (ctx.agents as unknown as { get?: (id: string) => { session?: unknown } } | undefined)?.get?.(sessionId)?.session
       void store.mutate(sessionId, (row) => {
         const cur = row.promptSuggestion
-        if (cur.status !== 'ready' || (turnSeq !== null && cur.turnSeq !== turnSeq)) return row
-        return { ...row, promptSuggestion: { ...row.promptSuggestion, status: 'running' as const, turnSeq: null, text: '' } }
+        if (cur === undefined || cur.status !== 'ready') return row
+        return { ...row, promptSuggestion: { ...cur, status: 'running' as const, turnSeq: null, text: '' } }
       }).then(() => { if (prev !== undefined) pushBar(prev, sessionId) }, () => undefined)
     }
     // #723: one helper for the live-agent running fact (the never-queue gate AND the
@@ -739,8 +715,6 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
     }
     const promptLoop = makePromptLoop({
       followup: submitOffer,
-      steer: submitSteer,
-      offerDelivered: markOfferDelivered,
       // #505: override > config, resolved by the ONE predicate the verb and status share.
       maxRounds: () => prompt.roundsCap().cap,
       // The host's cooperative brake: `GoalService.disarm` stops the driver re-injecting rounds and changes
@@ -948,12 +922,10 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
       setAutorun: (sessionId: string, on: boolean, session?: unknown) => {
         const r = promptLoop.setArmed(sessionId, on)
         // #723 (arming-race fix, maintainer ruling): arming WITH a live offer is an order,
-        // not a wish. In the no-goal path this already fires the on-screen offer; with a
-        // goal driving, the ready-time steer can race arming by a second (measured live:
-        // ready 01:22:17.377, armed 01:22:18.426 — the steer lost, the bar stranded).
-        // Re-present the live row to the SAME gate immediately; its own guards (armed,
-        // ready, revision, one-per-turnSeq steeredFor, never-queue) decide. No second
-        // predicate, no direct steer here.
+        // not a wish. In the no-goal path this fires the on-screen offer immediately. With
+        // a goal active+armed, the chapters pre-step override owns the round prompt and the
+        // loop only yields, so the ready row is re-presented to the SAME gate and its own
+        // guards (armed, ready, revision, never-queue) decide. No second predicate here.
         if (on) void promptRow.get(sessionId).then((row) => {
           const st = row.promptSuggestion
           if (st === undefined || st.status !== 'ready' || st.text === '') return
@@ -1051,8 +1023,6 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
       // and its print arms share the repair report cap — one knob, not two.
       store,
       reportMaxLines: config.repairReportMaxLines,
-      // #743: the state verb reports the SAME interval number the runner debounces on.
-      promptPairingMinIntervalSec: config.promptPairingMinIntervalSec,
       save: toolsConfig,
       scheduler,
       enrich,
@@ -1213,7 +1183,7 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
       store: store as unknown as Parameters<typeof makePromptRoundRunner>[0]['store'],
       // #194: every durable row write mirrors to the push transport (order serialized per session).
       pushRow: (session: unknown, sessionId: string) => { pushBar(session, sessionId) },
-      generate: async (session, turnSeq, opts) => {
+      generate: async (session, turnSeq) => {
         // The live session object carries the events; this is the same read the archive door uses, and it
         // is payload-bearing. The GOAL is folded from those events so a suggestion cannot ignore the
         // purpose it is supposed to advance — the maintainer's rule that the two compose.
@@ -1227,7 +1197,7 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
           cwd: (session as { header?: { cwd?: string } }).header?.cwd ?? '',
           events,
           goalDirective: goalDirectiveOf(goal),
-        }, opts?.fresh === true ? { fresh: true } : undefined)
+        })
         // Built as an object with ONLY the keys that hold a value: `exactOptionalPropertyTypes` is on, so
         // `quiet: undefined` is not the same as omitting `quiet`, and a spread that always writes the key
         // would not compile — which is the right outcome, because the runner branches on presence.
@@ -1245,12 +1215,6 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
       armed: (id: string) => promptLoop.statusOf(id).autorun === 'armed',
       // #709: start-vs-end generation trigger, from the ONE driving predicate.
       goalDriving: (id: string) => promptLoop.driving(id),
-      // #723: step-boundary pairing cadence, floored at 30 s by the reader (a knob set to
-      // 1 cannot turn the auxiliary plane into a hammer against the suggestion model).
-      pairingIntervalMs: () => Math.max(30, config.promptPairingMinIntervalSec) * 1000,
-      // #743: the cadence is OPT-IN — the default contract steers each round exactly once.
-      // ONE predicate shared with the verb and the status (#505 pattern), never a second reading.
-      stepPairing: () => prompt.stepPairing().enabled,
       setTimer: (fn: () => void, ms: number) => { const t = setTimeout(fn, ms); return { cancel: () => { clearTimeout(t) } } },
       now: () => new Date().toISOString(),
       // THREE sinks, because every one of them has been the only surviving copy of an answer:
@@ -1265,10 +1229,26 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
       log: (m) => { diagnosticNote(ctx.logger, 'prompt:door', m); console.error(`[chapters-prompt] ${m}`) },
       warn: (m) => { diagnosticWarn(ctx.logger, 'prompt:door', m); console.error(`[chapters-prompt] WARN ${m}`) },
     })
+    const goalRoundOverride = makeChaptersGoalRoundOverride({
+      ctx,
+      promptLoop,
+      goalRoundDirective: (sessionId, turn) => promptRunner.goalRoundDirective(sessionId, turn),
+      onOverride: (sessionId) => markGoalRoundDelivered(sessionId),
+      log: (m) => { diagnosticNote(ctx.logger, 'prompt:override', m); console.error(`[chapters-prompt] ${m}`) },
+      warn: (m) => { diagnosticWarn(ctx.logger, 'prompt:override', m); console.error(`[chapters-prompt] WARN ${m}`) },
+    })
     const reloadSelfCheck = makeReloadSelfCheckListener({
       store: store as unknown as ReloadCheckDeps['store'],
       warn: (m) => { diagnosticWarn(ctx.logger, 'prompt:reload-check', m); console.error(`[chapters-reload] ${m}`) },
     })
+    try {
+      ctx.on?.('agent/pre-step', goalRoundOverride as never)
+      console.error('[chapters-prompt] goal-round pre-step override armed')
+      ctx.logger?.info?.('dsh-chapters: goal-round pre-step override armed — an armed autorun replaces the goal-round prompt with the generated directive (#829)')
+    } catch (error) {
+      diagnosticWarn(ctx.logger, 'prompt:override', 'goal-round pre-step override registration REFUSED', error)
+      ctx.logger?.warn?.(`dsh-chapters: goal-round pre-step override registration REFUSED (${String((error as Error)?.message ?? error).slice(0, 160)})`)
+    }
     try {
       ctx.on?.('session/event', ((session: { id?: string; header?: Record<string, unknown> }, event: { type?: string; data?: { source?: { kind?: string } } }) => {
         if (session?.id === undefined) return
@@ -1283,11 +1263,6 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
         // cut ask the same question, and three inline copies are three drift chances (#59).
         if (event?.type === 'user/message' && event.data?.source?.kind === 'user'
           && !isSuggestedProducer((event.data ?? {}) as Record<string, unknown>)) promptBar.disarmHuman(session.id, session)
-        // #743: round identity for the sameness gate — a new turn clears the loop's last-steered-text
-        // memory, so the NEXT round is owed its own steer even when the directive text repeats.
-        // Consumer pinned by the #743 row in prompt-goal-interplay.test.ts (the F12 standing gate:
-        // a predicate without a wired consumer is documentation, not a gate).
-        if (event?.type === 'turn/start') promptLoop.noteRound(session.id)
         // Sighted, not assumed. Whether this listener is invoked at all is the question that has been
         // unanswered for a day, and `ctx.logger` answers it only inside a home the rig deletes. stderr is
         // captured by the boot's server log, so the answer survives the leg (#61).

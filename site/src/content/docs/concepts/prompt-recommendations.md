@@ -119,7 +119,7 @@ model defining the work, and you should know which mind suggested it.
 | `analyzing` | "Analyzing the session…" | a generation is running for the current turn |
 | `ready` | **Recommended Next Step** + the prompt | an offer is on screen, yours to run or ignore |
 | `failed` | the reason, in red | the call did not work — the bar keeps the last offer rather than pretending. Since #583 the reason is the HOST'S OWN WORDS (`host llm.stream failed: …`) whenever the stream carried one: 'the call completed with no text blocks' is now reserved for completions that genuinely had no text. While autorun is armed, a failure re-decides on the drains' own ladder — 60s, 3m, 9m — and an armed loop that still cannot reach the model says `OFFER STALLED` once, loudly, instead of waiting in silence |
-| `running` (a wire state since #620; also a local overlay) | "Agent is running — a fresh suggestion arrives shortly" — at a goal round the call begins at the ROUND START (#709), otherwise when it ends| a turn is in flight (from Run, autorun, or your own prompt): the previous offer is cleared and the bar collapsed, because acting on a stale offer is how a bar lies (#282) |
+| `running` (a wire state since #620; also a local overlay) | "Agent is running — a fresh suggestion arrives shortly" — at a goal round generation begins at the ROUND START (#709) and the pre-step override composes the round's prompt (#829), otherwise when it ends | a turn is in flight (from Run, autorun, or your own prompt): the previous offer is cleared and the bar collapsed, because acting on a stale offer is how a bar lies (#282) |
 
 `idle` exists because an earlier build collapsed "enabled but nothing to say yet" into `off`, and the bar
 rendered nothing while the feature was in fact working. A disabled feature and a waiting one must not look
@@ -147,7 +147,8 @@ surface; the text inside the input was never ours.
 **The goal chip (#665, bar truth since #697/#700).** The pill says, in one word, WHO owns the next
 turn boundary — and a goal's state always outranks the autorun switch: **goal-driven** (amber)
 while a goal is active and its own driver is armed (the goal rounds start the turns; with autorun
-armed the loop STEERS each running round with the fresh suggestion, #709 — two lanes, one timeline);
+armed the chapters pre-step override composes each round's prompt with the fresh suggestion, #829;
+the loop neither starts nor steers the turn);
 **goal stopped** (red) the moment a present goal is not driving — you pressed its
 stop, or it sits paused, blocked or completed — and autorun halts with it at the next boundary by
 itself, no keystroke needed; **loop-driven** (amber) with no goal and your autorun armed;
@@ -174,21 +175,19 @@ different purpose, and they are built to run together:
   conversation slice, with the instruction that the recommended step must *advance* it — and
   that if the objective is already met, the right recommendation is to close the goal out
   rather than take another round;
-- with a goal ACTIVE and its own driver armed, the GOAL's continuation runs the boundaries — and the
-  chapters loop PAIRS with it rather than yielding to it (#709, superseding 0.2.78's offers-only
-  interim): **each goal round gets exactly ONE fresh suggestion, generated as the round opens** and
-  delivered seconds later as a `[steer]` message INTO that round through the host's own steer lane
-  (`Agent.steer` — insert at the running turn's next step), so the timeline reads goal prompt first,
-  steering suggestion shortly after, separated and both guiding. **Once per round is the default**
-  (#743, maintainer ruling 2026-12-11, superseding #723's always-on cadence): a round is never
-  steered twice with the same directive, and the loop's own `[steer]`/`[auto]` messages are never
-  read back to the suggesting model as human requests — the "Last turn" the director reads starts at
-  your real keystroke, and a delivered steer never invalidates the offer cache. For genuinely long
-  rounds a repeated cadence remains available behind **`promptStepPairing` (default OFF)**: only
-  while the goal drives AND autorun is armed, each step boundary past a minimum interval
-  (`promptPairingMinIntervalSec`, default 120 s, floored to 30 s) re-derives a FRESH suggestion —
-  and a suggestion identical to the round's last delivered steer is suppressed loudly instead of
-  re-sent. Arming the loop while an offer is already waiting acts on it immediately, through the same gate. The chip still reads `goal-driven`
+- with a goal ACTIVE and its own driver armed, the GOAL's continuation runs the boundaries and the
+  chapters loop **replaces that round's prompt before the step enters** through the host's
+  `agent/pre-step` waterfall (#829, superseding the old `[steer]` delivery from #709): **each goal
+  round gets exactly ONE fresh suggestion, generated as the round opens**. When the loop is armed
+  and the live goal still owns the exact next round, the claimed goal message becomes a
+  `<goal_round>` envelope quoting the objective verbatim, followed by the generated directive — one
+  message, goal prompt and directive together, nothing displaced. A generation failure, stale goal
+  revision, stopped goal or disarmed loop leaves the host's own goal prompt untouched. **Once per
+  round is the contract**; the step-boundary `promptStepPairing` cadence and its `pairing` verb were
+  removed with the steer lane. The loop's own `[auto]` messages are never read back to the
+  suggesting model as human requests — the "Last turn" the director reads starts at your real
+  keystroke. Arming the loop while an offer is already waiting acts on it immediately, through the
+  same gate. The chip still reads `goal-driven`
   — it names who STARTS the turns, which remains the goal's own rounds. With the goal STOPPED
   (inactive, paused, blocked or complete) the loop HALTS with it at the next boundary and disarms
   itself on the spot; with no goal the loop drives the boundaries itself
@@ -206,22 +205,20 @@ move, and a **worker** that executes it, potentially on different models.
 This is the part that has to be exact, because the host splits the authority and the feature has to live
 inside that split rather than around it:
 
-- **A present goal owns the boundary (#697/#700, maintainer ruling — supersedes #620; the pairing
-  is restored as steering, #709).** Two engines must not race for one turn, and the old answer — the
+- **A present goal owns the boundary (#697/#700, maintainer ruling — supersedes #620; the chapters
+  prompt is composed in the round's pre-step, #829).** Two engines must not race for one turn, and the old answer — the
   loop disarming the goal driver (`GoalService.disarm`) to take it — fabricated a button press that
   never happened: the goal bar read 'inactive' while the loop advanced, and a goal the human had
   stopped kept advancing under 30 minutes of `[auto]` turns (live evidence, 2026-12-01). The rule is
   BAR TRUTH: the plugin never writes the goal's activation, and the goal's STATE decides every
-  boundary — active+armed ⇒ the driver STARTS the turns and the loop contributes through the host's
-  STEER lane (the ready suggestion joins the running round as a separate `[steer]` message, seconds
-  after the round's own prompt — separated in the timeline, both guiding, nothing displaced; #709
-  supersedes the 0.2.78 interim in which the loop merely yielded and offered); present+stopped ⇒ the
-  loop halts with it, loudly and by itself; no goal ⇒ the loop fires its offers as turns. This
-  needs no race: the driver queues ~200 ms after the boundary on its own, the suggestion resolves
-  ~4.7 s into the round and steers it. Never-queue (#609) keeps its letter for turns the goal does
-  NOT own — the loop never queues a suggestion into a future turn or joins an unrelated running
-  turn — and #709 carves exactly one maintainer-authorized exception from it: joining the RUNNING
-  goal ROUND through the host's own steer lane, which is the pairing, not a takeover.
+  boundary — active+armed ⇒ the driver STARTS the turns and the chapters pre-step override composes
+  that round's prompt from the generated directive (#829: the goal message quotes the objective and
+  carries the directive, nothing displaced); present+stopped ⇒ the loop halts with it, loudly and by
+  itself; no goal ⇒ the loop fires its offers as turns. The generation is begun at the round's
+  `turn/start` and the pre-step awaits it before the step enters, so there is no mid-round steering
+  race. Never-queue (#609) keeps its letter for turns the goal does NOT own — the loop never starts
+  or queues a suggestion into a goal round, and the pre-step override only composes the host's own
+  claimed goal message rather than adding a message of its own.
 - **A step that re-cuts the goal is never auto-run.** The gate is ours, and it is deliberate:
   since 0.2.51 a fired prompt rides the human lane, so the host WOULD grant it goal-edit authority —
   which is exactly why the loop withholds it. A `goal-edit` offer is held for a keystroke: you see it

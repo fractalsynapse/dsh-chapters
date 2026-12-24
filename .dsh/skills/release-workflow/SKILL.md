@@ -30,11 +30,17 @@ work references. An unavailable required check remains outstanding.
 
 ## Integrate within authority
 
-Verify the exact candidate head, current base, required checks, review and merge authority.
-Refresh affected evidence if the candidate or integration result changes. Opening a review,
-merging, approving, publishing and communicating are distinct actions; perform only those
-authorized by the request or applicable standing policy. No tool capability grants approval
-rights, and passing checks alone does not authorize integration or production publication.
+Verify the exact candidate head, current base, required checks and the maintainer's
+express permission. Refresh affected evidence if the candidate or integration result
+changes. Opening a review, merging, approving, publishing and communicating are
+distinct actions; perform only those authorized by the request or applicable standing
+policy. Agents may merge to staging or main only with express permission from the
+maintainer, after giving the maintainer the chance to review the relevant PRs. When a
+merge to main is needed for debugging or testing integration work, agents may merge
+without requiring a review, subject to that express permission. Agents must never
+merge to main or cut a tag without express permission from the maintainer. No tool
+capability grants approval rights, and passing checks alone does not authorize
+integration or production publication.
 
 After an authorized merge, clean up only task-owned resources covered by policy. Before
 branch deletion, verify repository identity, merged commit on the intended base, no later
