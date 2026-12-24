@@ -1,7 +1,7 @@
 {
-  "lib": "fa384ed275c07d5c",
+  "lib": "0cbe63035160f731",
   "promptAnchor": "d23dad742e1621b3",
-  "gitSha": "4d62ae4e5654bcb8da1f2befbf6511d4c05f315f",
-  "at": "2026-12-23T18:03:05.110Z",
+  "gitSha": "50f0c5c97e9cdf3d70d25f1b8672d7b0d91eb81e",
+  "at": "2026-12-24T17:47:47.684Z",
   "note": "written by `npm run corpus:stamp`; a replay refuses when lib/ no longer matches"
 }
