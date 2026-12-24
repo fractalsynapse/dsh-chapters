@@ -421,7 +421,7 @@ test('#700/#709: a start-claimed turn still RE-DECIDES at its boundary — the h
   w.run({ id: 'S' }, { type: 'turn/end', seq: 78, data: { turn: 7 } } as never)
   await until(() => w.readies().length >= 1)
   assert.equal(w.calls(), 1, 're-decide is the gate seeing the live offer, not a second model call')
-  assert.equal(w.readies()[0]!.status, 'ready', 'the offer rides the gate: stopped goal → halt speaks; driving goal → the steer dedup keeps it silent')
+  assert.equal(w.readies()[0]!.status, 'ready', 'the offer rides the gate: stopped goal → halt speaks; driving goal → the pre-step override owns the round prompt')
 })
 
 test('#829: a goal-edit offer is never exposed as a round directive', async () => {

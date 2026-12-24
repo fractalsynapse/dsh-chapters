@@ -43,7 +43,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
     await sleep(3000)
   }
   await type('/chapters-prompt model qwen-token-plan/qwen3.8-flash')
-  await type('/chapters-prompt autorun on') // #709: with an armed goal the chip shows the GOAL's word — goal-driven — while the loop steers the rounds
+  await type('/chapters-prompt autorun on') // #829: with an armed goal the chip shows the GOAL's word — goal-driven — while the pre-step override composes each round's prompt
   // A DURABLE objective the model cannot complete in one turn (the first witness goal was
   // 'report the square of 7' — the model completed it at seq 33 and the fold correctly went
   // null: completed goals do not steer suggestions. The chip must be tested against a goal

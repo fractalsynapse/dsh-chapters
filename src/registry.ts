@@ -71,9 +71,10 @@ export interface SessionState {
   hostReload?: 'refused' | undefined
   promptSuggestion: PromptSuggestionState
   /**
-   * #709: the TURN ORDINAL whose suggestion has already been generated. The generation
-   * trigger moves to turn/START while a goal is driving (every round must get a fresh
-   * steer, the first round after a resume included) and stays at turn/END otherwise —
+   * #709/#829: the TURN ORDINAL whose suggestion has already been generated. The generation
+   * trigger moves to turn/START while a goal is driving (every round's pre-step override
+   * needs a fresh directive, the first round after a resume included) and stays at turn/END
+   * otherwise —
    * this field is the SINGLE source for 'this turn already generated', so a goal
    * flipping state mid-round can never double-answer or zero-answer a turn. Rows
    * written before it read undefined = never generated for the ordinal.

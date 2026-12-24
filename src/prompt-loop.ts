@@ -100,7 +100,7 @@ export function makePromptLoop(deps: PromptLoopDeps): PromptLoop {
       // from here", and making them wait for the next turn boundary is the difference between a loop and a
       // poller. Re-arming does NOT reset the budget — that is what stops it being an infinite bypass.
       note(on
-        ? `prompt: autorun armed for ${id} — with a goal ACTIVE+ARMED the goal rounds start the turns and this loop STEERS each running round with the fresh suggestion (#709); with no goal it starts the turns itself; a stopped goal halts it at the next boundary (#697)`
+        ? `prompt: autorun armed for ${id} — with a goal ACTIVE+ARMED the goal rounds start the turns and the chapters pre-step override composes each round's prompt from the fresh suggestion (#829); with no goal it starts the turns itself; a stopped goal halts it at the next boundary (#697)`
         : `prompt: autorun disarmed for ${id} (${String(s.fired)} round(s) spent of ${(() => { const c = deps.maxRounds(); return c > 0 ? String(c) : '∞' })()})`)
       return { autorun: s.armed, fired: s.fired }
     },

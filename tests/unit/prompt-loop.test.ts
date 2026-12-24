@@ -69,7 +69,7 @@ test("#522: fired prompts ride the human lane with an [auto] marker — the main
   assert.equal(data.role, 'user')
   // #718: the id is UNIQUE per message — `suggested-<session>-t<turnSeq>` — because the live
   // conversation fold is id-keyed and twelve rows under one id made new messages relocate old
-  // nodes instead of appearing (the maintainer's disappeared steers). Producer identity stays
+  // nodes instead of appearing (the maintainer's disappeared suggestion rows). Producer identity stays
   // the PREFIX every listener checks with startsWith.
   assert.equal(data.id, 'suggested-session-41-t41', 'identified AND unique per round')
   assert.ok(data.id.startsWith('suggested-'), 'the #532 prefix rule holds')
