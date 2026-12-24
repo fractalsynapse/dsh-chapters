@@ -298,11 +298,14 @@ Never edit directly on `staging` or `main`. Keep unrelated work in place. Use
 [DSH release](.dsh/skills/dsh-release/SKILL.md) before opening a PR or integrating.
 
 Use issue-linked conventional commits and PR titles. Normal feature and fix PRs
-target staging. Agents may merge to staging only after applicable acceptance,
-required CI and review pass for the current candidate and authority is established.
-Agents never approve PRs or merge to main. Production release and emergency hotfix
-authority belongs to the maintainer. See the DSH release skill for immutable
-versions, exact candidate evidence, cross-linking and safe cleanup.
+target staging. Agents never approve PRs. Agents may merge to staging or main only
+with express permission from the maintainer, after giving the maintainer the chance
+to review the relevant PRs. When a merge to main is needed for debugging or testing
+integration work, agents may merge without requiring a review, subject to that
+express permission. Agents must never merge to main or cut a tag without express
+permission from the maintainer. The maintainer retains production release and
+emergency hotfix authority. See the DSH release skill for immutable versions,
+exact candidate evidence, cross-linking and safe cleanup.
 
 ## Documentation-First Development Cycle (MANDATORY)
 
