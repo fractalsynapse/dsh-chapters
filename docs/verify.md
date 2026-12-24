@@ -1508,3 +1508,17 @@ with no bash call. Durable tool results:
   first result at the same path; the weak pool hit did not shadow it and the doors were named.
 
 Main→staging sync PR #825 merged to `staging` as `b992e91`; its CI run `51408260854` was green.
+
+**0.2.92 goal-round pre-step override and host-matrix support candidate (2026-12-24).** Forward feature
+release from `staging` (`50f0c5c`, PR #830) to `main`: the chapters-side `agent/pre-step` goal-round
+override and steer-path removal from #829, plus the 0.4.0-alpha.1 host compaction-config support and
+matrix refresh from #832/PR #834. Version carriers move together to `0.2.92`; `promptAnchor
+d23dad742e1621b3` is unchanged, and the build hash moved to `0cbe63035160f731` (version-only build
+change). The #829 live goal/autorun journey and the #832 host-matrix sweep are the feature evidence;
+no live `.dsh-chapters` store migration was run.
+
+Release-prep checks on this candidate: full unit `1816 tests / 1815 pass / 0 fail / 1 todo` (`#314`);
+full integration `210 tests / 205 pass / 0 fail / 5 skipped` (TreeDX-live not configured);
+`typecheck` and `typecheck:client` clean; e2e typecheck ratchet `58/58` baseline errors;
+`build`, `docs:build`, `corpus:check` and `git diff --check` pass. Publication, tag `0.2.92`,
+installed-release proof and the main→staging sync remain maintainer-owned.
