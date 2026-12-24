@@ -2150,6 +2150,29 @@ This supersedes the pool-hit-shadowing fallback described in Amendment 2026-10-1
 No new durable schema, transport, approval or migration is introduced. The existing local corpus
 scanner and shared ranker remain the only readers/scorers.
 
+### Amendment 2026-12-24 — human mirrors for `chapters_list` and `chapters_search` (#841)
+
+Human directive: *"We should add chapters-list and chapters-search as human executable commands and
+they should display all metadata in the frontmatter, including summary, and any other useful metrics
+(not the chapter content itself). These commands should display exactly what the chapters_list and
+chapters_search commands do so we can see what an agent would see or even add the information to the
+context window ourselves to ensure it is represented."*
+
+The host plane now registers `/chapters-list` and `/chapters-search <query> [maxTokens]` as
+read-only human commands. They share one payload builder with the agent tools and print the same
+one-space pretty-printed JSON: `/chapters-list` returns the calling session's active chapter
+inventory (`ok`, `sessionId`, `total`, `chapters` with number, title, summary, topics, seqRange,
+events, messages, tokens, sha256, workspace-readable path and generation provenance, plus the
+empty-session note); `/chapters-search` returns the workspace search payload (`results` with score,
+date, kind, title, topics and workspace-readable path, `total`, `shown`, `budget`, optional `line`,
+and the door/coverage note, or the tool's empty/unmatched note). The optional `maxTokens` argument
+has the same default and effect as the tool.
+
+Neither command emits chapter or rule body content. Command replies remain command flow nodes with
+zero automatic model-context cost; a human who wants the information represented can copy the exact
+JSON into the composer. No new durable schema, approval or migration is introduced, and the agent
+tool contracts above are unchanged.
+
 ---
 
 *Cross-references: invariants and the four invariants — `AGENTS.md`; budget math —

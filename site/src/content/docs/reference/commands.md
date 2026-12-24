@@ -38,7 +38,7 @@ server does:
 
 | Plane | Commands | Where they resolve |
 | --- | --- | --- |
-| **host plane** (registered for every session) | `/chapters-status`, `/chapters-link`, `/chapters-anchor`, `/chapters-models`, `/chapters-enrich`, `/chapters-prompt`, `/chapters-rule`, `/chapters-remove`, `/chapters-repair`, `/chapters-restore` | any session, any preset — repair/restore MUST stay reachable from everywhere: they are how you fix a broken chapters archive from a session that cannot run the doors |
+| **host plane** (registered for every session) | `/chapters-status`, `/chapters-list`, `/chapters-search`, `/chapters-link`, `/chapters-anchor`, `/chapters-models`, `/chapters-enrich`, `/chapters-prompt`, `/chapters-rule`, `/chapters-remove`, `/chapters-repair`, `/chapters-restore` | any session, any preset — repair/restore MUST stay reachable from everywhere: they are how you fix a broken chapters archive from a session that cannot run the doors |
 | **chapters preset realm** (mounted with the tools) | `/chapters-fork`, `/chapters-continue`, `/chapters-save` and the two conversation buttons *Fork with chapters* / *Continue with chapters* | only sessions composing the `chapters` preset (0.2.32, #330 — a realm-scoped command asked for from another preset resolves to nothing) |
 
 The dock now reads the composed preset from the host's own per-session projection
@@ -88,6 +88,40 @@ This session: N events, N turns, N chapters # a long session that has archived n
 
 Pending counts, vocabulary notes and failure details are all printed — no silence, and no block omitted
 because it was empty: an unwired surface is STATED, not omitted.
+
+## `/chapters-list` — the agent's current-session chapter inventory
+
+```
+/chapters-list
+```
+
+Prints the exact JSON payload of the `chapters_list` agent tool for the calling session — the same
+fields an agent sees: `ok`, `sessionId`, `total`, and each active chapter's `number`, `title`,
+**`summary`**, `topics`, `seqRange`, `events`, `messages`, `tokens`, `sha256`, workspace-readable
+`path`, and generation provenance (`generated`). Plan documents are excluded and chapter bodies are
+never included. An empty session prints the tool's explanatory `note` instead of an error.
+
+The command is read-only, requires no pool mirror, and shares the tool's implementation, so the
+two surfaces cannot drift. Like every `/chapters-*` command its reply is a command flow node with
+zero model-context cost; copy the JSON into the composer when you want the same information in the
+conversation.
+
+## `/chapters-search <query> [maxTokens]` — the agent's search results
+
+```
+/chapters-search <query> [maxTokens]
+```
+
+Prints the exact JSON payload of the `chapters_search` agent tool for this workspace: ranked
+`results` (`score`, `date`, `kind`, `title`, `topics`, workspace-readable `path`), `total`, `shown`,
+`budget`, the packed `line` when local results exist, and the door/coverage `note`. It searches
+this machine's store and, when a mirror exists, the pool mirror, merging both exactly as the tool
+does. `maxTokens` is the same optional call-size control as the tool (default 400); raise it to
+page deeper. Results are metadata only — chapter or rule bodies are never printed.
+
+With a missing query the command returns a usage error; an empty or unmatched search preserves the
+tool's `note` instead of throwing. Command output is not added to the model context automatically;
+copy it into the composer to make the agent see the same bytes.
 
 ## `/chapters-models`
 
