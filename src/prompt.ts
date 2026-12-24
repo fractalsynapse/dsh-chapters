@@ -47,19 +47,6 @@ export function effectiveRoundsCap(settingVal: string | undefined | null, config
     : { cap: 0, source: 'config' }
 }
 
-// #743: the step-boundary cadence rides the SAME settings mechanism (maintainer ruling
-// 2026-12-11: default once per round; the repeated cadence is OPT-IN for long rounds).
-export const STEP_PAIRING_SETTING_KEY = 'prompt.stepPairing'
-
-/** #743: effective step-cadence switch, precedence override > config; default OFF.
- *  One pure predicate for the runner gate, the verb and the status — never three readings (#505). */
-export function effectiveStepPairing(settingVal: string | undefined | null, configVal: boolean | undefined): { enabled: boolean; source: 'override' | 'config' } {
-  const raw = (settingVal ?? '').trim().toLowerCase()
-  if (raw === 'on') return { enabled: true, source: 'override' }
-  if (raw === 'off') return { enabled: false, source: 'override' }
-  return { enabled: configVal === true, source: 'config' }
-}
-
 export interface PromptRoute { provider: string; model: string }
 
 /**
@@ -88,9 +75,6 @@ export interface PromptConfig {
   model: string
   /** #505: config fallback for the rounds cap; 0 or absent = unlimited (the shipped default). */
   maxRounds?: number | undefined
-  /** #743: config default for the step-boundary pairing cadence; absent/false = OFF (the shipped
-   *  default — each goal round is steered once by its round-start suggestion). */
-  stepPairing?: boolean | undefined
   /** hard total budget on the assembled input slice. */
   contextChars: number
   /** cap on the accepted recommendation; over-cap is invalid, never truncated. */
@@ -136,14 +120,7 @@ export interface PromptSurface {
   roundsCap(): { cap: number; source: 'override' | 'config' }
   /** #505: stored override ('unlimited' | positive int string | '' = fall to config). */
   setRoundsCap(v: string | null): Promise<void>
-  /** #743: the EFFECTIVE step-boundary pairing cadence switch with its source. Default OFF:
-   *  each goal round is steered once, by the suggestion generated as the round opens (#709). */
-  stepPairing(): { enabled: boolean; source: 'override' | 'config' }
-  /** #743: stored override ('on' | 'off' | null = fall to config). */
-  setStepPairing(v: string | null): Promise<void>
-  /** #743: `fresh: true` is the cadence re-derivation's ask — skip the cache READ (a re-derive is
-   *  by definition generated after the round's latest steps); the write still lands. */
-  suggest(session: SuggestSession, opts?: { fresh?: boolean }): Promise<PromptSuggestionResult>
+  suggest(session: SuggestSession): Promise<PromptSuggestionResult>
   /** #113: the Suggested Next Step bar's server-side access — the row plus the process-local loop flags. */
   bar?: import('./prompt-state.ts').PromptBarAccess
   /** #188: the EFFECTIVE caps with their sources, so an output can state the number it validated
@@ -684,16 +661,7 @@ export function createPromptSurface(deps: PromptDeps): PromptSurface {
     async setRoundsCap(v) {
       await deps.putSetting(ROUNDS_SETTING_KEY, v ?? '')
     },
-    stepPairing() {
-      // #743: ONE resolution for the runner gate, the verb and the status — the #505 pattern.
-      return effectiveStepPairing(deps.getSetting(STEP_PAIRING_SETTING_KEY), deps.config.stepPairing)
-    },
-    async setStepPairing(v) {
-      if (v === null) await deps.deleteSetting(STEP_PAIRING_SETTING_KEY)
-      else await deps.putSetting(STEP_PAIRING_SETTING_KEY, v)
-    },
-
-    async suggest(session, opts) {
+    async suggest(session) {
       const { spec } = effective()
       if (spec === '') return refuse('prompt suggestions are off — enable with /chapters-prompt model <provider/model>', true)
       const events = session.events
@@ -708,14 +676,9 @@ export function createPromptSurface(deps: PromptDeps): PromptSurface {
       if (!tail.some((m) => m.role === 'assistant')) return refuse('nothing to recommend yet — no completed assistant turn', true)
       // #340: BOTH halves must match. The turn boundary alone was stable across a new human message,
       // which is how a mid-turn `/chapters-prompt suggest` returned the previous turn's offer.
-      // #743: a cadence re-derivation (opts.fresh) is BY DEFINITION a fresh ask — generated after the
-      // round's latest steps — so it skips the cache READ. It still WRITES: the bar and later reads
-      // see the newest advice. The default path keeps the cache exactly as #113/#340 drew it.
       const humanSeq = lastHumanTurnSeq(events)
-      if (opts?.fresh !== true) {
-        const cached = cache.get(session.id)
-        if (cached !== undefined && cached.seq === turnSeq && cached.humanSeq === humanSeq) return { ok: true, text: cached.text }
-      }
+      const cached = cache.get(session.id)
+      if (cached !== undefined && cached.seq === turnSeq && cached.humanSeq === humanSeq) return { ok: true, text: cached.text }
       const pending = inflight.get(session.id)
       if (pending !== undefined) return await pending
       const job = run(session, { seq: turnSeq, humanSeq }).finally(() => { inflight.delete(session.id) })
