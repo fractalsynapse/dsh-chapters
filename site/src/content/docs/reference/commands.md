@@ -117,7 +117,8 @@ Prints the exact JSON payload of the `chapters_search` agent tool for this works
 `budget`, the packed `line` when local results exist, and the door/coverage `note`. It searches
 this machine's store and, when a mirror exists, the pool mirror, merging both exactly as the tool
 does. `maxTokens` is the same optional call-size control as the tool (default 400); raise it to
-page deeper. Results are metadata only — chapter or rule bodies are never printed.
+page deeper (the `--max-tokens N` and `--maxTokens=N` forms are accepted aliases). Results are
+metadata only — chapter or rule bodies are never printed.
 
 With a missing query the command returns a usage error; an empty or unmatched search preserves the
 tool's `note` instead of throwing. Command output is not added to the model context automatically;

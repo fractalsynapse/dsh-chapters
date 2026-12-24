@@ -4,6 +4,8 @@
  * context (record §7.2: in-session UX, zero context cost).
  *
  *   /chapters-link                              show upstream + mirror status
+ *   /chapters-list                              print the chapters_list agent payload (this session)
+ *   /chapters-search <query> [maxTokens]        print the chapters_search agent payload
  *   /chapters-link <local-path>                 bind a path upstream (no creds)
  *   /chapters-link <https-url> <token>          bind a network git upstream
  *   /chapters-link treedx+<url>/<repo> <token>  bind a TreeDX service upstream
@@ -23,6 +25,7 @@ import { classifyOffer } from './prompt-state.ts'
 import { deliveredOffer } from './prompt-runner.ts'
 import { isLocalUpstreamUrl, readOrigin, resolveLocalUpstreamPath } from './gitops.ts'
 import { parseKnowledgeRemote, projectKeyForTarget, projectKeyFromRemote, resolveProject, identityVerdict } from './repo.ts'
+import { buildChaptersListPayload, buildChaptersSearchPayload } from './chapter-query.ts'
 import { createTreeDxClient } from './treedx/client.ts'
 import { resolveRepoId } from './treedx/provider.ts'
 import { readState } from './treedx/state.ts'
@@ -85,6 +88,9 @@ export interface HostCommandsConfig {
   /** #255: the door plane's assembled render/save config — `restore` re-derives spans through
    * the SAME save core with the SAME thresholds (one assembly, index.ts shares it; #90). */
   save?: SaveSessionConfig
+  /** #841: query defaults shared with the chapters_list / chapters_search tool surfaces. */
+  searchMaxTokens?: number
+  rulesCoreBonus?: number
 }
 
 type CommandResult = { kind: 'success'; text?: string } | { kind: 'error'; text: string }
@@ -96,6 +102,52 @@ type CommandsService = { register?: (def: unknown) => (() => void) | unknown } |
 
 const cwdOf = (agent: unknown): string =>
   ((agent as { session?: { header?: { cwd?: string } } })?.session?.header?.cwd ?? process.cwd())
+
+type CommandSession = { id?: string; header?: { cwd?: string } }
+
+/** Resolve the session from either a direct agent or a `{ agent: … }` command wrapper. */
+function sessionOf(agent: unknown): CommandSession | undefined {
+  const outer = agent as { session?: CommandSession; agent?: { session?: CommandSession } } | undefined
+  return outer?.session ?? outer?.agent?.session
+}
+
+type ChapterSearchCommandInput = { query: string; maxTokens?: number } | { error: string }
+
+/** `/chapters-search <query> [maxTokens | --max-tokens N]` — same optional budget as the tool. */
+function parseChapterSearchInput(rawInput: string | undefined): ChapterSearchCommandInput {
+  const tokens = (rawInput ?? '').trim().split(/\s+/).filter((token) => token.length > 0)
+  if (tokens.length === 0) return { error: 'chapters-search: usage: /chapters-search <query> [maxTokens]' }
+  let maxTokens: number | undefined
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i]!
+    let rawValue: string | undefined
+    if (token === '--max-tokens' || token === '--maxTokens') {
+      if (i + 1 >= tokens.length) return { error: 'chapters-search: --max-tokens needs a value — usage: /chapters-search <query> [maxTokens]' }
+      rawValue = tokens[i + 1]
+      tokens.splice(i, 2)
+    } else {
+      const match = /^--(?:max-tokens|maxTokens)=(.+)$/.exec(token)
+      if (match === null) continue
+      rawValue = match[1]
+      tokens.splice(i, 1)
+    }
+    if (!/^\d+$/.test(rawValue ?? '') || Number(rawValue) <= 0) {
+      return { error: `chapters-search: maxTokens must be a positive whole number (got: ${String(rawValue)}) — usage: /chapters-search <query> [maxTokens]` }
+    }
+    maxTokens = Number(rawValue)
+    break
+  }
+  if (maxTokens === undefined && tokens.length >= 2) {
+    const last = tokens[tokens.length - 1]!
+    if (/^\d+$/.test(last) && Number(last) > 0) {
+      maxTokens = Number(last)
+      tokens.pop()
+    }
+  }
+  const query = tokens.join(' ').trim()
+  if (query === '') return { error: 'chapters-search: usage: /chapters-search <query> [maxTokens]' }
+  return { query, ...(maxTokens !== undefined ? { maxTokens } : {}) }
+}
 
 
 /** branch name (or short oid) the mirror's HEAD points at. */
@@ -993,6 +1045,51 @@ export function registerHostCommands(
     },
   }
 
+  const chaptersListCommand = {
+    name: 'chapters-list',
+    description: 'Print the exact chapters_list agent payload for this session: active chapters with enriched frontmatter metadata (including summary), metrics, paths and generation provenance; no chapter content.',
+    input: { hint: '(no arguments — prints the chapters_list payload for this session)' },
+    async handler(invocation: { agent: unknown; rawInput?: string }): Promise<CommandResult> {
+      const session = sessionOf(invocation.agent)
+      if (session === undefined) return { kind: 'error', text: 'chapters-list: no session context — run it in a session' }
+      try {
+        const payload = await buildChaptersListPayload(
+          config.store,
+          config,
+          session.header?.cwd ?? '',
+          session.id ?? '',
+        )
+        return { kind: 'success', text: JSON.stringify(payload, null, 1) }
+      } catch (error) {
+        return { kind: 'error', text: `chapters-list failed: ${String((error as Error)?.message ?? error).slice(0, 120)}` }
+      }
+    },
+  }
+
+  const chaptersSearchCommand = {
+    name: 'chapters-search',
+    description: 'Print the exact chapters_search agent payload for a query: ranked local + mirror results with metadata, totals, budget, packed line and door note; never chapter content.',
+    input: { hint: '<query> [maxTokens] (or --max-tokens N) — same payload as the chapters_search tool' },
+    async handler(invocation: { agent: unknown; rawInput?: string }): Promise<CommandResult> {
+      const session = sessionOf(invocation.agent)
+      if (session === undefined) return { kind: 'error', text: 'chapters-search: no session context — run it in a session' }
+      const parsed = parseChapterSearchInput(invocation.rawInput)
+      if ('error' in parsed) return { kind: 'error', text: parsed.error }
+      try {
+        const payload = buildChaptersSearchPayload(
+          config.store,
+          config,
+          session.header?.cwd ?? '',
+          parsed.query,
+          parsed.maxTokens,
+        )
+        return { kind: 'success', text: JSON.stringify(payload, null, 1) }
+      } catch (error) {
+        return { kind: 'error', text: `chapters-search failed: ${String((error as Error)?.message ?? error).slice(0, 120)}` }
+      }
+    },
+  }
+
   try {
     const d1 = commands.register(linkCommand)
     if (typeof d1 === 'function') disposers.push(d1 as () => void)
@@ -1000,6 +1097,10 @@ export function registerHostCommands(
     if (typeof d2 === 'function') disposers.push(d2 as () => void)
     const dRemove = commands.register(removeCommand)
     if (typeof dRemove === 'function') disposers.push(dRemove as () => void)
+    const dList = commands.register(chaptersListCommand)
+    if (typeof dList === 'function') disposers.push(dList as () => void)
+    const dSearch = commands.register(chaptersSearchCommand)
+    if (typeof dSearch === 'function') disposers.push(dSearch as () => void)
     const d3 = commands.register(enrichCommand)
     if (typeof d3 === 'function') disposers.push(d3 as () => void)
     const d3b = commands.register(promptCommand)
