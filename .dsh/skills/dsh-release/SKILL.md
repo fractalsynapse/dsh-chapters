@@ -36,12 +36,17 @@ plugin version source in agreement. Derive notes and any issue closure reference
 from the actual previous-release-to-candidate range. List unfinished criteria and
 included deficits. Confirm closure eligibility and verified forge behavior.
 
-Require current CI, review and relevant installed or live proof as defined by the
-claims. Agents never approve PRs or merge to main. The maintainer controls
-production merges and publication. For an explicitly authorized emergency hotfix,
-prepare an isolated branch from main, use the applicable reviewed fast gate and
-record the staging reconciliation step. Urgency alone provides no exception.
-Sync the resulting main change back to staging under the maintainer's authority.
+Require current CI and relevant installed or live proof as defined by the claims.
+Agents never approve PRs. Agents may merge to staging or main only with express
+permission from the maintainer, after giving the maintainer the chance to review
+the relevant PRs. When a merge to main is needed for debugging or testing
+integration work, agents may merge without requiring a review, subject to that
+express permission. Agents must never merge to main or cut a tag without express
+permission from the maintainer. The maintainer retains production release and
+emergency hotfix authority. For an explicitly authorized emergency hotfix, prepare
+an isolated branch from main, use the applicable reviewed fast gate and record the
+staging reconciliation step. Urgency alone provides no exception. Sync the resulting
+main change back to staging under the maintainer's authority.
 
 Use bare semantic versions, with major for breaking changes, minor for features
 and patch for fixes, docs or chores. Development prereleases use the established `-dev.N`
