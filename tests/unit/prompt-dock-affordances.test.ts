@@ -61,3 +61,8 @@ test('#300: the dock renders NO second message — the goal-edit fact lives only
   assert.doesNotMatch(DOCK, /edits the goal · run it yourself/, 'the overflowing badge text is gone from the source')
   assert.doesNotMatch(DOCK, /promptIntent/, 'the class is gone entirely — label, element, and CSS (an unused rule is drift bait)')
 })
+
+test('#829: the goal-driven chip tooltip names the pre-step override, not the removed steer path', () => {
+  assert.match(DOCK, /the chapters pre-step override composes each round\\'s prompt from the suggestion generated as the round opens \(#829\)/)
+  assert.doesNotMatch(DOCK, /chapters loop steers each round ONCE/, 'the removed steer delivery cannot return to the tooltip')
+})

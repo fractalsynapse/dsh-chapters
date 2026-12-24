@@ -371,9 +371,10 @@ export function makePromptRoundRunner(deps: PromptRunnerDeps): PromptRoundRunner
           // #700 keeps its voice HERE: a host-initiated pause ABORTS the running round, and
           // this boundary of a start-claimed turn is the edge where the loop must re-see the
           // goal. Skipping the CALL must not skip the DECISION — hand the live offer back to
-          // the loop's gate, which alone decides: goal still driving → nothing repeats (the
-          // steer dedup holds); goal stopped → the halt speaks, disarms and mirrors as the
-          // ruling demands. No new timing, no second model call, one predicate.
+          // the loop's gate, which alone decides: goal still driving → nothing fires (the
+          // chapters pre-step override owns the round prompt); goal stopped → the halt speaks,
+          // disarms and mirrors as the ruling demands. No new timing, no second model call,
+          // one predicate.
           if (offerAtSkip !== undefined && offerAtSkip.status === 'ready' && offerAtSkip.text !== '') deps.onReady?.(id, offerAtSkip)
           return
         }

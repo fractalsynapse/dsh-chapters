@@ -922,12 +922,10 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
       setAutorun: (sessionId: string, on: boolean, session?: unknown) => {
         const r = promptLoop.setArmed(sessionId, on)
         // #723 (arming-race fix, maintainer ruling): arming WITH a live offer is an order,
-        // not a wish. In the no-goal path this already fires the on-screen offer; with a
-        // goal driving, the ready-time steer can race arming by a second (measured live:
-        // ready 01:22:17.377, armed 01:22:18.426 — the steer lost, the bar stranded).
-        // Re-present the live row to the SAME gate immediately; its own guards (armed,
-        // ready, revision, one-per-turnSeq steeredFor, never-queue) decide. No second
-        // predicate, no direct steer here.
+        // not a wish. In the no-goal path this fires the on-screen offer immediately. With
+        // a goal active+armed, the chapters pre-step override owns the round prompt and the
+        // loop only yields, so the ready row is re-presented to the SAME gate and its own
+        // guards (armed, ready, revision, never-queue) decide. No second predicate here.
         if (on) void promptRow.get(sessionId).then((row) => {
           const st = row.promptSuggestion
           if (st === undefined || st.status !== 'ready' || st.text === '') return
