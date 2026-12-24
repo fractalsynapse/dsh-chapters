@@ -1,0 +1,29 @@
+{
+  "version": "0.4.0-alpha.1",
+  "swap": {
+    "ok": true,
+    "detail": "re-resolved 14 direct entries to 0.4.0-alpha.1 (legacy-peer-deps fallback, closed in 1 pass)"
+  },
+  "legs": [
+    {
+      "leg": "unit",
+      "ok": false,
+      "ms": 84099,
+      "detail": "pass 1764 / fail 27 / todo 1 — failing: construction: logger line, listeners armed, TreeDX provider registered on this plane | first-turn pull: linked-but-dead TreeDX remote degrades offline, never throws into the session | first-turn pull: one pull per session | summarize: degraded branches answer honestly"
+    },
+    {
+      "leg": "integration",
+      "ok": true,
+      "ms": 9628,
+      "detail": "pass 202 / fail 0 / todo 0"
+    },
+    {
+      "leg": "compose",
+      "ok": true,
+      "ms": 46635,
+      "detail": "pass — composed with no loud preset failure — the healthy registration line is logger.info on the host log stream, not this pipe"
+    }
+  ],
+  "verdict": "fail",
+  "ts": "2026-12-24T11:45:45.401Z"
+}
