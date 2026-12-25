@@ -8,22 +8,22 @@
     {
       "leg": "unit",
       "ok": true,
-      "ms": 81950,
+      "ms": 85351,
       "detail": "pass 1793 / fail 0 / todo 1"
     },
     {
       "leg": "integration",
       "ok": true,
-      "ms": 6901,
-      "detail": "pass 202 / fail 0 / todo 0"
+      "ms": 9061,
+      "detail": "pass 207 / fail 0 / todo 0"
     },
     {
       "leg": "compose",
       "ok": true,
-      "ms": 31996,
+      "ms": 36493,
       "detail": "pass — composed with no loud preset failure — the healthy registration line is logger.info on the host log stream, not this pipe"
     }
   ],
   "verdict": "pass",
-  "ts": "2026-12-24T07:16:20.102Z"
+  "ts": "2026-12-25T11:43:27.993Z"
 }
