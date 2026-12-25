@@ -8,6 +8,14 @@ Releases publish automatically from a bare-semver tag. Since **#261** the publis
 
 **And one dead VERSION, distinct from the dead tags: 0.2.20** reached the registry via a manual `npm publish` from a stale working tree — manifest `0.2.20`, bundled `lib/version.js` still `0.2.18`. Versions, like tags, are forever; it is deprecated, and the release workflow now verifies every published tarball agrees with its tag before the run may pass, while `prepublishOnly: npm run build` makes the stale-tree failure mode unreachable locally. **Three dead tags, for the record: 0.2.17** (cut mid-migration; the old trusted-publisher binding 404'd it), **0.2.18** (token fix landed, the PUT became authorized — the transparency log then rejected its own earlier entry, which no re-run of the same commit escapes), and **0.2.19** (nothing reached the registry at all: a plain-scalar colon in the release workflow's own text poisoned GitHub's parse — zero jobs. The class is now gated: every CI run parses every workflow file as its first step, because a landmine that only explodes on a tag trigger costs one discovery per number). Pushed tags are immutable; each names its commit forever and the ship steps around them. 0.1.0, the one manual ship, predates attestation.
 
+### 0.2.93 — 2026-12-24 · human chapters-list and chapters-search commands (#841)
+
+Feature release exposing the agent's chapter inventory and search payloads directly in the composer.
+
+- **`/chapters-list`** prints the exact `chapters_list` payload for this session: active chapters with enriched frontmatter metadata — title, summary, topics, seqRange, events, messages, tokens, sha256, workspace-readable path and generation provenance. Plans stay excluded and chapter bodies are never printed.
+- **`/chapters-search <query> [maxTokens]`** prints the exact `chapters_search` payload for this workspace, including merged local + pool-mirror results, totals, budget, packed `line` and the door/coverage `note`. The optional budget accepts `--max-tokens N` / `--maxTokens=N` aliases.
+- Both host-plane commands share the agent tools' payload builder, so human and agent views cannot drift; command replies remain zero-context command flow nodes and can be copied into the composer when the information should enter context. No live `.dsh-chapters` store migration or destructive operation is performed.
+
 ### 0.2.92 — 2026-12-24 · goal-round pre-step override and host-matrix support (#829, #832)
 
 Feature release carrying the goal-round pre-step takeover and the 0.4.0-alpha.1 host compatibility refresh.

@@ -1019,6 +1019,8 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
       subagentAutoSave: config.subagentAutoSave,
       harnessId: config.harnessId,
       projectKeyOverride: config.projectKeyOverride,
+      searchMaxTokens: config.searchDefaultMaxTokens,
+      rulesCoreBonus: config.rulesCoreBonus,
       // #255: /chapters-remove mutates through the plane's OWN store handle (one #59 section),
       // and its print arms share the repair report cap — one knob, not two.
       store,

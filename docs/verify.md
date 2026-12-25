@@ -1522,3 +1522,19 @@ full integration `210 tests / 205 pass / 0 fail / 5 skipped` (TreeDX-live not co
 `typecheck` and `typecheck:client` clean; e2e typecheck ratchet `58/58` baseline errors;
 `build`, `docs:build`, `corpus:check` and `git diff --check` pass. Publication, tag `0.2.92`,
 installed-release proof and the main→staging sync remain maintainer-owned.
+
+**0.2.93 human chapters-list and chapters-search commands candidate (2026-12-24).** Forward feature
+release from `staging` (`270e9eb`, PR #842) to `main`: the host-plane `/chapters-list` and
+`/chapters-search <query> [maxTokens]` commands, which print the exact `chapters_list` and
+`chapters_search` agent payloads through one shared payload builder (`src/chapter-query.ts`).
+Human output includes the enriched frontmatter metadata and summary with no chapter content; the
+integration rows prove exact payload equality with both agent tools, maxTokens handling, error
+arms and empty-note parity. Version carriers move together to `0.2.93`; `promptAnchor
+d23dad742e1621b3` is unchanged, and the build hash moved to `3cd13e21bfe119f8`. No live
+`.dsh-chapters` store migration was run.
+
+Release-prep checks on this candidate: full unit+integration `2031 tests / 2025 pass / 0 fail /
+5 skipped` (TreeDX-live not configured) / `1 todo` (`#314`); `typecheck` and `typecheck:client`
+clean; `build`, `docs:build`, `corpus:check` (with the refreshed stamp) and `git diff --check`
+pass. Publication, tag `0.2.93`, installed-release proof and the main→staging sync remain
+maintainer-owned.

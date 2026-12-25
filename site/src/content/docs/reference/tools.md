@@ -39,6 +39,11 @@ chapters door.
 | `chapters_rule_propose` | `ok`, `text` — the proposal reply |
 | `chapters_rules` *(#50)* | `ok`, `shown`, `withheld` (count, with why) over the filtered set, `text` — the assembled block, `tokens`, `note` — the withheld count is returned even when nothing was withheld, so "you are seeing all of it" is a fact the model can rely on |
 
+Humans can print the exact same `chapters_list` and `chapters_search` payloads from the composer with
+[`/chapters-list` and `/chapters-search <query> [maxTokens]`](/reference/commands/). The commands share
+the tools' implementation and output, including the list's enriched frontmatter metadata and
+`summary`; neither prints chapter content.
+
 Refusures refuse in one of two shapes: the conversation doors (`segment`, `continue`, `fork`) answer
 `{ ok: false, reason, budget? }`; the query doors (`artifact`, `rules`) answer `{ ok: false, error }`.
 Either way the numbers size **the notice the
