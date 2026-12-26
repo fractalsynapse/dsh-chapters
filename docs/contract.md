@@ -1241,6 +1241,35 @@ Tracked on #379; the cap itself is enforced today.
 Tape status: this changes the director's **request bytes** by design — one of the two items (with #340)
 that genuinely need the `prompt`-leg re-anchor before merging.
 
+### The director sees unarchived completed turns as their own recent-history block (#848)
+
+Between the chapter block and `## Last turn`, `buildSuggestInput` now renders a protected
+`## Recent history (completed turns since the newest chapter, oldest first)` block. Its range is the
+session's own log from `nextUnarchivedSeq(sessionRow.chapters)` — the SAME predicate the archive
+doors use, so removed stubs still hold the watermark — through the last `turn/end` strictly before
+`lastHumanTurnSeq(events)`. Completed turns only: an in-flight turn before a spliced human message
+is not included. The entries go through `tailFromEvents`, the same screen the last-turn block uses:
+text-bearing human/assistant messages only, host-injected context dropped, reminder spans stripped,
+plugin-authored suggestions rendered under their
+`Earlier suggestion (plugin-authored, ALREADY DELIVERED — never re-issue it)` label and never
+treated as the human cut point.
+
+The block is omitted when empty. A session with no human-authored message takes the pre-existing
+whole-tail fallback in `lastTurnFromEvents`, so no duplicate is emitted. It joins the protected set
+(goal, plan, rules, last turn): the drop ladder still drops oldest chapters first, and a protected
+set that cannot fit refuses with the measured numbers instead of slicing. The no-reissue instruction
+sentence is included when either the last-turn block or the recent-history block carries
+plugin-authored suggestions.
+
+Why: chapters stop at the last archive moment, and the archive doors a root session reaches are
+continue, fork, save, compaction finalize and repair. Turns completed since that moment but before
+the newest human request were in neither block — invisible to the director and unrecoverable by it
+(no tools). The recent-history block closes that gap without changing when chapters are written or
+widening the archive lag. A session whose newest human message has no completed turn before it (the
+single-turn sessions in the recorded `prompt` corpus) produces no block, so those canonical bytes
+stay unchanged; a session that does produce one is new director request bytes by design and needs a
+real prompt-leg re-record, never a hand edit.
+
 ## Seeded-continuation load deadlock — the fold rule vs the header recorder (measured 2026-11-05, #314)
 
 The native-V4 relationships validator (`@deepseek-ai/dsh-session-format-v3-to-v4`, entered as

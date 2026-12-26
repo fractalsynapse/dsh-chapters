@@ -293,6 +293,14 @@ same bytes) carries, in order:
   the generator was once faithfully offering "check whether bash-32 has completed the 0.2.26
   release chain" because a chapter verbatim still said OPEN REQUEST. An archived dispatch, merge,
   publication or awaited notification is history, never a next step,
+- **the recent history**: completed turns that are not in a chapter yet — the conversation from
+  the session's first unarchived seq through the last completed turn before the newest human
+  request. This is its own block, between the chapter history and the last turn, and it closes
+  the gap between them (#848): a root session archives only at a continuation, fork, save or
+  compaction, so turns completed since its last archive used to be absent from the input. It is
+  screened and labelled exactly like the last turn (host injections dropped, reminder spans
+  stripped, plugin-authored suggestions labelled as already delivered), omitted when empty, and
+  protected — never sliced,
 - **the last turn**, whole: the human's request through the final response,
 - nothing else. Host-injected context is defused before assembly; command results, notices, and
   your private instruction files are not silently fed to a second model.
@@ -300,9 +308,9 @@ same bytes) carries, in order:
 **Zero truncation is an invariant.** A sliced message is a hallucination invite, so the budget
 (`promptContextChars`) is enforced purely by a **drop ladder with announcements**: over budget, the
 OLDEST chapter drops first, and onward until the history fits — recent trajectory leads. The
-protected set (skeleton, goal, plan, rules, last turn) is never sliced; if it alone exceeds the
-budget the suggestion **refuses with the numbers** and the bar shows the reason. A refused
-suggestion costs one turn; a truncated one poisons the next.
+protected set (skeleton, goal, plan, rules, recent history, last turn) is never sliced; if it alone
+exceeds the budget the suggestion **refuses with the numbers** and the bar shows the reason. A
+refused suggestion costs one turn; a truncated one poisons the next.
 
 The model is also told the `GOAL:` protocol above, so it can mark a step that changes the objective.
 The answer must be a single imperative prompt of at most `promptMaxChars` characters. An
@@ -409,10 +417,15 @@ The pixels (dock order 30, Analyzing → suggestion, expand, Run submitting a hu
 Off hiding the bar) are asserted by the tape-backed `prompt` and `prompt-off` legs — and the
 suggestion text in that corpus was written by a REAL model: the 2026-10-30 re-record ran the leg
 against the live provider with the browser asserting, and the committed tape entry decodes to the
-real completion. The goal/suggestion interplay runs live-only (`prompt-goal-live`, real provider,
-wall-clock bound) because an armed goal has no tape-able rest state; the process-level J5
-prompt-Off restart is covered live-only by `prompt-goal-restart-live` (its own boot, a real host
-restart over the same home; the goal auto-arm path cannot override the hydrated Off). `/chapters-models` — the
+real completion. The recent-history block has its own provider-backed leg, `prompt-history` (own
+boot, port 41747, recorded against the hosted provider, 7 entries): turn 1 is archived with
+`/chapters-save`, turn 2 completes unarchived, and turn 3 asks for the codeword only turn 2 holds.
+Its record+replay asserts the archived watermark before turn 2, the recent-history block in the
+director's recorded request carrying turn 2, and the bar's offer naming that codeword. The
+goal/suggestion interplay runs live-only (`prompt-goal-live`, real provider, wall-clock bound)
+because an armed goal has no tape-able rest state; the process-level J5 prompt-Off restart is
+covered live-only by `prompt-goal-restart-live` (its own boot, real host restart over the same
+home; the goal auto-arm path cannot override the hydrated Off). `/chapters-models` — the
 discovery surface for the setting this page's feature rides — is proven live by
 `model-activities-live` (#175): an identifier the command prints is passed to a setter and echoed
 back as the stored override. The live legs are absent from the model-free acceptance job by

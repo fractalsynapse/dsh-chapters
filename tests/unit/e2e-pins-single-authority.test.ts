@@ -37,6 +37,8 @@ const EXPECTED: Record<string, Record<string, string>> = {
   // #276: the persisted-off revival leg, own boot. Declared independently of rig-pins.ts on purpose —
   // that duplication IS the gate: an edit to one table without this restatement fails.
   'prompt-revival': { E2E_PORT: '41743', E2E_THRESHOLD: '0.9', E2E_PROMPT: '1', E2E_NO_AUX_MODEL: '1' },
+  // #848: the provider-backed multi-turn history leg, own boot/tape; the bar is ON like `prompt`.
+  'prompt-history': { E2E_TAPE: 'prompt-history', E2E_PORT: '41747', E2E_THRESHOLD: '0.9', E2E_PROMPT: '1', E2E_NO_AUX_MODEL: '1' },
   // #319: the restart-cold-load gate. Same regime shape as prompt-revival (cheap, inert prompt plane).
   'reload': { E2E_TAPE: 'reload', E2E_PORT: '41744', E2E_THRESHOLD: '0.9', E2E_NO_AUX_MODEL: '1' },
   // #113: the docked Suggested Next Step bar needs its own leg, and the ghost's port map is the
@@ -176,7 +178,7 @@ test('the acceptance gate is BLOCKING — no ci.yml job may be advisory (#92 res
   const ci = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8')
   const advisory = ci.split('\n').filter((l) => /continue-on-error:\s*true/.test(l))
   assert.equal(advisory.length, 0, `no job may be advisory without amending this row and citing the issue that authorizes it; found ${String(advisory.length)}: ${JSON.stringify(advisory)}`)
-  // #528 corrected the label to the truth (chain-replay orders TWELVE legs; 'ten'/'nine' were stale
+  // #528 corrected the label to the truth (chain-replay orders THIRTEEN legs since #848 added prompt-history; 'ten'/'nine' were stale
   // counts of its own). The name is matched looser now — the gate's POINT is that the job EXISTS and
   // stays blocking, not its wording; the leg count is pinned by 'the e2e chain covers every leg'.
   assert.match(ci, /name: acceptance — tape-replay legs/, 'the acceptance job must EXIST to be blocking — deleting it is not restoring the gate')

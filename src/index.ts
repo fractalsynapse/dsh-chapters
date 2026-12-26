@@ -30,6 +30,7 @@ import { hostname } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import Schema from '@deepseek-ai/schemastery'
 import { appendChapters, reserve } from './registry.ts'
+import { nextUnarchivedSeq } from './render.ts'
 import { acquireChapterStore, makeDomainStore, resolveStoreRoot} from './store.ts'
 import type { ChapterRecord } from './archive.ts'
 import { registerChaptersRepairRestore, type ToolsConfig } from './tools.ts'
@@ -608,6 +609,13 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
             try { return readFileSync(isAbsolute(rel) ? rel : join(cwd, rel), 'utf8') } catch { return null }
           },
         })
+      },
+      // #848: the session's OWN archive watermark — the archive doors' one predicate over its own
+      // row, so removed stubs still hold it. Ancestors' chapters are cited in their own seq spaces
+      // and cannot place this session's unarchived turns.
+      watermarkOf: async (session) => {
+        const row = await store.get(session.id)
+        return row === undefined ? 0 : nextUnarchivedSeq(row.chapters)
       },
       // #188: the caps derive from the selected model's REAL window; null falls back to config loudly.
       resolveWindow: async (route) => {

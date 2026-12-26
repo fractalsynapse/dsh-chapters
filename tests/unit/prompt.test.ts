@@ -247,6 +247,7 @@ function world(deps: {
     putSetting: async (k, v) => { settings.set(k, v) },
     deleteSetting: async (k) => { settings.delete(k) },
     chaptersOf: async () => deps.chapters ?? [],
+    watermarkOf: async () => 0,
     config: { model: '', contextChars: 4000, maxChars: 240 },
     conversationRoute: () => ROUTE,
     fetch: async (prompt) => {
@@ -366,6 +367,7 @@ test('a model failure refuses with its message, warns, and caches NOTHING (next 
     putSetting: async (k, v) => { settings.set(k, v) },
     deleteSetting: async (k) => { settings.delete(k) },
     chaptersOf: async () => { throw new Error('registry offline') },
+    watermarkOf: async () => 0,
     config: { model: '', contextChars: 4000, maxChars: 240 },
     conversationRoute: () => ROUTE,
     fetch: async () => { calls += 1; return 'x' },
@@ -419,6 +421,7 @@ test('a stored OFF override beats a non-empty config default', async () => {
     putSetting: async () => undefined,
     deleteSetting: async () => undefined,
     chaptersOf: async () => [],
+    watermarkOf: async () => 0,
     config: { model: 'p/m', contextChars: 4000, maxChars: 240 },
     conversationRoute: () => ROUTE,
     fetch: async () => 'never',
@@ -497,12 +500,15 @@ test('#340: a new human turn retires the cached offer, while more steps inside a
     putSetting: async (k, v) => { settings.set(k, v) },
     deleteSetting: async (k) => { settings.delete(k) },
     chaptersOf: async () => [],
+    watermarkOf: async () => 0,
     resolveWindow: async () => 128000,
     config: { model: '', contextChars: 32000, maxChars: 4096, contextRatio: 0.5 },
     conversationRoute: () => ROUTE,
     fetch: async (input: string) => {
       calls++
-      const m = /Human: ([^\n]*)/.exec(input)
+      // #848: the recent-history block precedes the last-turn block, so the NEWEST human request
+      // is the last `Human:` line in the assembled input, not the first one.
+      const m = [...input.matchAll(/Human: ([^\n]*)/g)].at(-1)
       return `next step after: ${m?.[1] ?? 'nothing'}`
     },
     warn: () => {},
@@ -566,6 +572,7 @@ test('#505: the surface round-trips the cap through the same settings spine as t
     putSetting: async (k, v) => { settings.set(k, v) },
     deleteSetting: async (k) => { settings.delete(k) },
     chaptersOf: async () => [],
+    watermarkOf: async () => 0,
     config: { model: '', contextChars: 4000, maxChars: 240 },
     conversationRoute: () => null,
     fetch: async () => '',
