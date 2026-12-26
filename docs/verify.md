@@ -1542,7 +1542,7 @@ maintainer-owned.
 **0.2.94 / #852 J5 prompt-Off process restart candidate (2026-12-26).** Branch
 `feat/852-goal-auto-autorun`, test commit `1cd90c1` on product bytes `e2bb7ae`; branch build
 `lib=425ec71edbf2a7b7`, `promptAnchor d23dad742e1621b3` unchanged. The live-only
-`prompt-goal-restart-live` project (port 41747, own boot) starts with prompt suggestions
+`prompt-goal-restart-live` project (port 41748, own boot) starts with prompt suggestions
 available, switches the session Off, starts a goal and observes active+armed with effective
 `autorun: disarmed`, pauses only for a clean process handoff, kills and reboots the host over the
 same home, resumes the goal, and requires the hydrated Off to keep `autorun: disarmed`, the goal

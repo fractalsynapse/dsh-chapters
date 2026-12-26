@@ -430,7 +430,7 @@ Creating a deterministic rig leg remains the § 4 follow-up; live evidence is ma
 shipping a behavior whose journey only that class can execute.
 
 **Amended 2026-12-26 (#852).** J5's prompt-Off boundary now has its own live-only process leg:
-`tests/e2e/prompt-goal-restart-live.spec.ts` (project `prompt-goal-restart-live`, port 41747).
+`tests/e2e/prompt-goal-restart-live.spec.ts` (project `prompt-goal-restart-live`, port 41748).
 It switches the session Off, starts a goal and verifies the active+armed goal leaves effective
 `autorun` disarmed, pauses only to make the process handoff clean, kills and reboots the host over
 the same home, then resumes the goal and requires the hydrated Off to keep `autorun` disarmed,
