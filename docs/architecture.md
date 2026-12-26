@@ -834,6 +834,10 @@ catch built a full diagnostic — and then the value was discarded. So the rule 
   still wins; the literal `off` is honoured, because an operator must be able to silence it — but
   silence is now a choice, never a default. `diagnosticsLog` in the profile config sets the path
   declaratively; resolution order is env → config → `<store-root>/diagnostics.log`.
+- **Over-trigger declines name their session (#867).** The engine's `relief declined …` sink line
+  carries `session=<id>` beside the measured surface, trigger, window, ratio and oversize counts. A
+  shared sink is attributable per session, and the `heavy` live leg uses that attribution to assert
+  the engine's named floor decline.
 - **Section-chain rejections are delivered (#766).** The prompt runner and the child-archive listener
   serialize per-session boundary jobs on promise chains. A rejected job used to be parked as
   `then(() => undefined, () => undefined)`: the chain stayed healthy, but the reason vanished. Both chains
