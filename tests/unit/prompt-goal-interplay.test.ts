@@ -292,6 +292,8 @@ test('#697 propagation: the pushed record and the dock chip carry the activation
 
 test('#852: the durable session Off is one fact with its writers and readers wired (ledger shape)', () => {
   const idx = readFileSync(path.join(ROOT, 'src', 'index.ts'), 'utf8')
+  assert.ok(idx.includes('const promptOffSessions = hydratePromptOffSessions(store)'),
+    'the boot hydrates through the exported helper the restart integration test exercises')
   assert.ok(idx.includes('promptOffSessions.add(sessionId)') && idx.includes('promptOffSessions.delete(sessionId)'),
     'the bar Off/On update the live set beside the durable row writes')
   assert.ok(idx.includes('promptOff: true') && idx.includes('promptOff: false'), 'setOff/setOn write the durable row fact')

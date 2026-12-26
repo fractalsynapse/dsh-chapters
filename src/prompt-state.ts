@@ -172,6 +172,23 @@ export function goalDriverOwnsTheTurn(goal: GoalSignal | null): boolean {
 }
 
 /**
+ * #852: hydrate the durable per-session Off fact from the session rows. This is the ONE
+ * reader the plugin boot uses; exported so the restart semantics have a direct integration
+ * test instead of a reimplementation.
+ */
+export function hydratePromptOffSessions(store: {
+  sessions(): Iterable<readonly [string, { promptOff?: boolean | undefined }]>
+}): Set<string> {
+  const off = new Set<string>()
+  try {
+    for (const [sessionId, row] of store.sessions()) {
+      if (row.promptOff === true) off.add(sessionId)
+    }
+  } catch { /* unreadable rows leave the set empty; never falsely off */ }
+  return off
+}
+
+/**
  * What the Suggested Next Step bar can ask the server for (#113), and the single shape the command plane
  * exposes to the client. Kept next to `PromptSuggestionState` rather than in the loop module because the bar
  * and the row are the same contract — a client that can read it can render it.

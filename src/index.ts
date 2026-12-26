@@ -51,7 +51,7 @@ import { formatRetrievalSummary } from './retrieval-stats.ts'
 import { deliveredOffer, makePromptRoundRunner, reconcilePromptRow } from './prompt-runner.ts'
 import { makeReloadSelfCheckListener, type ReloadCheckDeps } from './reload-check.ts'
 import { registerPromptProjection, resolvePushWriter, promptRecordPayload, offerRecordIsRedundant, type PushWriter, type PromptPushPayload } from './prompt-push.ts'
-import { classifyOffer, goalDirectiveOf, noSuggestion, readActiveGoal, type PromptBarAccess } from './prompt-state.ts'
+import { classifyOffer, goalDirectiveOf, hydratePromptOffSessions, noSuggestion, readActiveGoal, type PromptBarAccess } from './prompt-state.ts'
 import { rulesCommand, type RulesIo } from './rules-commands.ts'
 import { ancestorSessionIds, captureMinedRules, makeHeaderParentReader, ruleAncestorSet } from './session-rules.ts'
 import { configureDiagnostics, configureDiagnosticsCap, diagnosticNote, diagnosticStatusLine, diagnosticWarn } from './diag.ts'
@@ -716,12 +716,7 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
     // #852: the durable session Off fact, hydrated from the rows at boot. Writes go through
     // promptBar.setOff/setOn (the only authors); this live set lets the synchronous loop/override
     // predicates see the session-scoped disarm without an await. The row remains the durable truth.
-    const promptOffSessions = new Set<string>()
-    try {
-      for (const [id, row] of store.sessions()) {
-        if ((row as { promptOff?: boolean }).promptOff === true) promptOffSessions.add(id)
-      }
-    } catch { /* no readable store rows: the set starts empty, never falsely off */ }
+    const promptOffSessions = hydratePromptOffSessions(store)
     /** Prompt suggestions are enabled for this session: the defining model is set and the
      *  session has not been switched Off. One predicate for the loop's automatic arm (#852). */
     const promptEnabled = (sessionId: string): boolean =>
