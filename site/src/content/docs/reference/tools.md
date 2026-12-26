@@ -51,6 +51,12 @@ plugin is composing** (its own artifact), never the model's window: since #330 t
 a measurement of its own context. `chapters_artifact read` windows are 1-based (default 200 lines, hard
 cap 400); `toc`/`search` pack to a default of 400 result units.
 
+The read-only inspection doors (`chapters_artifact`, `chapters_list`, `chapters_search`,
+`chapters_segment`, and `chapters_rules`) are exempt from arrival-time stubbing: their answers arrive
+inline within their own bounds, never as another artifact pointer. `chapters_artifact` accepts a
+workspace-relative path, a store-relative `artifacts/…` path, or a bare sha256, for both arrival blobs at
+the store root and chapter blobs under a session tree.
+
 ## The drill-down shape in practice
 
 A child session in the field study met a 24K-token artifact, and after its first compaction the raw text was gone from context. What happened next, from the logs: `toc` on the artifact → five windowed `read` calls by line range (offsets 1, 400, 799, 1198, 1517) → and *later windows re-consulted the same blob again post-compaction*. Nobody wrote a "use artifacts" playbook step; the TOC and stub handles advertise themselves, and recursive retrieval is what a capable model does with them.

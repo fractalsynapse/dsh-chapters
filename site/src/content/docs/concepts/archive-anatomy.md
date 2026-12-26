@@ -26,12 +26,14 @@ pool transport, the mirror rehydrate and the corpus index then carry them with n
 (`plan-NNN-`), so a plan can never consume a chapter number or reorder the table of contents.
 
 Two directories, and the citation form tells you which era wrote the line. **Archive-time** citations
-(deferred results, and every session plan) print base-prefixed — `.dsh-chapters/<root>/artifacts/aa/<sha>.txt`
-— so a chapter is readable-reachable from the workspace without knowing the store root (#69); **arrival-time**
-stubs and the Plans block print the bare `artifacts/aa/<sha>.txt` form. `chapters_artifact` accepts either and
-searches both trees before it searches the pool mirror — measured 2026-10-09,
+(deferred results, and every session plan) and **arrival-time** stubs print base-prefixed —
+`.dsh-chapters/<root>/artifacts/aa/<sha>.txt` (or the store-root path when the blob lives there) — so the
+file is readable-reachable from the workspace without knowing the store root (#69). The Plans block keeps
+the bare `artifacts/aa/<sha>.txt` form. Arrival stubs also carry a bounded, credential-redacted preview of
+the first lines. `chapters_artifact` accepts the workspace form, the store-relative form, or the bare sha,
+and resolves the store-root arrival tree, session trees, and the pool mirror — measured 2026-10-09,
 because the reader used to look in one place only and a deferred plan was unreachable on the machine that
-wrote it.
+wrote it. The read-only chapter inspection tools are never arrival-spilled.
 
 A subagent's chapters are ordinary citizens of this layout: the child is its own root session, so its
 archive lands in a tree of its own and nothing links it into the spawner's ancestry. What makes them

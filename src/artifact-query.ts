@@ -141,6 +141,12 @@ export function resolveArtifactWithMirror(storeDir: string, ref: string, mirrorD
         return m?.[1] ?? null
       })()
   if (tail === null || tail.split(/[\\/]/).includes('..')) return null
+  // #861: the canonical workspace-relative reference prefixes the store with
+  // `.dsh-chapters/<root>/`; primary lookup cannot see that form for a
+  // store-root arrival blob, so check that tree explicitly before the session
+  // trees. The content-addressed tail is the same in both places.
+  const rootCandidate = path.join(storeDir, 'artifacts', tail)
+  if (fs.existsSync(rootCandidate)) return rootCandidate
   // Session trees FIRST (measured 2026-10-09, plans-carriage): a chapter defers a
   // result — or a plan's full text — to `artifacts/<aa>/<sha>.txt`, and
   // archive.writeArchive writes it under the ANCESTRY TREE directory

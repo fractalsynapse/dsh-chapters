@@ -74,7 +74,7 @@ test('#330 the arrival stub and the TOC summary templates carry no session gauge
   }
   // Stated positively, so deletion of the gauge is a FACT and not an accident:
   const arrival = fs.readFileSync(path.join(ROOT, 'src', 'arrival.ts'), 'utf8')
-  assert.match(arrival, /stored at \$\{rel\}/, 'the stub still names where the full text lives')
+  assert.match(arrival, /stored at \$\{shownPath\}/, 'the stub still names where the full text lives')
   assert.match(arrival, /chapters_artifact/, 'and the verb to reach for')
   const engineCore = fs.readFileSync(path.join(ROOT, 'src', 'engine-core.ts'), 'utf8')
   assert.match(engineCore, /summary: `\$\{userCount\} user \/ \$\{assistantCount\} assistant messages`/, 'TOC summaries count messages, never tokens (#330)')

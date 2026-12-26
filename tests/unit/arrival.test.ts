@@ -53,7 +53,9 @@ test('over-floor tool/result lands as artifact + stub pair; below-floor untouche
   assert.deepEqual(appended[1]!.opts.surfaceOp, { op: 'replace', startSeq: 2, endSeq: 2 })
   assert.deepEqual(appended[1]!.opts.sourceEventSeqs, [2])
   const stub = String(((events.get(2) as Ev).data.message.content[0] as any).content[0].text)
-  assert.ok(stub.includes(ARRIVAL_MARKER) && stub.includes(rel) && stub.includes('chapters_artifact'), stub.slice(0, 160))
+  const workspaceRef = `.dsh-chapters/${rel}`
+  assert.ok(stub.includes(ARRIVAL_MARKER) && stub.includes(workspaceRef) && stub.includes('chapters_artifact'), stub.slice(0, 200))
+  assert.equal(fs.readFileSync(path.join(cwd, workspaceRef), 'utf8'), big, 'the printed reference is directly readable from the workspace')
   assert.equal(((events.get(3) as Ev).data.message.content[0] as any).content[0].text, 'ok', 'small node untouched')
   const r2 = await applyArrivalStubs(session, { cwd, storeRoot: '.dsh-chapters', floorTokens: 3000, estimate: est })
   assert.equal(r2.stubbed, 0, 'idempotent: the stub is small and marker-carrying')
@@ -173,5 +175,59 @@ test('an artifact answer is never stubbed, while an ordinary oversized read stil
     assert.ok(readText.includes(ARRIVAL_MARKER), 'the oversized read is stubbed as designed (the exemption is not a widening)')
     assert.equal(artText, big, 'the artifact answer arrives verbatim — a stub here is a cycle, not economy')
     assert.ok(!artText.includes(ARRIVAL_MARKER), 'and specifically never a pointer to another artifact')
+  } finally { fs.rmSync(cwd, { recursive: true, force: true }) }
+})
+
+test('every read-only chapter inspection door is exempt from arrival stubbing', async () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'ar-inspect-'))
+  try {
+    const big = 'chapter inspection payload '.repeat(3000)
+    const names = ['chapters_artifact', 'chapters_list', 'chapters_search', 'chapters_segment', 'chapters_rules']
+    const events = new Map<number, Ev>([
+      [1, { type: 'user/message', data: { message: { content: [{ type: 'text', text: 'inspect the archive' }] } } }],
+    ])
+    let seq = 2
+    for (const name of names) {
+      const callId = `c-${name}`
+      events.set(seq, { type: 'tool/call', data: { callId, name, arguments: '{}' } })
+      events.set(seq + 1, {
+        type: 'tool/result',
+        data: {
+          message: {
+            source: { kind: 'tool', callId }, role: 'tool',
+            content: [{ type: 'tool-result', toolCallId: callId, isError: false, content: [{ type: 'text', text: big }] }],
+          },
+        },
+      })
+      seq += 2
+    }
+    const { session, appended } = fakeSession(events)
+    const r = await applyArrivalStubs(session, { cwd, storeRoot: '.dsh-chapters', floorTokens: 100, estimate: est })
+    assert.equal(r.stubbed, 0, `inspection answers must arrive inline: ${String(r.stubbed)}`)
+    assert.equal(appended.length, 0, 'no prune/replacement pair for a query answer')
+    for (const [s, ev] of events) {
+      if (ev.type !== 'tool/result') continue
+      assert.equal(((ev.data.message.content[0] as any).content[0].text), big, `seq ${s} stayed verbatim`)
+    }
+  } finally { fs.rmSync(cwd, { recursive: true, force: true }) }
+})
+
+test('the artifact preview is bounded and redacts credentials rather than echoing them', async () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'ar-preview-'))
+  try {
+    const secret = 'ghp_' + 'A'.repeat(24)
+    const big = `${secret} first line\nsecond line\nthird line\nfourth line\n${'filler '.repeat(2000)}`
+    const events = new Map<number, Ev>([
+      [1, { type: 'tool/result', data: { message: { role: 'tool', content: [{ type: 'tool-result', toolCallId: 'c-prev', content: [{ type: 'text', text: big }] }] } } }],
+    ])
+    const { session } = fakeSession(events)
+    const r = await applyArrivalStubs(session, { cwd, storeRoot: '.dsh-chapters', floorTokens: 100, estimate: est })
+    assert.equal(r.stubbed, 1)
+    const stub = String(((events.get(1) as Ev).data.message.content[0] as any).content[0].text)
+    assert.ok(stub.includes('preview (first 3 non-empty lines'), 'the stub names the bounded preview')
+    assert.ok(stub.includes('first line') && stub.includes('second line') && stub.includes('third line'), 'the first three non-empty lines are previewed')
+    assert.ok(!stub.includes('fourth line'), 'the preview stops at three lines')
+    assert.ok(!stub.includes(secret), 'the credential is not echoed')
+    assert.ok(stub.includes('⟦redacted:credential'), 'the credential is marked as redacted')
   } finally { fs.rmSync(cwd, { recursive: true, force: true }) }
 })
