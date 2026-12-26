@@ -79,11 +79,11 @@ function harness(config: Record<string, unknown> = {}) {
       (e.data?.content !== undefined ? { role: e.type === 'assistant/message' ? 'assistant' : 'user', content: e.data.content } : null),
     header: { cwd },
   })
-  const summarize = async (session: unknown): Promise<string> => {
+  const summarize = async (session: unknown, messages?: unknown[]): Promise<string> => {
     const r = await (engine as unknown as {
       summarize: (i: unknown, a: unknown) => Promise<{ summary: { text: string }[] }>
     }).summarize({
-      messages: EVENTS.slice(0, 4).map((e) => ({
+      messages: messages ?? EVENTS.slice(0, 4).map((e) => ({
         role: e.type === 'assistant/message' ? 'assistant' : 'user',
         content: (e.data.content as unknown[]) ?? [],
       })),
@@ -172,5 +172,27 @@ test('§7.3 over budget the checkpoint ANNOUNCES the omission instead of clippin
     assert.match(text, /Rules NOT carried into this checkpoint/, text.slice(0, 500))
     assert.ok(!text.includes('Never log raw tokens or bearer headers.'), 'nothing was squeezed in silently')
     assert.match(text, /never clips/)
+  } finally { h.dispose() }
+})
+
+test('#862 the real compaction summarize drops a prior chapter bullet whose file is missing', async () => {
+  const h = harness()
+  try {
+    const keep = '.dsh-chapters/root/chapters/005-keep.md'
+    fs.mkdirSync(path.dirname(path.join(h.cwd, keep)), { recursive: true })
+    fs.writeFileSync(path.join(h.cwd, keep), '# Keep\n')
+    const messages = [{
+      role: 'user',
+      content: [{
+        type: 'text',
+        text: '<compacted-summary>'
+          + '1. [Keep](.dsh-chapters/root/chapters/005-keep.md) — kept\n'
+          + '2. [Gone](.dsh-chapters/root/chapters/006-gone.md) — missing'
+          + '</compacted-summary>',
+      }],
+    }]
+    const text = await h.summarize(h.sessionOf('s-ckpt-862', EVENTS), messages)
+    assert.match(text, /\[Keep\]/, 'the readable prior chapter is still cited')
+    assert.doesNotMatch(text, /\[Gone\]/, 'the missing prior chapter is dropped from the next checkpoint index')
   } finally { h.dispose() }
 })
