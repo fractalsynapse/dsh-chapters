@@ -324,6 +324,19 @@ must not turn the tools that inspect the archive into another retrieval puzzle. 
 - ordinary tools, including a normal oversized `read`, remain subject to the arrival floor. The
   preview adds no live-context gauge (#330).
 
+### Amendment (user-directed, 2026-12-26): readable archive index and coverage-safe finalization
+
+- The host's `shadowedSeqs` is in **surface order**, not ascending sequence order. Reconstructed
+  regions are ordered by sequence before composition, and the plan's span is the minimum through
+  maximum of the reconstructed sequences.
+- A compaction checkpoint carries forward a prior TOC bullet only when its chapter file is readable
+  from the workspace; the `Chapter archive: N chapter(s)` count and rendered index use that filtered
+  set. Newly planned chapters are added as before. The continuation notice keeps its record-based,
+  integrity-checked index.
+- Finalization absorbs leading and trailing shadowed sequences into the first and last planned
+  chapter. It still refuses a plan that leaves any interior shadowed sequence uncovered. This lets
+  a stranded compaction retry with all of its content instead of failing forever on edge drift.
+
 ### Amendment (user-directed, 2026-09-19, APPROVED, **landed**): the plot note across in-place compaction
 
 > Shipped: the forward path is the preset persona suffix (the agent is told to end substantive turns
