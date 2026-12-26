@@ -411,15 +411,23 @@ issue. For this product the standing journey set:
 
 | Journey | Steps | Must observe |
 | --- | --- | --- |
-| J1 goal+autorun | goal play → arm autorun → let one round end | the next turn is an `[auto]` suggestion, NOT the fixed goal_round; takeover logged at the boundary second; bar shows running during the turn |
+| J1 goal+autorun (current contract: #829/#852) | prompt suggestions enabled → goal play → let one round end (no Autorun click) | the goal's own round runs with the pre-step `<goal_round>` composed from the fresh suggestion, NOT the host's fixed goal prompt; `/chapters-prompt state` reports `autorun: armed`; **Run**/**Autorun** are hidden and **Off** remains; the goal stays active+armed; pausing/completing returns the buttons |
 | J2 poll-during-round | armed loop, long turn, watch timeline | zero machine-paced refusal cards; zero queue cards |
 | J3 stale-offer | let an offer age past a turn start | row is `running`; Run answers "no offer on screen" |
 | J4 mid-generation move-on | generation in flight, then `off` | row stays `off`; late write drops, logged |
 | J5 restart | kill server at any of the above | rows re-load and parse; no zombie `analyzing`; bar truth restored |
 
-J1 was never executable: **no rig leg combines a goal with an armed prompt loop** (the
-[prompt] tape project runs no goal). Creating that leg (issue filed under § 4) is a
-prerequisite for any further Suggested-Next-Step release.
+**Amended 2026-12-25 (#829/#852).** The original J1 row (goal play → arm autorun → the next turn
+is an `[auto]` suggestion, with a boundary takeover) described the pre-#697/#829 product and is
+retained in the record as the incident history; #697/#700 made the goal's driver own the round,
+#829 made composition happen in the goal round's pre-step (no `[auto]` turn, nothing displaced),
+and #852 made the arming automatic when prompt suggestions are enabled beside an active+armed
+goal (Run/Autorun hidden, only Off; buttons return when the goal stops). J1 was never executable
+in the tape rig because a goal's round count is machine latency (#138); the live-only
+`prompt-goal-live` spec is now the journey vehicle (excluded from the replay corpus by its own
+guard), and its pre-#852 displacement test must be rewritten to this contract as part of #852.
+Creating a deterministic rig leg remains the § 4 follow-up; live evidence is mandatory before
+shipping a behavior whose journey only that class can execute.
 
 ### 3.2 The writers/readers ledger (kills RC1)
 
