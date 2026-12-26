@@ -119,6 +119,40 @@ test('#697: with a goal PRESENT the budget is never reached — the gate decides
   assert.equal(fired.length, 2)
 })
 
+test('#852: an active+armed goal with prompt suggestions enabled is effectively armed without a click; it neither fires a turn nor writes activation', () => {
+  const fired: string[] = []
+  let goal: { phase: 'active' | 'paused' | 'blocked' | 'complete'; activation: 'armed' | 'disarmed'; revision: number } | null =
+    { phase: 'active', activation: 'armed', revision: 1 }
+  let enabled = true
+  const loop = makePromptLoop({
+    followup: (id, text) => { fired.push(`${id}:${text}`) },
+    maxRounds: () => 2,
+    goalSignal: () => goal,
+    promptEnabled: () => enabled,
+    log: () => undefined, warn: () => undefined,
+  })
+  const offer = (n: number): PromptSuggestionState => ({ status: 'ready', text: `step ${n}`, turnSeq: n, error: '', at: 'now', intent: 'worker-step', goalRevision: 1 })
+  assert.equal(loop.statusOf('S').autorun, 'armed', 'active+armed + enabled prompts is the automatic arm')
+  assert.equal(loop.maybeFire('S', offer(1), goal), false, 'the goal driver starts the round; the loop still starts no turn')
+  assert.equal(fired.length, 0)
+  assert.equal(loop.disarmForHuman('S'), 'armed', 'a typed prompt clears the manual switch, not the goal automatic authorization')
+  assert.equal(loop.setArmed('S', false).autorun, 'armed', 'autorun off cannot override the active goal automatic mode')
+  assert.equal(loop.statusOf('S').autorun, 'armed')
+
+  goal = { phase: 'paused', activation: 'armed', revision: 2 }
+  assert.equal(loop.statusOf('S').autorun, 'disarmed', 'paused goal ends the automatic arm; the manual switch is already off')
+  goal = { phase: 'active', activation: 'disarmed', revision: 3 }
+  assert.equal(loop.statusOf('S').autorun, 'disarmed', 'a stopped goal is not an automatic arm')
+  goal = { phase: 'active', activation: 'armed', revision: 4 }
+  enabled = false
+  assert.equal(loop.statusOf('S').autorun, 'disarmed', 'prompt suggestions switched off end it too')
+  enabled = true
+  assert.equal(loop.statusOf('S').autorun, 'armed', 'suggestions back on: the live goal authorizes again')
+  loop.setArmed('S', true)
+  goal = null
+  assert.equal(loop.statusOf('S').autorun, 'armed', 'the manual arm survives once the goal is cleared')
+})
+
 test('with NO goal the budget governs exactly as before', () => {
   const loop = makePromptLoop({ followup: () => {}, maxRounds: () => 1, goalSignal: () => null })
   loop.setArmed('s2', true)

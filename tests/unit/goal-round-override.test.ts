@@ -20,6 +20,7 @@ import {
   type GoalRoundPreStepPayload,
   type LiveGoalRound,
 } from '../../src/goal-round-override.ts'
+import { makePromptLoop } from '../../src/prompt-loop.ts'
 
 const GOAL: LiveGoalRound = {
   id: 'goal-1',
@@ -413,4 +414,28 @@ test('#829: an unreadable live goal keeps the host prompt and generates nothing'
   if (decision.kind !== 'enter') return
   assert.equal(textOf(decision.messages[0]), '<goal_round>host prompt</goal_round>')
   assert.equal(generated, 0)
+})
+
+test('#852: an active armed goal with prompt suggestions enabled is enough — no manual Autorun arm is needed', async () => {
+  const submitted = goalMessage()
+  const loop = makePromptLoop({
+    followup: () => undefined,
+    maxRounds: () => 3,
+    goalSignal: () => GOAL,
+    promptEnabled: () => true,
+    log: () => undefined, warn: () => undefined,
+  })
+  const listener = makeChaptersGoalRoundOverride({
+    ctx: { get: (name: string) => name === 'goals' ? { get: () => GOAL } : undefined },
+    promptLoop: loop,
+    goalRoundDirective: async () => 'auto directive',
+  })
+  assert.equal(loop.statusOf('S').autorun, 'armed', 'the loop reports the automatic effective arm')
+  const decision = await listener(
+    { agent: { id: 'S', session: { id: 'S' } }, messages: [submitted], turn: 5 },
+    async () => enter([submitted]),
+  )
+  assert.equal(decision.kind, 'enter')
+  if (decision.kind !== 'enter') return
+  assert.match(textOf(decision.messages[0]), /auto directive/, 'the pre-step override composed the goal round without a click')
 })

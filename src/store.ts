@@ -118,6 +118,10 @@ const sessionStateSchema = z.object({
   // promptSuggestion state on purpose: writes replace that whole value, and the claim
   // must survive them; the row-root is the one place both triggers can meet.
   promptGenTurn: z.number().int().nullable().default(null),
+  // #852: the bar's Off as a durable per-session fact. The promptSuggestion status alone
+  // cannot distinguish "switched off by the human" from "never served yet" (both read off),
+  // and a goal round's generation would overwrite it. Optional so older rows parse unchanged.
+  promptOff: z.boolean().optional(),
   plans: z.record(z.string(), z.object({
     number: z.number().int().positive(),
     path: z.string().min(1),

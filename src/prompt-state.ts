@@ -180,10 +180,10 @@ export interface PromptBarAccess {
   // #194: the mutation verbs take the caller's LIVE session where it has one — the push transport's
   // append needs the host's Session object, and every mutation site (command invocation, turn
   // listener) holds it. Absent ⇒ no record for that change; the pull floor still serves the bar.
-  read(sessionId: string): Promise<PromptSuggestionState & { autorun: 'armed' | 'disarmed'; fired: number }>
+  read(sessionId: string): Promise<PromptSuggestionState & { autorun: 'armed' | 'disarmed'; fired: number; promptOff?: boolean }>
   /** #231: the DURABLE row alone, no loop status, no side effects — the state verb answers from this
    * whenever a row exists. Null when the session has never been served (the mirror-worthy moment). */
-  peekRow(sessionId: string): Promise<(PromptSuggestionState & { autorun: 'armed' | 'disarmed'; fired: number }) | null>
+  peekRow(sessionId: string): Promise<(PromptSuggestionState & { autorun: 'armed' | 'disarmed'; fired: number; promptOff?: boolean }) | null>
   /** #649 rider: the LIVE session goal (the same GoalView read the loop's boundary gate uses), so
    * the state readout can tell the offer's binding and the session's goal apart — `goal: none`
    * next to an active goal read as "no goal exists" and confused the maintainer twice. */

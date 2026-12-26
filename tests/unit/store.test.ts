@@ -154,6 +154,17 @@ test('#609/#620: the durable row parses every status the loop can WRITE — off,
   }
 })
 
+test('#852: the durable session-off flag parses when present and old rows without it still load', () => {
+  const base = {
+    rev: 1, chapters: [], nextChapterNumber: 1, parentSession: '', rootSession: 'S',
+    promptSuggestion: { status: 'off', text: '', turnSeq: null, error: '', at: 'now', intent: 'worker-step', goalRevision: null },
+  }
+  const on = parseSessionState({ ...base })
+  assert.equal(on.promptOff, undefined, 'a row written before #852 has no session-off fact')
+  const off = parseSessionState({ ...base, promptOff: true })
+  assert.equal(off.promptOff, true, 'the explicit session Off survives a durable parse')
+})
+
 // ─────────────── #634: one lock per domain, no unguarded overwrite ───────────────
 
 

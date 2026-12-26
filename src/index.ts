@@ -713,10 +713,24 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
         return agents?.get?.(sessionId)?.status === 'running'
       } catch { return false }
     }
+    // #852: the durable session Off fact, hydrated from the rows at boot. Writes go through
+    // promptBar.setOff/setOn (the only authors); this live set lets the synchronous loop/override
+    // predicates see the session-scoped disarm without an await. The row remains the durable truth.
+    const promptOffSessions = new Set<string>()
+    try {
+      for (const [id, row] of store.sessions()) {
+        if ((row as { promptOff?: boolean }).promptOff === true) promptOffSessions.add(id)
+      }
+    } catch { /* no readable store rows: the set starts empty, never falsely off */ }
+    /** Prompt suggestions are enabled for this session: the defining model is set and the
+     *  session has not been switched Off. One predicate for the loop's automatic arm (#852). */
+    const promptEnabled = (sessionId: string): boolean =>
+      prompt.effective().spec !== '' && !promptOffSessions.has(sessionId)
     const promptLoop = makePromptLoop({
       followup: submitOffer,
       // #505: override > config, resolved by the ONE predicate the verb and status share.
       maxRounds: () => prompt.roundsCap().cap,
+      promptEnabled,
       // The host's cooperative brake: `GoalService.disarm` stops the driver re-injecting rounds and changes
       // NOTHING durable ("without changing durable goal phase or revision"), so the objective stays
       // authoritative while exactly one loop — the one the human armed last — starts the next turn.
@@ -765,7 +779,7 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
     // typed here, and widening a host-facing type to make a call compile is the exact habit this repo has
     // been bitten by (#58) — so the two verbs the bar needs are named, not assumed.
     const promptRow = store as unknown as {
-      get(sessionId: string): Promise<{ promptSuggestion?: typeof noSuggestion }>
+      get(sessionId: string): Promise<{ promptSuggestion?: typeof noSuggestion; promptOff?: boolean }>
       mutate(sessionId: string, fn: (row: never) => never): Promise<unknown>
     }
     // #304: a boot releasing the previous process's zombie claims. `analyzing` means "someone is
@@ -869,17 +883,19 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
     const promptBar: PromptBarAccess = {
       // #658: the quietHeartbeatSec knob is DELETED with the pull floor it once paced.
       read: async (sessionId: string) => {
-        const status = (await promptRow.get(sessionId)).promptSuggestion ?? noSuggestion
+        const row = await promptRow.get(sessionId)
+        const status = row.promptSuggestion ?? noSuggestion
         const live = promptLoop.statusOf(sessionId)
-        return { ...status, ...live }
+        return { ...status, ...live, ...(row.promptOff === true ? { promptOff: true } : {}) }
       },
       // #231: the row without the loop — cheap, pure, and the answer to almost every pull. The
       // maintainer's host pulled once a minute for hours; each of those hit the full read + mirror.
       peekRow: async (sessionId: string) => {
-        const ps = (await promptRow.get(sessionId)).promptSuggestion
+        const row = await promptRow.get(sessionId)
+        const ps = row.promptSuggestion
         if (ps === undefined || ps.status === 'off') return null
         const live = promptLoop.statusOf(sessionId)
-        return { ...ps, ...live }
+        return { ...ps, ...live, ...(row.promptOff === true ? { promptOff: true } : {}) }
       },
       // #218: the state verb calls this after serving a pull — the answer becomes the record the
       // next mount reads from the projection. Pull-only surfaces never see it called (the caller
@@ -940,7 +956,13 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
       // clears it and the NEXT completed turn offers again. Both write through mutate, never a snapshot.
       setOff: async (sessionId: string, session?: unknown) => {
         promptLoop.setArmed(sessionId, false)
-        await promptRow.mutate(sessionId, ((row: Record<string, unknown>) => ({ ...row, promptSuggestion: noSuggestion })) as never)
+        promptOffSessions.add(sessionId)
+        try {
+          await promptRow.mutate(sessionId, ((row: Record<string, unknown>) => ({ ...row, promptOff: true, promptSuggestion: noSuggestion })) as never)
+        } catch (error) {
+          promptOffSessions.delete(sessionId)
+          throw error
+        }
         pushBar(session, sessionId)
       },
       // #225: the suggest verb's answer becomes the durable offer — same row shape the runner writes
@@ -958,7 +980,13 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
         if (session !== undefined) pushBar(session, sessionId)
       },
       setOn: async (sessionId: string, session?: unknown) => {
-        await promptRow.mutate(sessionId, ((row: Record<string, unknown>) => ({ ...row, promptSuggestion: { ...noSuggestion, status: 'idle' as const } })) as never)
+        promptOffSessions.delete(sessionId)
+        try {
+          await promptRow.mutate(sessionId, ((row: Record<string, unknown>) => ({ ...row, promptOff: false, promptSuggestion: { ...noSuggestion, status: 'idle' as const } })) as never)
+        } catch (error) {
+          promptOffSessions.add(sessionId)
+          throw error
+        }
         pushBar(session, sessionId)
       },
     }
@@ -1181,6 +1209,10 @@ export async function apply(ctx: HostCtx, config: Config): Promise<void> {
     // engine), and inert whenever the model is unset — the model IS the switch.
     const promptRunner = makePromptRoundRunner({
       enabled: () => prompt.effective().spec !== '',
+      // #852: the session's durable Off is read live for every generation/retry decision.
+      sessionEnabled: async (sessionId) => {
+        try { return (await promptRow.get(sessionId)).promptOff !== true } catch { return true }
+      },
       eligible: (session) => (session as { header?: { origin?: string } }).header?.origin !== 'subagent',
       store: store as unknown as Parameters<typeof makePromptRoundRunner>[0]['store'],
       // #194: every durable row write mirrors to the push transport (order serialized per session).

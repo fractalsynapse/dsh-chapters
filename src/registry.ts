@@ -71,6 +71,15 @@ export interface SessionState {
   hostReload?: 'refused' | undefined
   promptSuggestion: PromptSuggestionState
   /**
+   * #852: the bar's Off is a durable, session-scoped stop. The visible promptSuggestion
+   * status returns to `off`, but this flag is what stops the prompt runner's generation
+   * (including goal-round starts) and the automatic goal-loop authorization from treating
+   * a later turn as enabled. Absent/false = suggestions enabled for this session when the
+   * defining model is set; cleared by the bar's On / `/chapters-prompt on` and setting a
+   * model for the session. Optional so rows written before it parse unchanged.
+   */
+  promptOff?: boolean | undefined
+  /**
    * #709/#829: the TURN ORDINAL whose suggestion has already been generated. The generation
    * trigger moves to turn/START while a goal is driving (every round's pre-step override
    * needs a fresh directive, the first round after a resume included) and stays at turn/END
