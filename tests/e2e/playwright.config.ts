@@ -38,7 +38,7 @@ export default defineConfig({
       // `MISS tape=suite entries=8 messages=2` with this file present and unignored.
       // #175: same reason as prompt-goal-live — the suite boot is everything-not-ignored, and this
       // live journey would change its human-message set (the suite tape encodes that set at msg1).
-      '**/prompt-goal-live.spec.ts', '**/model-activities-live.spec.ts'] },
+      '**/prompt-goal-live.spec.ts', '**/prompt-goal-restart-live.spec.ts', '**/model-activities-live.spec.ts'] },
     // fork-button rides its OWN boot (2026-09-25, the fanout lesson applied
     // again): knowledge's fork child becomes the workspace's restore target,
     // so a shared boot records/replays whoever ran first's shape — the fork
@@ -103,6 +103,9 @@ export default defineConfig({
     // #138: LIVE-only goal journeys (see the pin comment). Deliberately absent from `scripts/chain-replay.sh`'s leg
     // list, so the model-free acceptance job does NOT cover these two claims — a live run does. Recorded, not hidden.
     { name: 'prompt-goal-live', env: rigEnv('prompt-goal-live'), testMatch: ['**/prompt-goal-live.spec.ts'] },
+    // #852 J5: LIVE-only process-restart leg for the durable prompt-Off boundary. Own boot (it kills
+    // its primary boot and starts a fresh host over the same home); absent from chain-replay.sh by design.
+    { name: 'prompt-goal-restart-live', env: rigEnv('prompt-goal-restart-live'), testMatch: ['**/prompt-goal-restart-live.spec.ts'] },
     // #175: LIVE-only verification of the three model activities (enrichment, mining with its
     // warrant, /chapters-models → setter round trip). Absent from chain-replay.sh by design.
     { name: 'model-activities-live', env: rigEnv('model-activities-live'), testMatch: ['**/model-activities-live.spec.ts'], timeout: 1_200_000 },
