@@ -8,6 +8,36 @@ Releases publish automatically from a bare-semver tag. Since **#261** the publis
 
 **And one dead VERSION, distinct from the dead tags: 0.2.20** reached the registry via a manual `npm publish` from a stale working tree — manifest `0.2.20`, bundled `lib/version.js` still `0.2.18`. Versions, like tags, are forever; it is deprecated, and the release workflow now verifies every published tarball agrees with its tag before the run may pass, while `prepublishOnly: npm run build` makes the stale-tree failure mode unreachable locally. **Three dead tags, for the record: 0.2.17** (cut mid-migration; the old trusted-publisher binding 404'd it), **0.2.18** (token fix landed, the PUT became authorized — the transparency log then rejected its own earlier entry, which no re-run of the same commit escapes), and **0.2.19** (nothing reached the registry at all: a plain-scalar colon in the release workflow's own text poisoned GitHub's parse — zero jobs. The class is now gated: every CI run parses every workflow file as its first step, because a landmine that only explodes on a tag trigger costs one discovery per number). Pushed tags are immutable; each names its commit forever and the ship steps around them. 0.1.0, the one manual ship, predates attestation.
 
+### 0.2.94 — 2026-12-26 · goal-active prompt autorun, durable session Off, compact bar and recent-history director input (#848, #850, #852)
+
+Feature release combining the compact Suggested Next Step bar, goal-active prompt autorun with
+durable session Off, and the recent-history director input.
+
+- **Goal-active prompt autorun.** With prompt suggestions enabled beside an active, started goal,
+  the prompt loop is automatically authorized for the goal's rounds: the chapters pre-step override
+  composes each goal round from the fresh suggestion with no Autorun click. The plugin never writes
+  the goal's activation and the goal's own driver still starts the turns. While the goal drives, the
+  dock hides **Run** and **Autorun** and keeps **Off**; the buttons return when the goal pauses,
+  blocks, completes, stops or is cleared, and all controls are available with no goal. (#852)
+- **Durable session Off.** The bar's Off and `/chapters-prompt off-session` record a durable
+  session-scoped `promptOff` fact; prompt generation, the goal-round override and the automatic
+  authorization stay off across goal rounds and plugin restarts over the same rows until
+  `/chapters-prompt on` or setting a model for the session. The state readout reports an explicit
+  Off as `off`, not `idle`. (#852)
+- **Compact prompt bar.** The static ready label is removed, the running line is `Agent running…`,
+  and with the right sidebar open the prompt fills the row between the status pill and the actions
+  with no button overflow. (#850)
+- **Recent-history director input.** Completed turns between the newest archived chapter and the
+  newest human request are provided as their own protected recent-history block, and the
+  provider-backed `prompt-history` journey records the thirteenth replay tape. (#848)
+- **Coverage.** Live goal legs cover completed and blocked goals created through the model's
+  `create_goal` tool returning Run and Autorun; an integration test restarts the plugin boot over
+  serialized durable rows and verifies `promptOff` hydration and a goal-round start; the live-only
+  J5 leg `prompt-goal-restart-live` kills and reboots the host with the session Off and a resumed
+  goal, proving the hydrated Off keeps autorun disarmed. The goal+autorun class remains live-only;
+  a deterministic rig leg remains the failure-review §4 follow-up. No live `.dsh-chapters` store
+  migration is required.
+
 ### 0.2.93 — 2026-12-24 · human chapters-list and chapters-search commands (#841)
 
 Feature release exposing the agent's chapter inventory and search payloads directly in the composer.
