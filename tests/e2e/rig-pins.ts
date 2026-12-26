@@ -106,7 +106,7 @@ export const RIG_PINS: Record<string, RigPin> = {
   // #852 J5: the prompt-Off boundary across a process restart. Own boot and port, live-only — the
   // test kills its primary boot and boots a fresh host over the same home, so it cannot share the
   // goal leg's boot. Deliberately absent from chain-replay.sh and the model-free acceptance chain.
-  'prompt-goal-restart-live': { port: 41747, threshold: '0.9', prompt: true, noAuxModel: true },
+  'prompt-goal-restart-live': { port: 41748, threshold: '0.9', prompt: true, noAuxModel: true },
   // #175: the three model activities (enrichment, mining, models→setter) verified against the REAL
   // provider — a tape replays canned completions, and the mining claim needs a real one. Enrichment
   // ON (mining rides the annotation call), own port like every journey. NOT in chain-replay.sh's list;
