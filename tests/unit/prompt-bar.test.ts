@@ -17,10 +17,10 @@ test('labels and visibility: analyzing, ready, failed, and the silence cases', (
   assert.equal(barVisible(s), true, 'the bar appears as soon as work is in flight — that is the goal bar behavior')
 
   s = promptBarReducer(s, { t: 'polled', status: 'ready', text: 'Land #114 and cut 0.2.2.', turnSeq: 41 })
-  assert.equal(barLabel(s), 'Recommended Next Step')
+  assert.equal(barLabel(s), null, '#850: ordinary ready offers carry no status label — the prompt is the state')
 
   const failed = promptBarReducer(s, { t: 'polled', status: 'failed', error: 'model call failed (503)', turnSeq: 41 })
-  assert.equal(barLabel(failed), 'Recommended Next Step')
+  assert.equal(barLabel(failed), null, 'failed carries no label either; the error span is the delta')
   assert.equal(failed.error, 'model call failed (503)', 'a detected failure is a DELIVERED failure (#61) — never a blank row')
 
   assert.equal(barVisible(promptBarReducer(s, { t: 'polled', status: 'off' })), false, 'off renders nothing')
@@ -112,7 +112,7 @@ test('#282: a turn start clears the offer, collapses, and shows the running line
   assert.equal(r.running, true)
   assert.equal(r.text, null, 'the offer is gone — acting on a stale suggestion is how a bar lies')
   assert.equal(r.expanded, false, 'and collapsed')
-  assert.equal(barLabel(r), 'Agent is running — a fresh suggestion arrives shortly', 'the generic line, worded as §28 documents it')
+  assert.equal(barLabel(r), 'Agent running…', 'the shortened running line (#850)')
   assert.equal(barVisible(r), true, 'the running line shows even with empty text')
   const back = promptBarReducer(r, { t: 'running', running: false })
   assert.equal(back.running, false)
@@ -224,7 +224,7 @@ test('#300: a goal-edit offer REPLACES the label text — the row has one messag
   const goalEdit = { ...initialBarState(), status: 'ready' as const, text: 're-cut the objective', turnSeq: 3, intent: 'goal-edit' as const }
   assert.equal(barLabel(goalEdit), 'Goal edit — run it yourself', 'the label slot carries the protocol fact')
   const worker = { ...goalEdit, intent: 'worker-step' as const }
-  assert.equal(barLabel(worker), 'Recommended Next Step', 'and ordinary offers keep the original label')
+  assert.equal(barLabel(worker), null, '#850: ordinary ready offers carry no label — the goal-edit text owns the slot when it applies')
   const running = { ...goalEdit, running: true }
   assert.ok(barLabel(running) !== 'Goal edit — run it yourself', 'the running line still outranks: while a turn runs, that IS the message')
 })
@@ -263,7 +263,7 @@ test('#620: the WIRE running state renders the #282 sentence from the row, not o
   assert.equal(s.status, 'running', 'the polled fold carries it')
   assert.equal(s.text, null, 'no offer text on a running row')
   assert.equal(barVisible(s), true, 'visible — running is not off')
-  assert.equal(barLabel(s), 'Agent is running — a fresh suggestion arrives shortly', 'same words as the overlay — one sentence, two sources')
+  assert.equal(barLabel(s), 'Agent running…', 'same words as the overlay — one sentence, two sources (#850)')
 })
 
 // ─────────────── #665 goal chip ───────────────

@@ -113,7 +113,7 @@ The two-by-two that orients everything else:
    The bar's visibility rule is exactly this setting: with no prompt model, the feature does not
    exist anywhere; the moment one is set, the bar appears docked above the composer (its own dock
    slot, order 30) and lives there per session — `Analyzing…` after each completed turn, then
-   `Recommended Next Step`. `/chapters-prompt off` hides it for the session (`on` brings it back),
+   the offer itself with no status label. `/chapters-prompt off` hides it for the session (`on` brings it back),
    and an idle bar stays visible on purpose: "live, nothing to say yet" must not look like
    "disabled".
 
@@ -157,8 +157,8 @@ one is refused, loudly.
 
 **Phase 4 — The loop.** Now watch it work. The bar is your primary surface here — everything
 per-turn happens on it, and the commands you typed in Phase 3 were configuration, not the
-workflow. After each completed turn the bar shows *Analyzing…* then *Recommended Next Step*;
-expand it to read the offer in full; **Run** submits it as your own turn; **Autorun** arms the
+workflow. After each completed turn the bar shows *Analyzing…* then the offer itself (while a turn
+is in flight it reads *Agent running…*); expand it to read the offer in full; **Run** submits it as your own turn; **Autorun** arms the
 loop so worker-step offers run themselves; **Off** hides the bar for the session. Armed autorun
 fires worker-steps as human-authored turns; pressure points become checkpoints and continuations;
 idle time annotates and mines. Your role shifts from author to editor — which brings us to the

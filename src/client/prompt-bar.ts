@@ -133,19 +133,20 @@ function baseBarReducer(state: PromptBarState, ev: PromptBarEvent): PromptBarSta
   return state
 }
 
-/** The status label. `failed` keeps the ready label so the error span is the delta, not a mystery row.
- * A goal-edit offer REPLACES the label text (#300): the row is one message tall, and the second-message
- * badge overflowed it and clipped the composer — so the protocol fact earns the slot or goes unsaid. */
+/** The status label. Ordinary `ready`/`failed` states carry NO label (#850): the prompt is the state,
+ * the failed state's error span is its delta, and the label slot (and its flex gap) must not spend the
+ * row's scarce width. A goal-edit offer keeps the label slot (#300): the row is one message tall, and
+ * the second-message badge overflowed it and clipped the composer — so the protocol fact earns the
+ * slot or goes unsaid. */
 export function barLabel(s: PromptBarState): string | null {
   // #282: running outranks everything shown — while the agent works, the bar says so and nothing
   // else. The wording is the §28 states-table row, kept identical (one predicate per decision, #59).
-  if (s.running) return 'Agent is running — a fresh suggestion arrives shortly'
+  if (s.running) return 'Agent running…'
   // #620: the same sentence, now from the WIRE — the server supersedes the offer at turn/start, so the
   // bar tells the truth for turns started anywhere (goal rounds, other tabs), not only its own clicks.
-  if (s.status === 'running') return 'Agent is running — a fresh suggestion arrives shortly'
+  if (s.status === 'running') return 'Agent running…'
   if (s.status === 'analyzing') return 'Analyzing situation…'
   if (s.intent === 'goal-edit' && (s.status === 'ready' || s.status === 'failed')) return 'Goal edit — run it yourself'
-  if (s.status === 'ready' || s.status === 'failed') return 'Recommended Next Step'
   return null
 }
 
@@ -353,6 +354,5 @@ export { PROMPT_PROJECTION_KEY }
  * autorun toggle and the off switch. The distinction the maintainer drew: commands a user runs
  * stay; commands a timer runs do not exist. */
 export const BAR_RUN_COMMAND = '/chapters-prompt run'
-
 
 
