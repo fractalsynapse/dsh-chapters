@@ -75,6 +75,62 @@ test.describe('the suggested-next-step bar docked above the composer', () => {
     expect(barBox, 'the bar has a box — a zero-size node is not "rendered"').not.toBeNull()
     expect(composerBox, 'the composer has a box').not.toBeNull()
     expect(barBox!.y + barBox!.height, 'the whole bar is above the composer input').toBeLessThanOrEqual(composerBox!.y + 4)
+
+    // #850: with the right sidebar open the action buttons stay inside the bar and the prompt text
+    // takes the whole stretch between the left status pill and those actions. The 1024px viewport is
+    // the narrow composer column the old label pushed the buttons out of.
+    await waitForOffer(bar, page)
+    await page.setViewportSize({ width: 1024, height: 800 })
+    await page.getByRole('button', { name: 'Open right sidebar' }).first().click()
+    // Wait for the sidebar to be OPEN: until its Collapse control exists the column may still be
+    // at the full width and the fit condition would be read from the wrong layout.
+    await page.getByRole('button', { name: 'Collapse right sidebar' }).first().waitFor({ state: 'visible', timeout: 20_000 })
+    const strip = bar.locator('.dsh-chapters_promptBar')
+    // The sidebar slides: its Collapse control exists before the column settles. Read a STABLE width
+    // (two consecutive reads equal) so the boxes below describe the opened layout, not a frame of it.
+    let lastWidth = -1
+    let stableReads = 0
+    await expect.poll(async () => {
+      const width = (await strip.boundingBox())?.width ?? -1
+      if (width > 0 && Math.abs(width - lastWidth) < 0.5) stableReads += 1
+      else stableReads = 0
+      lastWidth = width
+      return stableReads >= 2 ? 'stable' : 'moving'
+    }, { timeout: 20_000, intervals: [300] }).toBe('stable')
+    const measure = async () => {
+      const barBox = await strip.boundingBox()
+      const actions = await bar.locator('.dsh-chapters_promptActions').boundingBox()
+      const text = await bar.locator('.dsh-chapters_promptText').first().boundingBox()
+      const pill = await bar.locator('.dsh-chapters_promptChip').first().boundingBox()
+      const overflow = await strip.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }))
+      return { barBox, actions, text, pill, overflow }
+    }
+    await expect.poll(async () => {
+      const m = await measure()
+      if (m.barBox === null || m.actions === null || m.text === null || m.pill === null) return 'unmeasured'
+      const inside = m.actions.x + m.actions.width <= m.barBox.x + m.barBox.width + 1
+      return inside && m.overflow.scroll <= m.overflow.client + 1 ? 'fit' : 'overflow'
+    }, { timeout: 20_000, intervals: [500] }).toBe('fit')
+    const m = await measure()
+    const layoutDebug = await bar.locator('.dsh-chapters_promptText').first().evaluate((el) => {
+      const cs = getComputedStyle(el)
+      const parent = el.parentElement
+      return {
+        flex: cs.flex, width: cs.width, display: cs.display, minWidth: cs.minWidth, margin: cs.margin,
+        parent: parent === null ? null : {
+          gap: getComputedStyle(parent).gap, display: getComputedStyle(parent).display,
+          children: Array.from(parent.children).map((c) => {
+            const r = c.getBoundingClientRect()
+            return { cls: c.className, x: Math.round(r.x), w: Math.round(r.width) }
+          }),
+        },
+      }
+    })
+    fs.writeFileSync(path.join(ROOT, 'var', 'e2e-prompt-layout-850.json'), JSON.stringify({ boxes: m, computed: layoutDebug }, null, 1))
+    expect(m.text!.x, 'the prompt starts right after the left status pill — no empty label slot').toBeGreaterThan(m.pill!.x + m.pill!.width - 1)
+    expect(m.text!.x - (m.pill!.x + m.pill!.width), 'the gap between pill and prompt is the bar gap, not a label').toBeLessThanOrEqual(24)
+    expect(m.text!.x + m.text!.width, 'the prompt fills the range up to the actions').toBeGreaterThanOrEqual(m.actions!.x - 12)
+    expect(m.text!.x + m.text!.width, 'and does not cross into them').toBeLessThanOrEqual(m.actions!.x + 1)
   })
 
   test('it offers the three actions the design promises', async ({ page }) => {

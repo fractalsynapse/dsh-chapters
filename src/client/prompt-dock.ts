@@ -89,7 +89,9 @@ const CSS = [
   '.dsh-chapters_promptChip--success{color:var(--dsw-alias-state-success-primary)}',
   '.dsh-chapters_promptChip--idle{color:var(--dsw-alias-label-tertiary)}',
 
-  '.dsh-chapters_promptLabel{color:var(--dsw-alias-label-primary);flex:none;font-size:13px;font-weight:500;line-height:24px}',
+  // #850: the label shrinks with an ellipsis when the composer column is narrow (right sidebar open)
+  // instead of pushing the action group past the bar's right edge. It is rendered only when present.
+  '.dsh-chapters_promptLabel{min-width:0;flex:0 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dsw-alias-label-primary);font-size:13px;font-weight:500;line-height:24px}',
   // #236: `flex:1` alone means flex-basis AUTO — sized from content. Collapsed (nowrap) that reads
   // fine; EXPANDED, a tall multi-line block drives the item toward its minimum width while the
   // glyph/label/actions keep flex:none, so the text column squeezed to ~one character per line (the
@@ -600,6 +602,9 @@ export function PromptDock(props: DockProps): ReactElement | null {
         'push transport unavailable — this tab receives no projection seat or session store, so suggestions cannot reach it. Reload; if it persists, the host lacks the push transport.'))
   }
 
+  // #850: no empty label span — an empty flex item still spent a gap and kept the prompt away from
+  // the status pill. Ordinary ready/failed offers carry no label; the prompt takes the whole range.
+  const statusLabel = barLabel(state as PromptBarState)
   return h('div', { className: 'dsh-chapters_promptDock', 'data-prompt-bar': 'true' },
     h('div', { className: `dsh-chapters_promptBar${state.expanded ? ' dsh-chapters_promptExpanded' : ''}` },
       h('span', { className: 'dsh-chapters_promptGlyph' }, h(Glyph)),
@@ -657,7 +662,7 @@ export function PromptDock(props: DockProps): ReactElement | null {
           title, 'aria-label': chip.word,
         }, chip.word)
       })(),
-      h('span', { className: 'dsh-chapters_promptLabel' }, barLabel(state as PromptBarState) ?? ''),
+      ...(statusLabel === null || statusLabel === '' ? [] : [h('span', { key: 'label', className: 'dsh-chapters_promptLabel' }, statusLabel)]),
       // #300: a goal re-cut still never auto-runs (the host reserves goal edits for a human turn), but the
       // fact now rides barLabel's REPLACEMENT text — the old second-message span overflowed the one-line
       // row and clipped the composer. Run's own tooltip (below) still explains the keystroke requirement.
@@ -678,8 +683,10 @@ export function PromptDock(props: DockProps): ReactElement | null {
           ? h('span', { className: 'dsh-chapters_promptFull' }, state.text ?? '')
           : h('span', { className: 'dsh-chapters_promptEllipsis' }, lineFor(state))) as ReactElement<Record<string, unknown>>)
       })(),
+      // #850: an absent note/error is no element at all. The old `=== ''` test let the initial
+      // `error: null` render an empty flex item, stealing a gap from the prompt.
       ...(state.note === '' ? [] : [h('span', { key: 'note', className: 'dsh-chapters_promptNote', role: 'status' }, state.note)]),
-      ...(state.error === '' ? [] : [h('span', { key: 'err', className: 'dsh-chapters_promptError', role: 'alert' }, state.error)]),
+      ...(state.error === null || state.error === '' ? [] : [h('span', { key: 'err', className: 'dsh-chapters_promptError', role: 'alert' }, state.error)]),
       h('div', { className: 'dsh-chapters_promptActions' },
         // #295: the collapse control lives in the ACTION row (right edge = top-right of the bar),
         // never floated over the prompt text — the pane-corner version made text and button fight
