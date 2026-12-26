@@ -27,6 +27,7 @@ function world(opts: { events: never[], fail?: boolean, echo?: string } & Record
     putSetting: async (k: string, v: string) => { settings.set(k, v) },
     deleteSetting: async (k: string) => { settings.delete(k) },
     chaptersOf: async () => [{ number: 1, title: 'Work', summary: 'did the thing', plots: [] }],
+    watermarkOf: async () => 0,
     config: { ...CONFIG, model: 'local/qwen3.8-flash-next' },
     conversationRoute: () => ({ provider: 'local', model: 'qwen3.8-flash-next' }),
     fetch: async (input: string) => {

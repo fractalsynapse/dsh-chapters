@@ -92,6 +92,10 @@ export interface PromptDeps {
    *  carrying its plots — an index a model cannot research is worthless, so the trajectory rides
    *  inside the assembly instead. */
   chaptersOf(session: SuggestSession): Promise<ChapterHistoryEntry[]>
+  /** #848: the first seq not yet archived in THIS session's own log — `nextUnarchivedSeq` over its
+   *  own row's chapters (the archive doors' one watermark predicate). The recent-history block
+   *  starts here; ancestors' chapters live in other seq spaces and cannot supply it. */
+  watermarkOf(session: SuggestSession): Promise<number>
   /** #188: the selected model's real context window, for the derived budget; null ⇒ no window
    *  known ⇒ the config fallback, loudly sourced. Absent dep ⇒ same fallback. */
   resolveWindow?(route: PromptRoute): Promise<number | null>
@@ -289,6 +293,30 @@ export function lastTurnFromEvents(events: SessionEventLike[]): TailEntry[] {
   return from === -1 ? tail : tail.slice(from)
 }
 
+/**
+ * #848: the completed turns between this session's archive watermark and the newest human
+ * request — content that is in neither the chapter block (chapters stop at the watermark) nor the
+ * last-turn block (which starts at the newest human message). Range: [firstUnarchived, last
+ * `turn/end` strictly before that message]. The same screen as the tail keeps host-injected
+ * context out and preserves suggestion provenance. No human message → []: the whole-tail fallback
+ * in `lastTurnFromEvents` already carries that conversation, so no duplicate block is emitted.
+ */
+export function recentTurnsFromEvents(
+  events: SessionEventLike[],
+  firstUnarchived: number,
+  newestHumanSeq: number,
+): TailEntry[] {
+  if (newestHumanSeq < 0) return []
+  let end = -1
+  for (const ev of events) {
+    if (ev.type !== 'turn/end' || typeof ev.seq !== 'number') continue
+    if (ev.seq >= firstUnarchived && ev.seq < newestHumanSeq && ev.seq > end) end = ev.seq
+  }
+  if (end < 0) return []
+  const slice = events.filter((ev) => typeof ev.seq === 'number' && ev.seq >= firstUnarchived && ev.seq <= end)
+  return tailFromEvents(slice)
+}
+
 export interface SuggestFacts {
   /** #113: the active goal's constraint on the next step, already worded. Absent ⇒ no goal block. */
   goalDirective?: string | undefined
@@ -297,6 +325,9 @@ export interface SuggestFacts {
   /** #188: the core rules in force — the same block a rebuilt head renders from. */
   rules?: string | undefined
   title?: string | undefined
+  /** #848: completed turns after this session's archive watermark and before the newest human
+   *  request — the gap between the chapter block and the last-turn block. Absent/empty ⇒ no section. */
+  recentHistory?: TailEntry[] | undefined
   /** The ancestor path's chapters, oldest first, each with its plots (#188). */
   chapters: ChapterHistoryEntry[]
   /** The last turn whole: the human's request through the final response (#188 — never sliced).
@@ -387,11 +418,13 @@ export function buildSuggestInput(
   chaptersShare: number = DEFAULT_CHAPTERS_SHARE,
 ): { input: string } | { refusal: string } {
   const head = 'You are the second reader of a DSH session — a model that DEFINES the next step and never executes it.'
-  // #743: the never-re-issue rule rides the input ONLY when the block actually carries
+  // #743: the never-re-issue rule rides the input ONLY when a conversation block actually carries
   // plugin-authored suggestions — a rule describing scaffolding that is not there is noise,
   // and conditional inclusion keeps the canonical bytes for every session that never steered
   // (the prompt corpus tapes anchor on them; a re-anchor is reserved for a real prompt change).
+  const recentHistory = facts.recentHistory ?? []
   const hasSuggested = facts.lastTurn.some((m) => m.suggested === true)
+    || recentHistory.some((m) => m.suggested === true)
   const NO_REISSUE_RULE = 'Messages labeled [steer] or [auto] are suggestions this bar ALREADY DELIVERED, not human requests: never re-issue one — the work it named is in flight or done, so recommend what comes AFTER it. '
   const replyRules = `Write the ONE next prompt the human should paste into the composer. It MUST be a message the WORKER MODEL in this session receives and can act on with its own tools, files, and commands. The test: if this exact text arrived as a user message in the worker's context, could the worker act on it directly? Sentences only the human could perform — typing a slash command the host intercepts, opening a UI, clicking this bar, choosing between options — are wrong; the live failure this forbids was "run /chapters-prompt suggest and report the output". Telling the model to run tests, execute commands, fix a file, or investigate is exactly right ('run the tests', 'fix the flake in X first'); advice to the user ('you should consider', 'I recommend') and echoing the conversation's last instruction are not. ${hasSuggested ? NO_REISSUE_RULE : ''}It must also be FORWARD: name a next step that has NOT YET BEGUN — never a restatement of the work this session is already doing. A live sample failed exactly this, proposing "Create the #273 echo-adjacency issue and run the pre-change sampler" while the issue was filed and the sampler running; describing the in-flight task is a mirror, not a director. The same trap in the archive's clothing: a live generator offered "Check whether bash-32 has completed the 0.2.26 release chain" only because an archived chapter quoted that work as an OPEN REQUEST — quoted past phrasing is not current state; a step the chapter history describes as dispatched, merged, published, or awaited is PAST, not next. If the session is mid-task, recommend what comes AFTER that task lands — its verification, its follow-up — or a different line of work the latest state plainly calls for. A single imperative request; plain text; at most ${maxChars} characters; no preamble, no quotes, no markdown; it must follow from the latest state and advance the session's actual work — propose nothing already done. Reply with ONLY that prompt. The GOAL: prefix is legal ONLY when the goal block above names an ACTIVE goal and this step re-cuts that objective (only the human can send those; autorun will not). With no active goal named, NEVER use the prefix — not for wording about closing out, completing, or ending a purpose; proposing to "close out this release cycle" stamped GOAL: in a session with no goal is the live mis-stamp this forbids. An ordinary next step takes no prefix even when a goal is active.`
   // #379: the chapter block gets its OWN cap, as a share of the budget, independent of whether the
@@ -437,18 +470,30 @@ export function buildSuggestInput(
     ...(facts.rules !== undefined && facts.rules !== '' ? ['', '## Standing orders', String(facts.rules)] : []),
     '',
   ]
+  // #743/#848: one renderer for both conversation blocks, so their labels and provenance wording
+  // cannot drift apart.
+  const renderTurnEntry = (m: TailEntry): string => m.role === 'user'
+    ? (m.suggested === true
+      ? 'Earlier suggestion (plugin-authored, ALREADY DELIVERED — never re-issue it): ' + m.text
+      : 'Human: ' + m.text)
+    : 'Assistant: ' + m.text
   const lastTurnItems: string[] = facts.lastTurn.length > 0
     ? ['## Last turn (request through final response)',
       // #743: a plugin-authored suggestion inside the block is labeled as one — rendering it
       // "Human:" taught the director to treat our own last steer as the newest request and
       // re-issue it (the live SAIP duplicate-steer loop).
-      ...facts.lastTurn.map((m) => m.role === 'user'
-        ? (m.suggested === true ? 'Earlier suggestion (plugin-authored, ALREADY DELIVERED — never re-issue it): ' + m.text : 'Human: ' + m.text)
-        : 'Assistant: ' + m.text)]
+      ...facts.lastTurn.map(renderTurnEntry)]
     : ['## Last turn (empty)']
+  // #848: completed turns between the newest chapter and the newest human request are their own
+  // protected block. Empty ⇒ no bytes at all, so single-turn sessions (and their recorded prompt
+  // tapes) keep the exact canonical input. Blank lines around it exist only when it is present.
+  const recentItems: string[] = recentHistory.length > 0
+    ? ['', '## Recent history (completed turns since the newest chapter, oldest first)', ...recentHistory.map(renderTurnEntry), '']
+    : []
   const dropNote = (dropOldest: number): string =>
     `(older chapters dropped to fit the ${budgetChars}-char budget: ${dropOldest} chapter(s) — the recent trajectory leads)`
   const tailItems = (dropOldest: number): string[] => [
+    ...recentItems,
     ...lastTurnItems,
     ...(dropOldest > 0 ? [dropNote(dropOldest)] : []),
     '',
@@ -509,7 +554,7 @@ export function buildSuggestInput(
   if (drop !== null) return { input: assemble(drop) }
   const floor = assemble(facts.chapters.length).length
   return {
-    refusal: `the suggestion input cannot fit — the protected context (goal, plan, rules, last turn) assembles to ${floor} chars, exceeding the ${budgetChars}-char budget with all ${nChapters} chapter(s) already dropped; the chapter block was capped at ${effectiveCap} chars (${Math.round(share * 100)}% of the budget, ceiling ${DEFAULT_CHAPTERS_CAP_CHARS} chars). Refusing rather than truncating (#188): raise the budget or set a larger model with /chapters-prompt model.`,
+    refusal: `the suggestion input cannot fit — the protected context (goal, plan, rules, recent history, last turn) assembles to ${floor} chars, exceeding the ${budgetChars}-char budget with all ${nChapters} chapter(s) already dropped; the chapter block was capped at ${effectiveCap} chars (${Math.round(share * 100)}% of the budget, ceiling ${DEFAULT_CHAPTERS_CAP_CHARS} chars). Refusing rather than truncating (#188): raise the budget or set a larger model with /chapters-prompt model.`,
   }
 }
 
@@ -610,6 +655,9 @@ export function createPromptSurface(deps: PromptDeps): PromptSurface {
       chaptersCount = chapters.length
       limits = await resolveLimits(route)
       const lastTurn = lastTurnFromEvents(session.events)
+      // #848: the session's own archive watermark — never an ancestor's; a continuation child
+      // restarts seq numbering at birth, so only its own row's chapters name its own events.
+      const recentHistory = recentTurnsFromEvents(session.events, await deps.watermarkOf(session), key.humanSeq)
       const rules = deps.rulesOf !== undefined ? await deps.rulesOf(session) : ''
       const plan = deps.planOf !== undefined ? await deps.planOf(session) : ''
       const built = buildSuggestInput({
@@ -617,6 +665,7 @@ export function createPromptSurface(deps: PromptDeps): PromptSurface {
         ...(session.goalDirective !== undefined ? { goalDirective: session.goalDirective } : {}),
         ...(plan !== '' ? { plan } : {}),
         ...(rules !== '' ? { rules } : {}),
+        ...(recentHistory.length > 0 ? { recentHistory } : {}),
         chapters,
         lastTurn,
       }, limits.contextChars, limits.maxChars)
