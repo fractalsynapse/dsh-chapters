@@ -69,7 +69,7 @@ trap 'stop_stub' EXIT
 # list (11) silently skipped reload and compose during the rc.5 bump: an inventory that is
 # remembered instead of enumerated is how legs drift out of the corpus (same lesson as F12's
 # zero-caller predicate: the list must match its source of truth).
-ORDER=(suite heavy arrival enrich fanout rules fork plans prompt prompt-off prompt-revival reload compose)
+ORDER=(suite heavy arrival enrich fanout rules fork plans prompt prompt-off prompt-revival prompt-history reload compose)
 
 # #56, measured: `plans` and `prompt` MUST be recorded through the scripted stub
 # (tests/e2e/stub-model.ts, :8081). Their PROVENANCE.md files say so, and the reason is the

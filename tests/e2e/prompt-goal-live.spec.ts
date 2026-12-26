@@ -13,15 +13,52 @@
  * claim needs is exactly the state that cannot be held still.
  *
  * So these legs run against the real provider, with a bounded duration, and assert the UI and durable-log facts that
- * are true regardless of how many rounds the machine managed: the goal's control flips when the loop is armed, and a
- * cleared goal leaves the bar still suggesting. `scripts/chain-replay.sh` deliberately does NOT list this project, so
- * the model-free acceptance job does not cover these two claims — a live run does. That exclusion is asserted below
- * rather than left to memory, and the guard fails loudly if anyone replays this spec against a tape.
+ * are true regardless of how many rounds the machine managed: an active started goal with prompt suggestions enabled
+ * authorizes the chapters pre-step override without a manual click (#852 — the goal round's logged user message is
+ * the composed directive, not the host's fixed goal prompt), the bar hides Run/Autorun and keeps Off, pause/resume
+ * flip those controls, a cleared goal leaves the bar still suggesting, and Off durably stops generation across a
+ * human turn. `scripts/chain-replay.sh` deliberately does NOT list this project, so the model-free acceptance job
+ * does not cover these claims — a live run does. That exclusion is asserted below rather than left to memory, and
+ * the guard fails loudly if anyone replays this spec against a tape.
  */
 import { test, expect } from '@playwright/test'
 import nodeAssert from 'node:assert/strict'
 import { assertChaptersPreset, deliveredFor, newSessionWithTurn, openApp, typeComposer } from './session.ts'
 import { DOCK_BAR, offerText, waitForOffer } from './prompt-bar-offer.ts'
+
+/** The prompt push record payloads already durable in this session (one source for bar truth). */
+function promptRecords(id: string): Array<{
+  status?: string
+  autorun?: string
+  sessionGoal?: { phase?: string; revision?: number; activation?: string } | null
+}> {
+  const out: Array<{ status?: string; autorun?: string; sessionGoal?: { phase?: string; revision?: number; activation?: string } | null }> = []
+  for (const ev of logEvents(sessionLogTextById(id))) {
+    if (ev.type !== 'plugin:dsh-chapters/prompt') continue
+    try {
+      const data = (JSON.parse(ev.raw) as { data?: { status?: string; autorun?: string; sessionGoal?: { phase?: string; revision?: number; activation?: string } | null } }).data
+      if (data !== undefined) out.push(data)
+    } catch { /* a partial line is not a record */ }
+  }
+  return out
+}
+
+/** The goal-round user messages the host admitted (source.kind === 'goal'), with their final content. */
+function goalRoundMessages(id: string): Array<{ seq: number; text: string }> {
+  const out: Array<{ seq: number; text: string }> = []
+  for (const ev of logEvents(sessionLogTextById(id))) {
+    if (ev.type !== 'user/message') continue
+    try {
+      const raw = JSON.parse(ev.raw) as { data?: { message?: unknown; content?: unknown; source?: { kind?: string } } }
+      const msg = (raw.data?.message ?? raw.data) as { content?: Array<{ type?: string; text?: string }>; source?: { kind?: string } } | undefined
+      if (msg?.source?.kind !== 'goal') continue
+      const blocks = msg.content ?? []
+      const text = blocks.filter((b) => b.type === 'text' && typeof b.text === 'string').map((b) => b.text as string).join('')
+      out.push({ seq: ev.seq, text })
+    } catch { /* partial */ }
+  }
+  return out
+}
 
 /** Wall-clock bound for a live journey: generous, but bounded — this is a smoke-class check, not a soak. */
 test.describe.configure({ timeout: 420_000 })
@@ -34,38 +71,191 @@ test.beforeEach(async () => {
     'prompt-goal-live needs the live provider (E2E_MODEL!=replay): an armed goal\'s round count is machine latency, so no tape can match it (#138)')
 })
 
-test('arming the bar\'s Autorun takes the continuation away from an active goal', async ({ page }) => {
+test('#852: an active started goal with prompt suggestions enabled auto-composes its rounds and hides Run/Autorun; pause/resume flip the controls', async ({ page }) => {
   await openApp(page)
   const sid = await newSessionWithTurn(page, 'Reply with exactly: OK')
   const bar = page.locator(DOCK_BAR)
   await expect(bar, 'the prompt dock row is present').toBeVisible({ timeout: 60_000 })
   await waitForOffer(bar, page)
 
-  await typeComposer(page, '/goal Ship the widget and verify it in the browser', deliveredFor(sid, '/goal Ship the widget'))
+  const objective = 'Ship the widget in twelve verified steps and do not mark the goal complete until every step is verified'
+  await typeComposer(page, `/goal ${objective}`, deliveredFor(sid, `/goal ${objective}`))
   const goalBar = page.locator('[data-goal-bar]')
   await expect(goalBar, 'the host goal bar appears once a goal exists').toBeVisible({ timeout: 120_000 })
 
-  // Arm the worker loop. Whatever round the driver happens to be on, the OUTCOME is fixed by the product: the goal
-  // loses automatic activation, so the host stops offering `Pause` and starts offering `Resume`.
-  // #665: the goal chip — the leash made visible. The pill renders from the folded session-goal
-  // fact (state line or push payload), so an ACTIVE goal shows `advancing` in the host's warn
-  // tone BEFORE anything else; hover carries the whole objective. This is the leg where the
-  // maintainer's "goal went inactive" scare becomes impossible to misread.
+  // No click of any kind: the push record proves the effective autorun is ARMED beside the live
+  // active+armed goal (#852), and that the goal itself stayed armed (the plugin wrote no activation).
+  await expect.poll(
+    () => promptRecords(sid).some((r) => r.sessionGoal?.phase === 'active' && r.sessionGoal?.activation === 'armed' && r.autorun === 'armed'),
+    { timeout: 120_000, intervals: [2_000] },
+  ).toBe(true)
+
+  // #665/#852: the goal chip, the hidden actions, and the host's own Pause control — all bar truth.
   const chip = bar.locator('.dsh-chapters_promptChip--warn').first()
-  await expect(chip, '#665: an active goal shows the advancing chip on the bar').toBeVisible({ timeout: 120_000 })
-  await expect(chip, 'the chip is one word').toHaveText('advancing')
-  const title = await chip.getAttribute('title')
-  nodeAssert.ok(title === null || title.includes('Ship the widget'), `hover names the objective, got: ${String(title).slice(0, 80)}`)
-  const autorun = bar.locator('button[aria-label="Autorun"], button:has-text("Autorun")').first()
-  await expect(autorun, 'Autorun is arm-able').toBeEnabled({ timeout: 120_000 })
-  await autorun.click()
-  await expect(bar.locator('button[aria-label="Autorun off"], button:has-text("Autorun off")').first(),
-    'the bar holds its armed state after the server round-trip').toBeVisible({ timeout: 60_000 })
-  await expect(page.locator('button[aria-label="Resume goal"], button:has-text("Resume goal")').first(),
-    'the host goal control flips: arming the loop displaced the goal driver').toBeVisible({ timeout: 180_000 })
-  await expect(page.locator('button[aria-label="Pause goal"], button:has-text("Pause goal")').first(),
-    'and Pause is gone, because nothing automatic is running for the goal').toHaveCount(0)
+  await expect(chip, 'an active started goal shows the goal-driven chip').toBeVisible({ timeout: 120_000 })
+  await expect(chip, 'the chip is one word').toHaveText('goal-driven')
+  await expect(bar.locator('button[aria-label="Run the suggested next step"]'),
+    'Run is hidden while the started goal owns the rounds').toHaveCount(0)
+  await expect(bar.locator('button[aria-label="Autorun"], button[aria-label="Autorun off"]'),
+    'Autorun is hidden too — only Off remains').toHaveCount(0)
+  const off = bar.locator('button[aria-label="Turn prompt suggestions off for this session"]')
+  await expect(off, 'Off is the remaining action').toBeVisible()
+  const pause = page.locator('button[aria-label="Pause goal"], button:has-text("Pause goal")').first()
+  await expect(pause, 'the host goal is still active+armed: Pause is offered').toBeVisible({ timeout: 120_000 })
+  await expect(page.locator('button[aria-label="Resume goal"], button:has-text("Resume goal")'),
+    'Resume is absent — nothing displaced the goal driver').toHaveCount(0)
+
+  // Pause the goal through the host's own control: the goal seat's phase flips and Run/Autorun
+  // come back at once (not at the next offer).
+  await pause.click()
+  await expect(bar.locator('button[aria-label="Run the suggested next step"]'),
+    'paused goal: Run returns').toBeVisible({ timeout: 60_000 })
+  await expect(bar.locator('button[aria-label="Autorun"], button[aria-label="Autorun off"]').first(),
+    'paused goal: Autorun returns').toBeVisible({ timeout: 60_000 })
+  await expect(off, 'Off stays available').toBeVisible()
+
+  // Resume it: active+armed again, the activation arrives through the pushed record, and the
+  // manual actions hide again with no click.
+  const resume = page.locator('button[aria-label="Resume goal"], button:has-text("Resume goal")').first()
+  await expect(resume, 'the host offers Resume').toBeVisible({ timeout: 60_000 })
+  await resume.click()
+  await expect(bar.locator('button[aria-label="Run the suggested next step"]'),
+    'resumed goal: Run hides again').toHaveCount(0, { timeout: 120_000 })
+  await expect(bar.locator('button[aria-label="Autorun"], button[aria-label="Autorun off"]'),
+    'resumed goal: Autorun hides again').toHaveCount(0)
+
+  // The goal round's admitted user message is the chapters composition, NOT the host's fixed
+  // goal prompt (#829) — and it happened without a manual Autorun arm (#852).
+  await expect.poll(() => goalRoundMessages(sid).length, { timeout: 180_000, intervals: [3_000] }).toBeGreaterThan(0)
+  const firstRound = goalRoundMessages(sid)[0]!
+  nodeAssert.ok(!firstRound.text.includes('Continue working toward the objective in this same session.'),
+    `the goal round was replaced by the generated suggestion, not the host fixed prompt (round seq ${String(firstRound.seq)})`)
+  nodeAssert.ok(firstRound.text.includes('Objective:'), 'the composed goal round still quotes the objective')
+
+  // Clear the goal: no goal at all, all controls return (the never-served bar behavior is the
+  // clear-goal journey below).
+  await typeComposer(page, '/goal clear', deliveredFor(sid, '/goal clear'))
+  await expect(goalBar, 'the cleared goal control is gone').toHaveCount(0, { timeout: 120_000 })
+  await expect(bar.locator('button[aria-label="Run the suggested next step"]'),
+    'no goal: Run is available').toBeVisible({ timeout: 60_000 })
+  await expect(bar.locator('button[aria-label="Autorun"], button[aria-label="Autorun off"]').first(),
+    'no goal: Autorun is available').toBeVisible({ timeout: 60_000 })
+  await expect(off, 'no goal: Off is available').toBeVisible()
   void sid
+})
+
+test('#852: the only action under a started goal — Off — stays off across a goal-round boundary; On brings the bar back', async ({ page }) => {
+  await openApp(page)
+  const sid = await newSessionWithTurn(page, 'Reply with exactly: OK')
+  const bar = page.locator(DOCK_BAR)
+  await expect(bar, 'the prompt dock row is present').toBeVisible({ timeout: 60_000 })
+  await waitForOffer(bar, page)
+
+  // A short-round objective: we need a goal-round turn/end after Off without waiting on a long
+  // coding round. The model is instructed to keep the goal active in each round.
+  const objective = 'Keep the goal active: in each round reply with exactly STEP and do not mark the goal complete'
+  await typeComposer(page, `/goal ${objective}`, deliveredFor(sid, `/goal ${objective}`))
+  await expect(page.locator('[data-goal-bar]'), 'the goal is active').toBeVisible({ timeout: 120_000 })
+  await expect.poll(
+    () => promptRecords(sid).some((r) => r.sessionGoal?.phase === 'active' && r.sessionGoal?.activation === 'armed' && r.autorun === 'armed'),
+    { timeout: 120_000, intervals: [2_000] },
+  ).toBe(true)
+  const off = bar.locator('button[aria-label="Turn prompt suggestions off for this session"]')
+  await expect(off, 'Off is the only action under the started goal').toBeVisible({ timeout: 60_000 })
+  const offSeq = Math.max(0, ...logEvents(sessionLogTextById(sid)).map((e) => e.seq))
+  await off.click()
+  await expect(bar, 'Off hides the bar for this session').toHaveCount(0, { timeout: 30_000 })
+
+  // A goal-round turn/end in the off session must not generate a suggestion into it: that
+  // boundary's generation is the exact path the durable Off gates (#852). Wait for the next
+  // turn/end after the Off, then a grace for any (wrongly) started generation.
+  await expect.poll(() => logEvents(sessionLogTextById(sid)).some((e) => e.seq > offSeq && e.type === 'turn/end'),
+    { timeout: 180_000, intervals: [3_000] }).toBe(true)
+  await page.waitForTimeout(8_000)
+  const records = promptRecords(sid)
+  nodeAssert.equal(records[records.length - 1]?.status, 'off',
+    `the last prompt record stays off after the goal-round boundary (records: ${records.map((r) => r.status).join(',')})`)
+  await expect(bar, 'the bar stays hidden across the turn/end').toHaveCount(0)
+
+  // On is the documented way back; the model switch was kept.
+  const recordsBeforeOn = promptRecords(sid).length
+  await typeComposer(page, '/chapters-prompt on', deliveredFor(sid, '/chapters-prompt on'))
+  await expect(bar, 'On brings the bar back').toBeVisible({ timeout: 60_000 })
+  await expect.poll(() => {
+    const rs = promptRecords(sid)
+    return rs.length > recordsBeforeOn && rs.slice(recordsBeforeOn).some((r) => r.status === 'idle')
+  }, { timeout: 60_000, intervals: [2_000] }).toBe(true)
+  void sid
+})
+
+test('#852: a completed goal returns Run and Autorun (live)', async ({ page }) => {
+  await openApp(page)
+  const sid = await newSessionWithTurn(page, 'Reply with exactly: OK')
+  const bar = page.locator(DOCK_BAR)
+  await expect(bar, 'the prompt dock row is present').toBeVisible({ timeout: 60_000 })
+  await waitForOffer(bar, page)
+
+  const run = bar.locator('button[aria-label="Run the suggested next step"]')
+  const autorun = bar.locator('button[aria-label="Autorun"], button[aria-label="Autorun off"]')
+  // The goal is created by the MODEL (create_goal), not the human /goal command: the maintainer's
+  // motivating case is a model-selected objective that the human can miss. The objective gives the
+  // model three goal rounds so the active+armed hidden-button state is observable before completion.
+  const ask = 'Use the create_goal tool (not the /goal command) with objective "Count from 1 to 3, exactly one number per goal round. In your third goal round, after outputting 3, call get_goal and then update_goal with action complete, and reply DONE." and max_goal_rounds 5. Do not call update_goal complete in this turn.'
+  await typeComposer(page, ask, deliveredFor(sid, ask))
+
+  await expect.poll(
+    () => promptRecords(sid).some((r) => r.sessionGoal?.phase === 'active' && r.sessionGoal?.activation === 'armed' && r.autorun === 'armed'),
+    { timeout: 120_000, intervals: [1_000] },
+  ).toBe(true)
+  const goalDriven = bar.locator('.dsh-chapters_promptChip--warn').first()
+  await expect(goalDriven, 'while active the goal-driven chip is shown').toHaveText('goal-driven', { timeout: 60_000 })
+  await expect(run, 'while active: Run is hidden').toHaveCount(0)
+  await expect(autorun, 'while active: Autorun is hidden').toHaveCount(0)
+
+  await expect.poll(
+    () => promptRecords(sid).some((r) => r.sessionGoal?.phase === 'complete'),
+    { timeout: 300_000, intervals: [2_000] },
+  ).toBe(true)
+  const completed = bar.locator('.dsh-chapters_promptChip--success').first()
+  await expect(completed, 'the completed goal chip is shown').toHaveText('completed', { timeout: 60_000 })
+  await expect(run, 'completed goal: Run returns').toBeVisible({ timeout: 60_000 })
+  await expect(autorun.first(), 'completed goal: Autorun returns').toBeVisible({ timeout: 60_000 })
+  await expect(bar.locator('button[aria-label="Turn prompt suggestions off for this session"]'), 'Off stays available').toBeVisible()
+})
+
+test('#852: a blocked goal returns Run and Autorun (live)', async ({ page }) => {
+  await openApp(page)
+  const sid = await newSessionWithTurn(page, 'Reply with exactly: OK')
+  const bar = page.locator(DOCK_BAR)
+  await expect(bar, 'the prompt dock row is present').toBeVisible({ timeout: 60_000 })
+  await waitForOffer(bar, page)
+
+  const run = bar.locator('button[aria-label="Run the suggested next step"]')
+  const autorun = bar.locator('button[aria-label="Autorun"], button[aria-label="Autorun off"]')
+  // The goal is created by the model with a two-round budget; the host blocks it with
+  // `round-limit` after the second round. The objective never asks the model to block it, so
+  // the terminal state is the goal driver's own round-limit block, not a model tool claim.
+  const ask = 'Use the create_goal tool (not the /goal command) with objective "Count from 1 to 10, exactly one number per goal round. Never call update_goal complete or blocked; just output the next number each round." and max_goal_rounds 2. Do not call update_goal complete or blocked in this turn.'
+  await typeComposer(page, ask, deliveredFor(sid, ask))
+
+  await expect.poll(
+    () => promptRecords(sid).some((r) => r.sessionGoal?.phase === 'active' && r.sessionGoal?.activation === 'armed' && r.autorun === 'armed'),
+    { timeout: 120_000, intervals: [1_000] },
+  ).toBe(true)
+  const goalDriven = bar.locator('.dsh-chapters_promptChip--warn').first()
+  await expect(goalDriven, 'while active the goal-driven chip is shown').toHaveText('goal-driven', { timeout: 60_000 })
+  await expect(run, 'while active: Run is hidden').toHaveCount(0)
+  await expect(autorun, 'while active: Autorun is hidden').toHaveCount(0)
+
+  await expect.poll(
+    () => promptRecords(sid).some((r) => r.sessionGoal?.phase === 'blocked'),
+    { timeout: 300_000, intervals: [2_000] },
+  ).toBe(true)
+  const blocked = bar.locator('.dsh-chapters_promptChip--danger').first()
+  await expect(blocked, 'the blocked goal chip is shown').toHaveText('blocked', { timeout: 60_000 })
+  await expect(run, 'blocked goal: Run returns').toBeVisible({ timeout: 60_000 })
+  await expect(autorun.first(), 'blocked goal: Autorun returns').toBeVisible({ timeout: 60_000 })
+  await expect(bar.locator('button[aria-label="Turn prompt suggestions off for this session"]'), 'Off stays available').toBeVisible()
 })
 
 test('clearing the goal leaves the bar offering a suggestion on the next turn', async ({ page }) => {
@@ -101,7 +291,7 @@ test('clearing the goal leaves the bar offering a suggestion on the next turn', 
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { openSessionByRow, ROOT, sessionLogTextById, sessionLogFileFor } from './session.ts'
+import { logEvents, openSessionByRow, ROOT, sessionLogTextById, sessionLogFileFor } from './session.ts'
 
 function findChildOf(parentSid: string): string {
   // #397 lineage does the discovery: the child's DURABLE HEADER names parentSession — no registry

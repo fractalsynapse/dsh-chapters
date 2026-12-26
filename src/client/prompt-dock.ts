@@ -32,13 +32,14 @@ import {
   snapshotProjectionFold,
   listRowCell,
   chipFor,
+  goalDrivesTurn,
+  resolveSessionGoal,
   barLabel,
   barVisible,
   initialBarState,
   promptBarReducer,
   type PromptBarState,
   type PromptBarEvent,
-  type PromptSessionGoal as PromptSessionGoalShaped,
 } from './prompt-bar.ts'
 
 /** The dock's owner + standard-kit props we read. Everything is optional-typed on purpose: this is a host
@@ -89,7 +90,9 @@ const CSS = [
   '.dsh-chapters_promptChip--success{color:var(--dsw-alias-state-success-primary)}',
   '.dsh-chapters_promptChip--idle{color:var(--dsw-alias-label-tertiary)}',
 
-  '.dsh-chapters_promptLabel{color:var(--dsw-alias-label-primary);flex:none;font-size:13px;font-weight:500;line-height:24px}',
+  // #850: the label shrinks with an ellipsis when the composer column is narrow (right sidebar open)
+  // instead of pushing the action group past the bar's right edge. It is rendered only when present.
+  '.dsh-chapters_promptLabel{min-width:0;flex:0 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dsw-alias-label-primary);font-size:13px;font-weight:500;line-height:24px}',
   // #236: `flex:1` alone means flex-basis AUTO — sized from content. Collapsed (nowrap) that reads
   // fine; EXPANDED, a tall multi-line block drives the item toward its minimum width while the
   // glyph/label/actions keep flex:none, so the text column squeezed to ~one character per line (the
@@ -306,6 +309,11 @@ export function PromptDock(props: DockProps): ReactElement | null {
     const base = c !== undefined ? stateFromCache(c.ev, c.autorun) : s
     return { ...base, running: running === true }
   })
+  // #852: resolve the goal the bar knows ONCE — the status chip and the Run/Autorun hiding
+  // gate read the same resolved object; the server's live goal read remains the firing
+  // authority. Unknown activation leaves the buttons visible (fail-safe, never guessed).
+  const goalKnown = resolveSessionGoal(goalSeat, rowGoalCell, state.sessionGoal)
+  const goalDriving = goalDrivesTurn(goalKnown)
   // #79's discipline, kept because the failure it prevents was real: one pull per mount, then per edge.
   // A fetch in an effect with no such guard re-fires on every render.
   // #304: consecutive analyzing OBSERVATIONS drive the belt back-off (10/20/40/60). It counts
@@ -600,6 +608,9 @@ export function PromptDock(props: DockProps): ReactElement | null {
         'push transport unavailable — this tab receives no projection seat or session store, so suggestions cannot reach it. Reload; if it persists, the host lacks the push transport.'))
   }
 
+  // #850: no empty label span — an empty flex item still spent a gap and kept the prompt away from
+  // the status pill. Ordinary ready/failed offers carry no label; the prompt takes the whole range.
+  const statusLabel = barLabel(state as PromptBarState)
   return h('div', { className: 'dsh-chapters_promptDock', 'data-prompt-bar': 'true' },
     h('div', { className: `dsh-chapters_promptBar${state.expanded ? ' dsh-chapters_promptExpanded' : ''}` },
       h('span', { className: 'dsh-chapters_promptGlyph' }, h(Glyph)),
@@ -609,33 +620,7 @@ export function PromptDock(props: DockProps): ReactElement | null {
       // goal present shows the goal's word, no goal shows the slot's — silence remains only
       // where the truth is genuinely unknown (active goal, activation unreadable).
       (() => {
-        const parseGoalCell = (cell: unknown): PromptSessionGoalShaped | null | undefined => {
-          if (cell === undefined) return undefined
-          if (cell === null) return null
-          const inner = (cell as { goal?: unknown }).goal ?? cell
-          const phase = String((inner as { phase?: unknown }).phase ?? '')
-          const revision = Number((inner as { revision?: unknown }).revision ?? -1)
-          if (phase === '' || !Number.isFinite(revision) || revision < 0) return undefined
-          const activation = (inner as { activation?: unknown }).activation
-          return { phase, revision, objective: String((inner as { objective?: unknown }).objective ?? ''),
-            ...(activation === 'armed' || activation === 'disarmed' ? { activation } : {}) }
-        }
-        // #682 precedence: goal SEAT (SSE healthy) -> LIST ROW cell (SSE dead, transcript channel)
-        // -> folded field (pull replies). undefined at a step means THAT channel knows nothing.
-        const seatGoal = parseGoalCell(goalSeat)
-        const rowGoal = parseGoalCell(rowGoalCell)
-        const foldedGoal = state.sessionGoal
-        const baseGoal = seatGoal !== undefined ? seatGoal : rowGoal !== undefined ? rowGoal : foldedGoal
-        // #697: seats and row cells OMIT activation by design — the host keeps it
-        // process-local, never projected — so when the chosen source lacks the bit it is
-        // borrowed from the pushed record, but ONLY while both describe the same goal
-        // (phase+revision guard: a stale cell must never lend its activation across a
-        // re-cut). Still unknown → the chip falls silent; a guessed word is the lie.
-        const goalKnown = baseGoal !== null && baseGoal !== undefined && baseGoal.activation === undefined
-          && foldedGoal !== null && foldedGoal !== undefined && foldedGoal.revision === baseGoal.revision
-          && foldedGoal.phase === baseGoal.phase
-          ? { ...baseGoal, ...(foldedGoal.activation === undefined ? {} : { activation: foldedGoal.activation }) } : baseGoal
-                const chip = chipFor(goalKnown ?? null, state.autorun === 'armed')
+        const chip = chipFor(goalKnown ?? null, state.autorun === 'armed')
         if (chip === null) return null
         const g = goalKnown ?? null
         // #697: the tooltip names WHO owns the next boundary in the SAME priority as the
@@ -643,7 +628,7 @@ export function PromptDock(props: DockProps): ReactElement | null {
         // no wording left that can blame the goal bar for a displacement: the plugin never
         // writes the goal's activation any more, so 'inactive' has exactly one author.
         const who = chip.word === 'goal-driven'
-          ? 'the goal rounds start the turns; with autorun armed the chapters pre-step override composes each round\'s prompt from the suggestion generated as the round opens (#829); the driver stands on its own gates — nothing was displaced'
+          ? 'the goal rounds start the turns; with prompt suggestions enabled the loop is automatically authorized and the chapters pre-step override composes each round\'s prompt from the suggestion generated as the round opens (#829/#852) — Run and Autorun are hidden while the goal drives and Off remains the session stop; the driver stands on its own gates — nothing was displaced'
           : chip.word === 'goal stopped'
             ? 'the goal is stopped — autorun halts with it at the next boundary, no keystroke needed (#697)'
             : g === null
@@ -657,7 +642,7 @@ export function PromptDock(props: DockProps): ReactElement | null {
           title, 'aria-label': chip.word,
         }, chip.word)
       })(),
-      h('span', { className: 'dsh-chapters_promptLabel' }, barLabel(state as PromptBarState) ?? ''),
+      ...(statusLabel === null || statusLabel === '' ? [] : [h('span', { key: 'label', className: 'dsh-chapters_promptLabel' }, statusLabel)]),
       // #300: a goal re-cut still never auto-runs (the host reserves goal edits for a human turn), but the
       // fact now rides barLabel's REPLACEMENT text — the old second-message span overflowed the one-line
       // row and clipped the composer. Run's own tooltip (below) still explains the keystroke requirement.
@@ -678,8 +663,10 @@ export function PromptDock(props: DockProps): ReactElement | null {
           ? h('span', { className: 'dsh-chapters_promptFull' }, state.text ?? '')
           : h('span', { className: 'dsh-chapters_promptEllipsis' }, lineFor(state))) as ReactElement<Record<string, unknown>>)
       })(),
+      // #850: an absent note/error is no element at all. The old `=== ''` test let the initial
+      // `error: null` render an empty flex item, stealing a gap from the prompt.
       ...(state.note === '' ? [] : [h('span', { key: 'note', className: 'dsh-chapters_promptNote', role: 'status' }, state.note)]),
-      ...(state.error === '' ? [] : [h('span', { key: 'err', className: 'dsh-chapters_promptError', role: 'alert' }, state.error)]),
+      ...(state.error === null || state.error === '' ? [] : [h('span', { key: 'err', className: 'dsh-chapters_promptError', role: 'alert' }, state.error)]),
       h('div', { className: 'dsh-chapters_promptActions' },
         // #295: the collapse control lives in the ACTION row (right edge = top-right of the bar),
         // never floated over the prompt text — the pane-corner version made text and button fight
@@ -689,14 +676,18 @@ export function PromptDock(props: DockProps): ReactElement | null {
           label: 'Collapse the suggested prompt', glyph: '▾', className: 'dsh-chapters_promptCollapse', // #309: it folds DOWN
           onClick: () => { dispatch({ t: 'collapse' }) },
         })] : []),
-        h(Action, {
+        // #852: while a started goal owns the rounds, the suggestions are automatically
+        // authorized; Run (a manual turn into the goal's path) and the Autorun toggle (a
+        // second authority over the same boundary) are hidden. Only Off — the session's
+        // durable stop — remains. The prompt's own expand/collapse reading control stays.
+        ...(goalDriving ? [] : [h(Action, {
           label: 'Run the suggested next step', glyph: '▶', onClick: run, disabled: busy,
           ...(state.text === null || state.text === '' || !canRunHere(state) ? { disabled: true } : {}),
           ...(state.intent === 'goal-edit'
             ? { title: 'Goal edits need a human turn. Run still works; autorun will never do this one.' }
             : {}),
-        }),
-        h(Action, {
+        })]),
+        ...(goalDriving ? [] : [h(Action, {
           label: state.autorun === 'armed' ? 'Autorun off' : 'Autorun',
           glyph: state.autorun === 'armed' ? '⟳' : '⟲',
           disabled: autorunDisabled,
@@ -718,7 +709,7 @@ export function PromptDock(props: DockProps): ReactElement | null {
               // channels; a host without them renders the degraded face, it does not poll.
             })()
           },
-        }),
+        })]),
         h(Action, {
           label: 'Turn prompt suggestions off for this session', glyph: '✕',
           // #291: off-SESSION — the scope this label has always promised. It used to execute the

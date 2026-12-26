@@ -13,14 +13,21 @@ import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 
 const SCRIPT = path.resolve(import.meta.dirname, '..', '..', 'scripts', 'e2e-one.sh')
+// The rows below pin the script's own argument resolution. An ambient LEG/MODE or e2e provider
+// (for example the env a live rig exports) would silently become an input to that resolution,
+// so each child gets the same clean environment and only the variables the row names.
+const AMBIENT_E2E = ['LEG', 'MODE', 'DRY', 'E2E_PROVIDER', 'E2E_MODEL', 'E2E_TAPE_FALLBACK', 'E2E_WINDOW_TOKENS', 'E2E_UPSTREAM', 'E2E_UPSTREAM_KEY', 'E2E_ALLOW_SKIP']
+const cleanEnv: NodeJS.ProcessEnv = { ...process.env }
+for (const key of AMBIENT_E2E) delete cleanEnv[key]
 const run = (env: Record<string, string>): { out: string; code: number } => {
   try {
-    return { out: execFileSync('bash', [SCRIPT], { env: { ...process.env, DRY: '1', ...env }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }), code: 0 }
+    return { out: execFileSync('bash', [SCRIPT], { env: { ...cleanEnv, DRY: '1', ...env }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }), code: 0 }
   } catch (e) {
     const err = e as { status?: number; stderr?: string; stdout?: string }
     return { out: `${err.stdout ?? ''}${err.stderr ?? ''}`, code: err.status ?? -1 }
   }
 }
+const runShell = (command: string): string => execFileSync('bash', ['-c', command], { encoding: 'utf8', env: cleanEnv })
 
 test('no leg named is a usage line and exit 2, never a bash expansion error', () => {
   const r = run({ MODE: 'heal', E2E_PROVIDER: 'harness' })
@@ -37,7 +44,7 @@ test('no mode named is also a usage line — the mode decides whether a tape get
 })
 
 test('DRY=1 resolves a real invocation without booting (suite, heal, harness route)', () => {
-  const r = execFileSync('bash', ['-c', `MODE=heal E2E_PROVIDER=harness DRY=1 bash ${SCRIPT} --project=suite`], { encoding: 'utf8' })
+  const r = runShell(`MODE=heal E2E_PROVIDER=harness DRY=1 bash ${SCRIPT} --project=suite`)
   assert.match(r, /\[e2e-one\] leg=suite mode=heal provider=harness/, `the leg came from --project: ${r.split('\n')[0]}`)
   assert.match(r, /window=pinned-32K/, 'heal keeps the tape regime — window 0 here would corrupt the corpus (#78)')
   assert.match(r, /--project=suite/, 'and the resolved playwright invocation names it once')
@@ -45,15 +52,15 @@ test('DRY=1 resolves a real invocation without booting (suite, heal, harness rou
 })
 
 test('live is the only mode allowed to drop the pinned window', () => {
-  const live = execFileSync('bash', ['-c', `MODE=live DRY=1 bash ${SCRIPT} --project=fork`], { encoding: 'utf8' })
+  const live = runShell(`MODE=live DRY=1 bash ${SCRIPT} --project=fork`)
   assert.match(live, /window=0/, 'live runs against the endpoint it is pointed at')
-  const replay = execFileSync('bash', ['-c', `MODE=replay E2E_PROVIDER=harness DRY=1 bash ${SCRIPT} --project=fork`], { encoding: 'utf8' })
+  const replay = runShell(`MODE=replay E2E_PROVIDER=harness DRY=1 bash ${SCRIPT} --project=fork`)
   assert.match(replay, /window=pinned-32K/, 'replay/heal must match the recorded regime, always')
 })
 
 test('a conflicting LEG and --project is refused rather than guessed', () => {
   try {
-    execFileSync('bash', ['-c', `MODE=heal LEG=fork DRY=1 bash ${SCRIPT} --project=suite`], { encoding: 'utf8', stdio: 'pipe' })
+    execFileSync('bash', ['-c', `MODE=heal LEG=fork DRY=1 bash ${SCRIPT} --project=suite`], { encoding: 'utf8', stdio: 'pipe', env: cleanEnv })
     assert.fail('expected exit 2')
   } catch (e) {
     const err = e as { status?: number; stderr?: string }
@@ -78,14 +85,14 @@ test('both spellings produce one --project, and extra args survive', () => {
   const inv = (out: string): string => out.split('\n').find((l) => l.includes('would exec')) ?? ''
   const count = (hay: string, needle: string): number => hay.split(needle).length - 1
 
-  const viaLeg = inv(execFileSync('bash', ['-c', `MODE=live LEG=fork DRY=1 bash ${SCRIPT}`], { encoding: 'utf8' }))
+  const viaLeg = inv(runShell(`MODE=live LEG=fork DRY=1 bash ${SCRIPT}`))
   assert.ok(viaLeg.includes('--project=fork'), `LEG= must reach the invocation: ${viaLeg}`)
   assert.equal(count(viaLeg, '--project='), 1, 'exactly one project flag')
 
-  const viaFlag = inv(execFileSync('bash', ['-c', `MODE=heal DRY=1 bash ${SCRIPT} --project=suite`], { encoding: 'utf8' }))
+  const viaFlag = inv(runShell(`MODE=heal DRY=1 bash ${SCRIPT} --project=suite`))
   assert.equal(count(viaFlag, '--project=suite'), 1, `the translated flag is not passed twice: ${viaFlag}`)
 
-  const extra = inv(execFileSync('bash', ['-c', `MODE=replay LEG=rules DRY=1 bash ${SCRIPT} --grep=door`], { encoding: 'utf8' }))
+  const extra = inv(runShell(`MODE=replay LEG=rules DRY=1 bash ${SCRIPT} --grep=door`))
   assert.ok(extra.includes('--project=rules'), 'the leg is still filtered')
   assert.ok(extra.includes('--grep=door'), 'and the caller extra argument is forwarded')
 })

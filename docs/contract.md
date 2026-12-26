@@ -997,7 +997,8 @@ rules, `hooks:` observables, `remote.commands.execute` as the only plugin-reacha
 | `status` | server, persisted per session | `off` \| `analyzing` \| `ready` \| `failed` |
 | `text` | server | the suggestion, verbatim, never truncated (`promptMaxChars` is a **refusal** cap) |
 | `turnSeq` | server | the `turn/end` seq the suggestion was generated **for** — the identity of an offer |
-| `autorun` | **server, process-local** (exactly like the goal's `activation`) | `armed` \| `disarmed` |
+| `autorun` | **server, process-local** (exactly like the goal's `activation`) | `armed` \| `disarmed` — the **effective** state: manual armed OR the automatic authorization of #852 (prompt suggestions enabled for this session and a live active+armed goal) |
+| `promptOff` | server, persisted per session (row field) | `true` \| absent — the durable session-scoped **Off** (#852); it stops generation/composition for that session across goal rounds and across a plugin restart, and is cleared by `/chapters-prompt on` or setting a model for the session |
 | `expanded` | client, per-mount | `false` collapsed one line · `true` full text shown |
 
 The durable pair (`status`, `turnSeq`) is the server's one-generation-per-turn key; the process-local pair
@@ -1008,8 +1009,10 @@ The durable pair (`status`, `turnSeq`) is the server's one-generation-per-turn k
 wrong.** `autorun` is *not* client-local: the whole point of the feature is that a suggestion drives the
 next real turn, and a turn is started host-side (`agent.followup`), so the flag has to live where the loop
 does. It is **server-side process-local state**, disarmed on mount and on `agent/created`, re-armed only by
-an explicit human action through the command — the host goal driver's `WeakMap` semantics copied on purpose,
-including the safety property: **a loop cannot resurrect itself after a restart.** `expanded` stays purely
+an explicit human action through the command **or by the automatic #852 authorization** (prompt suggestions
+enabled and a live active+armed goal) — the host goal driver's `WeakMap` semantics copied on purpose,
+including the safety property: **a manual arm cannot resurrect itself after a restart**, and the automatic
+authorization itself lives only in the live goal's process-local activation. `expanded` stays purely
 client-local, because only a browser cares.
 
 ### Dock placement
@@ -1019,13 +1022,24 @@ input" means in this host. It is a docked row, never an overlay, so it cannot co
 
 ### Label and visibility (two fields decide both, as with the goal)
 - `analyzing` → **`Analyzing situation…`**
-- `ready` → **`Recommended Next Step`**
-- `failed` → **`Recommended Next Step`** *plus* an error span (`role="alert"`) naming the reason and code — a
+- `ready` → **the offer itself, no status label** — the prompt is the state; the static
+  `Recommended Next Step` label was removed (#850), so the prompt text takes the whole row between
+  the left status pill and the right-hand actions.
+- `failed` → **no status label** *plus* an error span (`role="alert"`) naming the reason and code — a
   detected failure must be a delivered failure (#61); nothing is silently blank.
+- `running` (local overlay or wire) → **`Agent running…`** — the shortened one-line status (#850).
+- `goal-edit` (ready/failed) → **`Goal edit — run it yourself`** in the label slot, in place of the
+  ordinary no-label state.
 - `off`, or a **quiet** refusal (nothing to recommend yet) → renders **nothing**. A refusal is not an error,
   and shouting it was defect #2 of the removed ghost.
 - Also renders nothing while the session zone is absent, and keeps a just-turned-off guard so it cannot
   flicker back before the server state catches up (the goal's `clearedGoalId` trick).
+
+The label span is rendered ONLY when a label exists (#850): an empty span still spent a flex gap and
+kept the prompt away from the left status pill. The prompt text (`flex:1 1 100%`, `min-width:0`) fills
+the remaining width, the action group is `flex:none`, and the label — when present — shrinks with an
+ellipsis rather than pushing the buttons past the bar's right edge. Measured with the right sidebar
+open on a 1024px viewport: every action stays inside the bar and the prompt spans pill → actions.
 
 ### Interactions
 1. **Click the prompt (collapsed)** → expand; full text shown in the same strip.
@@ -1034,23 +1048,37 @@ input" means in this host. It is a docked row, never an overlay, so it cannot co
    editor — and if so the fallback is the goal's inline swap, which is already the house pattern.
 3. **Run** → `setDraft(text)` then `submit()`, in that order, so what goes out is visible in the composer
    first and lands in the durable log as an ordinary **human** message.
-4. **Autorun / Autorun off** → toggles the process-local `armed`/`disarmed`. While armed, after each
-   completed turn the bar pulls, and on `ready` performs the Run path by itself.
-5. **Off** → server `status: 'off'`; generation stops, the row disappears, the configured model is kept so
-   turning it back on is one click.
+4. **Autorun / Autorun off** → toggles the process-local manual `armed`/`disarmed` while no goal is
+   driving. While effectively armed with no goal, after each completed turn the bar pulls, and on `ready`
+   performs the Run path by itself. With a live active+armed goal and prompt suggestions enabled, the
+   effective state is automatically armed (#852), **Run** and **Autorun** are hidden, and only **Off**
+   remains (plus the prompt's reading control); the goal's rounds start the turns and the pre-step
+   override composes each round's prompt (#829). When the goal is paused, blocked, completed, stopped or
+   cleared, the buttons are shown again. A typed human prompt clears the manual switch; it does not
+   revoke the automatic authorization while the goal is still driving.
+5. **Off** → server `status: 'off'` plus the durable session row field `promptOff: true` (#852);
+   generation and the goal-round composition stop for this session across its goal rounds and turns and
+   across a plugin restart, the row disappears / stays hidden, and the configured model is kept so turning
+   it back on is one action (`/chapters-prompt on`, or set a model for the session).
 
 ### Goal composition (per the maintainer's spec, which corrects my first plan)
 Autorun **runs alongside** an active goal — it does not stand aside. The suggested prompt is always generated
 *with the goal in view*: the server reads the newest `goal/change` from the session and feeds the live
 objective into the recommendation, with the directive that the next step must advance an active goal.
 **When the goal completes (or is cleared/paused out of `active`), autorun disarms itself** — the suggestion
-loop yields the stage back to the human at the moment the purpose it was serving is finished. A human prompt
-also disarms autorun, while generation continues on later turn boundaries; re-arming is a human act.
+loop yields the stage back to the human at the moment the purpose it was serving is finished, and **Run** /
+**Autorun** return. **While the goal is active and its own driver is armed, enabling prompt suggestions for
+the session is the authorization for the chapters loop (#852):** no Autorun click is needed, the pre-step
+override composes each goal round's prompt from the fresh suggestion, and the bar keeps only **Off**; the
+plugin never writes the goal's activation. A human prompt clears the manual Autorun switch, while
+generation continues on later turn boundaries; the goal's automatic authorization continues while it drives.
 
 ### Enabling
 `promptModel` remains the single switch (empty ⇒ no bar, no calls, no cost) — the model *is* the enable.
 `promptAutorunDefault` (bool, **false**) decides only whether a fresh session starts armed; nothing autoruns
-that a human did not opt into.
+that a human did not opt into. Once a session has prompt suggestions enabled, a started goal authorizes the
+loop's round composition without a separate switch (#852); the session's **Off** is the per-session
+revocation and the model switch is the plane-wide one.
 
 ### Where the goal's loop actually lives, and what that changes for us (measured 2026-10-25)
 
@@ -1107,8 +1135,9 @@ Consequences for this plugin, in order of how much they matter:
    behaviour, and the feature must respect it rather than route around it.
 3. **Therefore an offer carries an intent, and intent decides whether autorun may act on it.** The suggestion
    model prefixes its answer: `GOAL:` = this step changes the standing objective → **never auto-run**; the bar
-   holds it for the human's keystroke, its label slot reading `Goal edit — run it yourself` IN PLACE OF
-   `Recommended Next Step` (one message per row — the beside-label badge overflowed it, #300). The prefix is
+   holds it for the human's keystroke, its label slot reading `Goal edit — run it yourself` (ordinary ready
+   offers carry no label — the static `Recommended Next Step` text was removed, #850; one message per row —
+   the beside-label badge overflowed it, #300). The prefix is
    legal only while an active goal governs the session: with none, the model must not use it (#300's
    mis-stamp: "…to close out this release cycle" with `goalRevision: null`). Anything else = a worker step → auto-run is allowed.
    The prefix is stripped before the prompt reaches the composer or the followup, so the worker never sees
@@ -1211,6 +1240,35 @@ Tracked on #379; the cap itself is enforced today.
 
 Tape status: this changes the director's **request bytes** by design — one of the two items (with #340)
 that genuinely need the `prompt`-leg re-anchor before merging.
+
+### The director sees unarchived completed turns as their own recent-history block (#848)
+
+Between the chapter block and `## Last turn`, `buildSuggestInput` now renders a protected
+`## Recent history (completed turns since the newest chapter, oldest first)` block. Its range is the
+session's own log from `nextUnarchivedSeq(sessionRow.chapters)` — the SAME predicate the archive
+doors use, so removed stubs still hold the watermark — through the last `turn/end` strictly before
+`lastHumanTurnSeq(events)`. Completed turns only: an in-flight turn before a spliced human message
+is not included. The entries go through `tailFromEvents`, the same screen the last-turn block uses:
+text-bearing human/assistant messages only, host-injected context dropped, reminder spans stripped,
+plugin-authored suggestions rendered under their
+`Earlier suggestion (plugin-authored, ALREADY DELIVERED — never re-issue it)` label and never
+treated as the human cut point.
+
+The block is omitted when empty. A session with no human-authored message takes the pre-existing
+whole-tail fallback in `lastTurnFromEvents`, so no duplicate is emitted. It joins the protected set
+(goal, plan, rules, last turn): the drop ladder still drops oldest chapters first, and a protected
+set that cannot fit refuses with the measured numbers instead of slicing. The no-reissue instruction
+sentence is included when either the last-turn block or the recent-history block carries
+plugin-authored suggestions.
+
+Why: chapters stop at the last archive moment, and the archive doors a root session reaches are
+continue, fork, save, compaction finalize and repair. Turns completed since that moment but before
+the newest human request were in neither block — invisible to the director and unrecoverable by it
+(no tools). The recent-history block closes that gap without changing when chapters are written or
+widening the archive lag. A session whose newest human message has no completed turn before it (the
+single-turn sessions in the recorded `prompt` corpus) produces no block, so those canonical bytes
+stay unchanged; a session that does produce one is new director request bytes by design and needs a
+real prompt-leg re-record, never a hand edit.
 
 ## Seeded-continuation load deadlock — the fold rule vs the header recorder (measured 2026-11-05, #314)
 

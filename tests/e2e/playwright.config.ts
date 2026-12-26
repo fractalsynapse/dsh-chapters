@@ -31,14 +31,14 @@ export default defineConfig({
     // tape was distilled under, the surface diverged (stubs appearing where none were
     // recorded), and the proxy MISSed. Playwright merges project `env` into every worker,
     // so record, replay, coverage and a manual run now boot the SAME world.
-    { name: 'suite', env: rigEnv('suite'), testIgnore: ['**/artifact-arrival.spec.ts', '**/oversized-turn.spec.ts', '**/composed-discussion.spec.ts', '**/preset-visibility-live.spec.ts', '**/enrich.spec.ts', '**/rules.spec.ts', '**/subagent-fanout.spec.ts', '**/explore.spec.ts', '**/fork-button.spec.ts', '**/cache-trajectory.spec.ts', '**/plans.spec.ts', '**/prompt-bar.spec.ts', '**/prompt-off.spec.ts', '**/prompt-off-revival.spec.ts', '**/reload-after-restart.spec.ts',
+    { name: 'suite', env: rigEnv('suite'), testIgnore: ['**/artifact-arrival.spec.ts', '**/oversized-turn.spec.ts', '**/composed-discussion.spec.ts', '**/preset-visibility-live.spec.ts', '**/enrich.spec.ts', '**/rules.spec.ts', '**/subagent-fanout.spec.ts', '**/explore.spec.ts', '**/fork-button.spec.ts', '**/cache-trajectory.spec.ts', '**/plans.spec.ts', '**/prompt-bar.spec.ts', '**/prompt-history.spec.ts', '**/prompt-off.spec.ts', '**/prompt-off-revival.spec.ts', '**/reload-after-restart.spec.ts',
       // #138: `prompt-goal-live.spec.ts` rides its OWN project (live provider, wall-clock bound). Left here it ran
       // inside the suite boot — `suite` is everything-not-ignored — and changed that session's human-message set,
       // which is what the title request at msg1 of the suite tape encodes. Measured: suite `4 passed` on staging's tree,
       // `MISS tape=suite entries=8 messages=2` with this file present and unignored.
       // #175: same reason as prompt-goal-live — the suite boot is everything-not-ignored, and this
       // live journey would change its human-message set (the suite tape encodes that set at msg1).
-      '**/prompt-goal-live.spec.ts', '**/model-activities-live.spec.ts'] },
+      '**/prompt-goal-live.spec.ts', '**/prompt-goal-restart-live.spec.ts', '**/model-activities-live.spec.ts'] },
     // fork-button rides its OWN boot (2026-09-25, the fanout lesson applied
     // again): knowledge's fork child becomes the workspace's restore target,
     // so a shared boot records/replays whoever ran first's shape — the fork
@@ -99,10 +99,16 @@ export default defineConfig({
     // #276: the persisted-off revival leg, its own boot (see rig-pins for the measured reason) — the spec
     // manufactures #272's state (stale disk `off` over a ready row), reloads, and requires the revival pull.
     { name: 'prompt-revival', env: rigEnv('prompt-revival'), testMatch: ['**/prompt-off-revival.spec.ts'] },
+    // #848: the multi-turn recent-history journey, recorded against the REAL provider (the prompt leg
+    // is stub-pinned; this one is not). Own boot so its history shape cannot contaminate the prompt tape.
+    { name: 'prompt-history', env: rigEnv('prompt-history'), testMatch: ['**/prompt-history.spec.ts'] },
     { name: 'reload', env: rigEnv('reload'), testMatch: ['**/reload-after-restart.spec.ts'] },
     // #138: LIVE-only goal journeys (see the pin comment). Deliberately absent from `scripts/chain-replay.sh`'s leg
     // list, so the model-free acceptance job does NOT cover these two claims — a live run does. Recorded, not hidden.
     { name: 'prompt-goal-live', env: rigEnv('prompt-goal-live'), testMatch: ['**/prompt-goal-live.spec.ts'] },
+    // #852 J5: LIVE-only process-restart leg for the durable prompt-Off boundary. Own boot (it kills
+    // its primary boot and starts a fresh host over the same home); absent from chain-replay.sh by design.
+    { name: 'prompt-goal-restart-live', env: rigEnv('prompt-goal-restart-live'), testMatch: ['**/prompt-goal-restart-live.spec.ts'] },
     // #175: LIVE-only verification of the three model activities (enrichment, mining with its
     // warrant, /chapters-models → setter round trip). Absent from chain-replay.sh by design.
     { name: 'model-activities-live', env: rigEnv('model-activities-live'), testMatch: ['**/model-activities-live.spec.ts'], timeout: 1_200_000 },

@@ -949,6 +949,7 @@ which 483 `test-litter` and 143 `empty-artifact`. Registry backups sit at
 | # | Claim | How it is verified | Result |
 |---|---|---|---|
 | B1 | A `persisted off` cannot strand the bar across a reload (#272/#276) | Browser leg `tests/e2e/prompt-off-revival.spec.ts`, its own boot (`prompt-revival`, port 41743 — measured reason in rig-pins: as the fifth session on the prompt boot it destabilized new-session creation for every spec): carry a session to a ready offer, seed a stale `off` mirror via `addInitScript` so it pre-dates all app JS, reload, and require (a) the bar visible and (b) the dock's `__dshPromptReply` seam showing the wire answered `suggested next step: …` — a veto never pulls, so an empty seam or missing bar fails the leg | **PASS** — recorded on the scripted stub (3 entries, own boot 41743), `prompt`+`prompt-off`+`prompt-revival` replay green model-free each under its own boot; mutation-proof: restoring the pre-#272 `off`-veto reddens EXACTLY this leg (`expect(locator).toBeVisible` — the veto never pulls), the canonical runner restores green. Local record needs `CHOKIDAR_USEPOLLING=1` on this box: 128 inotify instances are machine-exhausted (real ENOSPC, unrelated to the leg; CI runners never hit it) |
+| B2 | A completed turn since the latest archive reaches the director, and the bar's offer reflects it (#848) | Browser leg `tests/e2e/prompt-history.spec.ts`, its own boot (`prompt-history`, port 41747), recorded against the REAL provider (hosted `qwen3.8-flash`, not the scripted stub): turn 1 archived with `/chapters-save`, turn 2 completed unarchived, turn 3 asks for the verification codeword only turn 2 holds. Durable checks: archive endSeq < turn-2 seq < turn-2 turn/end < turn-3 seq. Recorded director request: `## Recent history` block carries `PELICAN-7` and neither the archived marker nor the newest request; the last-turn block does not carry the codeword. Bar check: the displayed offer names `PELICAN-7` | **PASS (local record+replay, 7 entries; #411 gate)** — the record ran on the hosted provider and the immediate strict replay was green, zero new misses; the leg is in `package.json`'s `test:e2e` chain and `scripts/chain-replay.sh` (port 41747 in the pin table). CI acceptance on the PR is the remaining external reading. This checkout needs the host lock's own resolver (a nearer `@deepseek-ai/dsh-session-store` shim, gitignored) for the bar to render locally; CI's clean install resolves the host's `dsh-session` directly |
 
 ## The compaction composer on the real host's shape (#399, measured 2026-11-16)
 
@@ -1538,3 +1539,32 @@ Release-prep checks on this candidate: full unit+integration `2031 tests / 2025 
 clean; `build`, `docs:build`, `corpus:check` (with the refreshed stamp) and `git diff --check`
 pass. Publication, tag `0.2.93`, installed-release proof and the main→staging sync remain
 maintainer-owned.
+
+**0.2.94 / #852 J5 prompt-Off process restart candidate (2026-12-26).** Branch
+`feat/852-goal-auto-autorun`, test commit `1cd90c1` on product bytes `e2bb7ae`; branch build
+`lib=425ec71edbf2a7b7`, `promptAnchor d23dad742e1621b3` unchanged. The live-only
+`prompt-goal-restart-live` project (port 41748, own boot) starts with prompt suggestions
+available, switches the session Off, starts a goal and observes active+armed with effective
+`autorun: disarmed`, pauses only for a clean process handoff, kills and reboots the host over the
+same home, resumes the goal, and requires the hydrated Off to keep `autorun: disarmed`, the goal
+round to carry the host fixed prompt, and no suggestion generation or bar. Live run
+(`LEG=prompt-goal-restart-live MODE=live E2E_PROVIDER=harness
+E2E_AMBIENT_PROFILE=var/live-ambient-min.yml bash scripts/e2e-one.sh`): `1 passed (56.8s)` on the
+pinned host `0.2.2-rc.5` and route `qwen-token-plan/deepseek-v4.1-flash-1214`. The J5 leg owns
+its boot and is absent from the model-free acceptance chain by design; no product regression was
+exposed.
+
+CI-equivalent checks on the same candidate: `bash scripts/ci-gate.sh` with the TreeDX-live rows
+unconfigured (the CI condition; the local `var/treedx-dev.env` names an unbooted service) →
+`2044 tests / 2038 pass / 0 fail / 5 skipped / 1 todo` (`#314`); coverage 92.19 statements, 85.08
+branches, 88.44 functions, 92.19 lines; `typecheck`, `typecheck:client`, e2e typecheck ratchet
+58/58, `build`, `corpus:check` (advisory lib digest change only) and `git diff --check` pass.
+`bash scripts/ci-replay.sh` with the pinned host on PATH → all 12 committed-tape legs green
+(no LLM). A regression spot-check of the existing live `prompt-goal-live` leg was `5/6` on the
+full run: `clearing the goal leaves the bar offering a suggestion on the next turn` timed out
+waiting for the next offer while the model turn was still running; the same test passed when
+re-run alone through the rig runner (`3.7m`). No product bytes changed in that spot-check.
+
+**0.2.94 prompt bar auto-arm, durable session Off, compact labels and recent-history director input release candidate (2026-12-26).** Release candidate from `staging` (`5bcf45a`) plus the release-artifacts commit; range `0.2.93 → 0.2.94`: #851 compact bar (merged `9f3d11b`), #853 goal-active auto-arm, durable session Off and process-level J5 coverage (merged `36fecaa`), #857 e2e port collision fix (merged `039cf37`) and #849 recent-history director input plus the provider-backed `prompt-history` tape, the thirteenth replay leg (merged `5bcf45a`). Version carriers agree at `0.2.94`; `promptAnchor d23dad742e1621b3` is unchanged; the refreshed stamp is `lib=7bbea33fa45dc42e`, `gitSha=5bcf45a`. The J5 process leg `prompt-goal-restart-live` (own boot, port 41748) passed 1/1 (56.8s) on the feature candidate; the prompt-history leg replayed in the merged acceptance job. The goal+autorun class remains live-only; its deterministic rig leg remains the failure-review §4 follow-up. No live `.dsh-chapters` store migration is required.
+
+Release-prep checks on this candidate: `bash scripts/ci-gate.sh` with TreeDX-live rows unconfigured → `2058 tests / 2052 pass / 0 fail / 5 skipped / 1 todo` (`#314`); coverage 92.18 statements, 85.12 branches, 88.46 functions, 92.18 lines; `typecheck`, `typecheck:client`, e2e typecheck ratchet 58/58, `build`, `docs:build`, `corpus:check` (with the refreshed stamp) and `git diff --check` pass. Merged feature CI was green on the recorded heads: #851 run 51877595875, #853 run 51971727572, #857 run 51973423165, #849 run 51975027718. The live `prompt-goal-live` repeat was 5/6 with one transient model-turn timeout that passed alone; a clean final-candidate J1/J5 rerun and its transcript remain on #854. Publication, tag `0.2.94`, installed-release proof, the main→staging sync and the merge to main remain maintainer-owned.

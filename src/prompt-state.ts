@@ -172,6 +172,23 @@ export function goalDriverOwnsTheTurn(goal: GoalSignal | null): boolean {
 }
 
 /**
+ * #852: hydrate the durable per-session Off fact from the session rows. This is the ONE
+ * reader the plugin boot uses; exported so the restart semantics have a direct integration
+ * test instead of a reimplementation.
+ */
+export function hydratePromptOffSessions(store: {
+  sessions(): Iterable<readonly [string, { promptOff?: boolean | undefined }]>
+}): Set<string> {
+  const off = new Set<string>()
+  try {
+    for (const [sessionId, row] of store.sessions()) {
+      if (row.promptOff === true) off.add(sessionId)
+    }
+  } catch { /* unreadable rows leave the set empty; never falsely off */ }
+  return off
+}
+
+/**
  * What the Suggested Next Step bar can ask the server for (#113), and the single shape the command plane
  * exposes to the client. Kept next to `PromptSuggestionState` rather than in the loop module because the bar
  * and the row are the same contract — a client that can read it can render it.
@@ -180,10 +197,10 @@ export interface PromptBarAccess {
   // #194: the mutation verbs take the caller's LIVE session where it has one — the push transport's
   // append needs the host's Session object, and every mutation site (command invocation, turn
   // listener) holds it. Absent ⇒ no record for that change; the pull floor still serves the bar.
-  read(sessionId: string): Promise<PromptSuggestionState & { autorun: 'armed' | 'disarmed'; fired: number }>
+  read(sessionId: string): Promise<PromptSuggestionState & { autorun: 'armed' | 'disarmed'; fired: number; promptOff?: boolean }>
   /** #231: the DURABLE row alone, no loop status, no side effects — the state verb answers from this
    * whenever a row exists. Null when the session has never been served (the mirror-worthy moment). */
-  peekRow(sessionId: string): Promise<(PromptSuggestionState & { autorun: 'armed' | 'disarmed'; fired: number }) | null>
+  peekRow(sessionId: string): Promise<(PromptSuggestionState & { autorun: 'armed' | 'disarmed'; fired: number; promptOff?: boolean }) | null>
   /** #649 rider: the LIVE session goal (the same GoalView read the loop's boundary gate uses), so
    * the state readout can tell the offer's binding and the session's goal apart — `goal: none`
    * next to an active goal read as "no goal exists" and confused the maintainer twice. */

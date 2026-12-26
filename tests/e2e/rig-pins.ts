@@ -94,6 +94,11 @@ export const RIG_PINS: Record<string, RigPin> = {
   // and a blank page looks identical to a dead boot from the outside. The controlled swap experiment
   // (same spec on the healthy boot, bar tests 1-4 green) settled it in one run.
   'prompt-revival': { port: 41743, threshold: '0.9', prompt: true, noAuxModel: true },
+  // #848: the provider-backed multi-turn history journey — own boot/port/tape, the bar ON like
+  // `prompt`, aux off. Its recorded suggestion is a REAL provider response (record through
+  // scripts/distill-tapes.sh prompt-history, which is NOT stub-pinned), so the corpus encodes the
+  // unarchived turn being in the director's recent-history block. Chain member (replay, no LLM).
+  'prompt-history': { port: 41747, threshold: '0.9', prompt: true, noAuxModel: true },
   // #319: the red-first restart-cold-load gate. Deliberately NOT prompt:true — E2E_PROMPT is the
   // defining-model row the prompt legs alone carry (the pin's own convention); reload's future tape
   // must be an ordinary journey like fork/plans. noAuxModel keeps it cheap, as the other light legs.
@@ -103,6 +108,10 @@ export const RIG_PINS: Record<string, RigPin> = {
   // (`round-limit` → blocked → the strip renders nothing), so there is no observable armed moment. The claims are
   // real and stay tested — on the real provider, under a wall-clock bound — they are simply not tape-verifiable.
   'prompt-goal-live': { port: 41741, threshold: '0.9', prompt: true, noAuxModel: true },
+  // #852 J5: the prompt-Off boundary across a process restart. Own boot and port, live-only — the
+  // test kills its primary boot and boots a fresh host over the same home, so it cannot share the
+  // goal leg's boot. Deliberately absent from chain-replay.sh and the model-free acceptance chain.
+  'prompt-goal-restart-live': { port: 41748, threshold: '0.9', prompt: true, noAuxModel: true },
   // #175: the three model activities (enrichment, mining, models→setter) verified against the REAL
   // provider — a tape replays canned completions, and the mining claim needs a real one. Enrichment
   // ON (mining rides the annotation call), own port like every journey. NOT in chain-replay.sh's list;

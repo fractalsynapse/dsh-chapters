@@ -153,9 +153,13 @@ export function harnessProviderPatch(route: ProviderRoute, windowTokens: number)
   // `baseURL`, no ordering, because those choices belong to the host's provider plugin and my guess was the
   // bug. The context window is replaced on both blocks so the rig still refuses an over-window request the
   // way the tape's own run did (#78).
-  const pinWindow = (block: string): string => block
-    .replace(/contextWindow: \d+/g, `contextWindow: ${String(windowTokens)}`)
-    .replace(/maxTokens: \d+/g, 'maxTokens: 15000')
+  // E2E_WINDOW_TOKENS=0 (live mode) means "run against the endpoint's real window"; pinning
+  // contextWindow to 0 made the host's llm-pi-ai validation reject the whole route
+  // (contextWindow expected >= 1), leaving NO adapter for the provider (measured live,
+  // prompt-goal-live 2026-12-25). Leave the provider's own window untouched in that mode.
+  const pinWindow = (block: string): string => (windowTokens > 0
+    ? block.replace(/contextWindow: \d+/g, `contextWindow: ${String(windowTokens)}`)
+    : block).replace(/maxTokens: \d+/g, 'maxTokens: 15000')
   return [
     '- id: llm-pi-ai',
     '  config:',

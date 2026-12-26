@@ -37,6 +37,8 @@ const EXPECTED: Record<string, Record<string, string>> = {
   // #276: the persisted-off revival leg, own boot. Declared independently of rig-pins.ts on purpose —
   // that duplication IS the gate: an edit to one table without this restatement fails.
   'prompt-revival': { E2E_PORT: '41743', E2E_THRESHOLD: '0.9', E2E_PROMPT: '1', E2E_NO_AUX_MODEL: '1' },
+  // #848: the provider-backed multi-turn history leg, own boot/tape; the bar is ON like `prompt`.
+  'prompt-history': { E2E_TAPE: 'prompt-history', E2E_PORT: '41747', E2E_THRESHOLD: '0.9', E2E_PROMPT: '1', E2E_NO_AUX_MODEL: '1' },
   // #319: the restart-cold-load gate. Same regime shape as prompt-revival (cheap, inert prompt plane).
   'reload': { E2E_TAPE: 'reload', E2E_PORT: '41744', E2E_THRESHOLD: '0.9', E2E_NO_AUX_MODEL: '1' },
   // #113: the docked Suggested Next Step bar needs its own leg, and the ghost's port map is the
@@ -50,6 +52,9 @@ const EXPECTED: Record<string, Record<string, string>> = {
   // Deliberately absent from `scripts/chain-replay.sh`: an armed goal's round count is machine latency, so this project is
   // verified against the live provider under a wall clock, never against a tape (`prompt-goal-live.spec.ts`).
   'prompt-goal-live': { E2E_TAPE: 'prompt-goal-live', E2E_PORT: '41741', E2E_THRESHOLD: '0.9', E2E_PROMPT: '1', E2E_NO_AUX_MODEL: '1' },
+  // #852 J5: the process-restart prompt-Off leg. Own boot and port; live-only like prompt-goal-live,
+  // absent from chain-replay.sh by design.
+  'prompt-goal-restart-live': { E2E_TAPE: 'prompt-goal-restart-live', E2E_PORT: '41748', E2E_THRESHOLD: '0.9', E2E_PROMPT: '1', E2E_NO_AUX_MODEL: '1' },
   // #175: the three model activities verified against the REAL provider — enrichment ON (mining rides the
   // annotation call), own port and tape label, absent from chain-replay.sh by design, and the spec refuses
   // to run under E2E_MODEL=replay. Its tape directory is gitignored: a live leg's recordings are a
@@ -70,6 +75,17 @@ test('the table carries each project regime, and rigEnv derives it without copyi
     for (const [k, v] of Object.entries(pins)) assert.equal(env[k], v, `${proj}: ${k}`)
   }
   assert.deepEqual(rigEnv('explore-dev'), {}, 'an unknown project derives NOTHING rather than inventing defaults')
+})
+
+test('every project gets a unique rig port', () => {
+  const owner = new Map<string, string>()
+  for (const proj of Object.keys(RIG_PINS)) {
+    const port = rigEnv(proj).E2E_PORT
+    assert.ok(port !== undefined && port !== '', `${proj}: no E2E_PORT derived`)
+    const prior = owner.get(port)
+    assert.equal(prior, undefined, `${proj} and ${prior ?? ''} both pin rig port ${port}`)
+    owner.set(port, proj)
+  }
 })
 
 test('the boot selects the project from argv and applies the table (the half the config cannot do)', () => {
@@ -162,7 +178,7 @@ test('the acceptance gate is BLOCKING — no ci.yml job may be advisory (#92 res
   const ci = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8')
   const advisory = ci.split('\n').filter((l) => /continue-on-error:\s*true/.test(l))
   assert.equal(advisory.length, 0, `no job may be advisory without amending this row and citing the issue that authorizes it; found ${String(advisory.length)}: ${JSON.stringify(advisory)}`)
-  // #528 corrected the label to the truth (chain-replay orders TWELVE legs; 'ten'/'nine' were stale
+  // #528 corrected the label to the truth (chain-replay orders THIRTEEN legs since #848 added prompt-history; 'ten'/'nine' were stale
   // counts of its own). The name is matched looser now — the gate's POINT is that the job EXISTS and
   // stays blocking, not its wording; the leg count is pinned by 'the e2e chain covers every leg'.
   assert.match(ci, /name: acceptance — tape-replay legs/, 'the acceptance job must EXIST to be blocking — deleting it is not restoring the gate')
@@ -212,7 +228,7 @@ test('the e2e chain covers every leg that has a tape', () => {
   // #420/#421: `compose` NAMED itself out of this class on 2026-11-19 — the fixed-composer record
   // replayed model-free green (1 passed, 48.3s, zero MISSes), so the tape is tracked corpus and the
   // leg is a chain member. The byproduct rule (#175) still covers the two live-only legs.
-  const excluded = ['default', 'prompt-goal-live', 'model-activities-live', 'preset-visibility-live']
+  const excluded = ['default', 'prompt-goal-live', 'prompt-goal-restart-live', 'model-activities-live', 'preset-visibility-live']
   // Whole tokens, not substrings: `--project=prompt-off` CONTAINS `--project=prompt`, so `includes` would
   // report the bar's own leg as covered by its negative twin. Caught by mutation-testing the gate below.
   const named = new Set(chain.split(/\s+/).filter((t) => t.startsWith('--project=')).map((t) => t.slice('--project='.length)))

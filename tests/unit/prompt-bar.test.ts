@@ -9,7 +9,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { barLabel, barVisible, rowTooltip, initialBarState, parseBarAutorun, promptBarReducer, shouldAutoFire, stateFromCache, pushEventsOf, deriveRunning, chipFor, listRowCell, snapshotProjectionFold } from '../../src/client/prompt-bar.ts'
+import { barLabel, barVisible, rowTooltip, initialBarState, parseBarAutorun, promptBarReducer, shouldAutoFire, stateFromCache, pushEventsOf, deriveRunning, chipFor, goalDrivesTurn, resolveSessionGoal, listRowCell, snapshotProjectionFold } from '../../src/client/prompt-bar.ts'
 
 test('labels and visibility: analyzing, ready, failed, and the silence cases', () => {
   let s = promptBarReducer(initialBarState(), { t: 'polled', status: 'analyzing' })
@@ -17,10 +17,10 @@ test('labels and visibility: analyzing, ready, failed, and the silence cases', (
   assert.equal(barVisible(s), true, 'the bar appears as soon as work is in flight — that is the goal bar behavior')
 
   s = promptBarReducer(s, { t: 'polled', status: 'ready', text: 'Land #114 and cut 0.2.2.', turnSeq: 41 })
-  assert.equal(barLabel(s), 'Recommended Next Step')
+  assert.equal(barLabel(s), null, '#850: ordinary ready offers carry no status label — the prompt is the state')
 
   const failed = promptBarReducer(s, { t: 'polled', status: 'failed', error: 'model call failed (503)', turnSeq: 41 })
-  assert.equal(barLabel(failed), 'Recommended Next Step')
+  assert.equal(barLabel(failed), null, 'failed carries no label either; the error span is the delta')
   assert.equal(failed.error, 'model call failed (503)', 'a detected failure is a DELIVERED failure (#61) — never a blank row')
 
   assert.equal(barVisible(promptBarReducer(s, { t: 'polled', status: 'off' })), false, 'off renders nothing')
@@ -112,7 +112,7 @@ test('#282: a turn start clears the offer, collapses, and shows the running line
   assert.equal(r.running, true)
   assert.equal(r.text, null, 'the offer is gone — acting on a stale suggestion is how a bar lies')
   assert.equal(r.expanded, false, 'and collapsed')
-  assert.equal(barLabel(r), 'Agent is running — a fresh suggestion arrives shortly', 'the generic line, worded as §28 documents it')
+  assert.equal(barLabel(r), 'Agent running…', 'the shortened running line (#850)')
   assert.equal(barVisible(r), true, 'the running line shows even with empty text')
   const back = promptBarReducer(r, { t: 'running', running: false })
   assert.equal(back.running, false)
@@ -224,7 +224,7 @@ test('#300: a goal-edit offer REPLACES the label text — the row has one messag
   const goalEdit = { ...initialBarState(), status: 'ready' as const, text: 're-cut the objective', turnSeq: 3, intent: 'goal-edit' as const }
   assert.equal(barLabel(goalEdit), 'Goal edit — run it yourself', 'the label slot carries the protocol fact')
   const worker = { ...goalEdit, intent: 'worker-step' as const }
-  assert.equal(barLabel(worker), 'Recommended Next Step', 'and ordinary offers keep the original label')
+  assert.equal(barLabel(worker), null, '#850: ordinary ready offers carry no label — the goal-edit text owns the slot when it applies')
   const running = { ...goalEdit, running: true }
   assert.ok(barLabel(running) !== 'Goal edit — run it yourself', 'the running line still outranks: while a turn runs, that IS the message')
 })
@@ -263,7 +263,7 @@ test('#620: the WIRE running state renders the #282 sentence from the row, not o
   assert.equal(s.status, 'running', 'the polled fold carries it')
   assert.equal(s.text, null, 'no offer text on a running row')
   assert.equal(barVisible(s), true, 'visible — running is not off')
-  assert.equal(barLabel(s), 'Agent is running — a fresh suggestion arrives shortly', 'same words as the overlay — one sentence, two sources')
+  assert.equal(barLabel(s), 'Agent running…', 'same words as the overlay — one sentence, two sources (#850)')
 })
 
 // ─────────────── #665 goal chip ───────────────
@@ -285,6 +285,28 @@ test('#665/#697/#700 chipFor: BAR TRUTH — goal state outranks the slot; the lo
   assert.deepEqual(chipFor(null, true), { word: 'loop-driven', tone: 'warn' }, 'no goal: the slot IS the truth — #700 gives the no-goal pill its word back')
   assert.deepEqual(chipFor(null, false), { word: 'loop off', tone: 'idle' }, 'no goal, disarmed: the honest gray')
   assert.equal(chipFor(G('unknown-future'), true), null, 'a phase this version does not know renders silence')
+})
+
+test('#852: goalDrivesTurn hides the manual actions exactly when the resolved goal is active+armed', () => {
+  const G = (phase: string, activation?: 'armed' | 'disarmed') => ({ phase, revision: 24, objective: 'x', ...(activation === undefined ? {} : { activation }) })
+  assert.equal(goalDrivesTurn(G('active', 'armed')), true, 'a started active goal owns the rounds')
+  assert.equal(goalDrivesTurn(G('active', 'disarmed')), false, 'a stopped goal returns the buttons')
+  assert.equal(goalDrivesTurn(G('paused')), false, 'paused returns the buttons')
+  assert.equal(goalDrivesTurn(G('blocked')), false, 'blocked returns the buttons')
+  assert.equal(goalDrivesTurn(G('complete')), false, 'completed returns the buttons')
+  assert.equal(goalDrivesTurn(G('active')), false, 'unknown activation is never guessed (buttons stay visible)')
+  assert.equal(goalDrivesTurn(null), false, 'no goal: all controls available')
+  assert.equal(goalDrivesTurn(undefined), false, 'unknown goal channel: all controls available')
+})
+
+test('#852/#697: resolveSessionGoal prefers seat -> row -> folded and borrows activation only on matching phase+revision', () => {
+  const folded = { phase: 'active', revision: 3, objective: 'obj', activation: 'armed' as const }
+  const seat = { goal: { phase: 'active', revision: 3, objective: 'obj' } }
+  assert.deepEqual(resolveSessionGoal(seat, undefined, folded), folded, 'seat lacks activation: borrowed from the pushed record when it describes the same goal')
+  assert.deepEqual(resolveSessionGoal(seat, undefined, { ...folded, revision: 2 }), { phase: 'active', revision: 3, objective: 'obj' }, 'stale revision never lends activation across a re-cut')
+  assert.deepEqual(resolveSessionGoal({ ...seat, goal: { phase: 'paused', revision: 3, objective: 'obj' } }, undefined, folded), { phase: 'paused', revision: 3, objective: 'obj' }, 'stale phase never lends activation')
+  assert.deepEqual(resolveSessionGoal(undefined, { phase: 'active', revision: 4, objective: 'row', activation: 'armed' }, folded), { phase: 'active', revision: 4, objective: 'row', activation: 'armed' }, 'row cell can carry activation itself')
+  assert.equal(resolveSessionGoal(null, undefined, folded), null, 'authoritative no-goal seat beats a stale folded goal')
 })
 
 
