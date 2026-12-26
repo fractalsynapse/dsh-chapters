@@ -94,6 +94,11 @@ export const RIG_PINS: Record<string, RigPin> = {
   // and a blank page looks identical to a dead boot from the outside. The controlled swap experiment
   // (same spec on the healthy boot, bar tests 1-4 green) settled it in one run.
   'prompt-revival': { port: 41743, threshold: '0.9', prompt: true, noAuxModel: true },
+  // #848: the provider-backed multi-turn history journey — own boot/port/tape, the bar ON like
+  // `prompt`, aux off. Its recorded suggestion is a REAL provider response (record through
+  // scripts/distill-tapes.sh prompt-history, which is NOT stub-pinned), so the corpus encodes the
+  // unarchived turn being in the director's recent-history block. Chain member (replay, no LLM).
+  'prompt-history': { port: 41747, threshold: '0.9', prompt: true, noAuxModel: true },
   // #319: the red-first restart-cold-load gate. Deliberately NOT prompt:true — E2E_PROMPT is the
   // defining-model row the prompt legs alone carry (the pin's own convention); reload's future tape
   // must be an ordinary journey like fork/plans. noAuxModel keeps it cheap, as the other light legs.
