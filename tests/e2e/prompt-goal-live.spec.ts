@@ -188,6 +188,76 @@ test('#852: the only action under a started goal — Off — stays off across a 
   void sid
 })
 
+test('#852: a completed goal returns Run and Autorun (live)', async ({ page }) => {
+  await openApp(page)
+  const sid = await newSessionWithTurn(page, 'Reply with exactly: OK')
+  const bar = page.locator(DOCK_BAR)
+  await expect(bar, 'the prompt dock row is present').toBeVisible({ timeout: 60_000 })
+  await waitForOffer(bar, page)
+
+  const run = bar.locator('button[aria-label="Run the suggested next step"]')
+  const autorun = bar.locator('button[aria-label="Autorun"], button[aria-label="Autorun off"]')
+  // The goal is created by the MODEL (create_goal), not the human /goal command: the maintainer's
+  // motivating case is a model-selected objective that the human can miss. The objective gives the
+  // model three goal rounds so the active+armed hidden-button state is observable before completion.
+  const ask = 'Use the create_goal tool (not the /goal command) with objective "Count from 1 to 3, exactly one number per goal round. In your third goal round, after outputting 3, call get_goal and then update_goal with action complete, and reply DONE." and max_goal_rounds 5. Do not call update_goal complete in this turn.'
+  await typeComposer(page, ask, deliveredFor(sid, ask))
+
+  await expect.poll(
+    () => promptRecords(sid).some((r) => r.sessionGoal?.phase === 'active' && r.sessionGoal?.activation === 'armed' && r.autorun === 'armed'),
+    { timeout: 120_000, intervals: [1_000] },
+  ).toBe(true)
+  const goalDriven = bar.locator('.dsh-chapters_promptChip--warn').first()
+  await expect(goalDriven, 'while active the goal-driven chip is shown').toHaveText('goal-driven', { timeout: 60_000 })
+  await expect(run, 'while active: Run is hidden').toHaveCount(0)
+  await expect(autorun, 'while active: Autorun is hidden').toHaveCount(0)
+
+  await expect.poll(
+    () => promptRecords(sid).some((r) => r.sessionGoal?.phase === 'complete'),
+    { timeout: 300_000, intervals: [2_000] },
+  ).toBe(true)
+  const completed = bar.locator('.dsh-chapters_promptChip--success').first()
+  await expect(completed, 'the completed goal chip is shown').toHaveText('completed', { timeout: 60_000 })
+  await expect(run, 'completed goal: Run returns').toBeVisible({ timeout: 60_000 })
+  await expect(autorun.first(), 'completed goal: Autorun returns').toBeVisible({ timeout: 60_000 })
+  await expect(bar.locator('button[aria-label="Turn prompt suggestions off for this session"]'), 'Off stays available').toBeVisible()
+})
+
+test('#852: a blocked goal returns Run and Autorun (live)', async ({ page }) => {
+  await openApp(page)
+  const sid = await newSessionWithTurn(page, 'Reply with exactly: OK')
+  const bar = page.locator(DOCK_BAR)
+  await expect(bar, 'the prompt dock row is present').toBeVisible({ timeout: 60_000 })
+  await waitForOffer(bar, page)
+
+  const run = bar.locator('button[aria-label="Run the suggested next step"]')
+  const autorun = bar.locator('button[aria-label="Autorun"], button[aria-label="Autorun off"]')
+  // The goal is created by the model with a two-round budget; the host blocks it with
+  // `round-limit` after the second round. The objective never asks the model to block it, so
+  // the terminal state is the goal driver's own round-limit block, not a model tool claim.
+  const ask = 'Use the create_goal tool (not the /goal command) with objective "Count from 1 to 10, exactly one number per goal round. Never call update_goal complete or blocked; just output the next number each round." and max_goal_rounds 2. Do not call update_goal complete or blocked in this turn.'
+  await typeComposer(page, ask, deliveredFor(sid, ask))
+
+  await expect.poll(
+    () => promptRecords(sid).some((r) => r.sessionGoal?.phase === 'active' && r.sessionGoal?.activation === 'armed' && r.autorun === 'armed'),
+    { timeout: 120_000, intervals: [1_000] },
+  ).toBe(true)
+  const goalDriven = bar.locator('.dsh-chapters_promptChip--warn').first()
+  await expect(goalDriven, 'while active the goal-driven chip is shown').toHaveText('goal-driven', { timeout: 60_000 })
+  await expect(run, 'while active: Run is hidden').toHaveCount(0)
+  await expect(autorun, 'while active: Autorun is hidden').toHaveCount(0)
+
+  await expect.poll(
+    () => promptRecords(sid).some((r) => r.sessionGoal?.phase === 'blocked'),
+    { timeout: 300_000, intervals: [2_000] },
+  ).toBe(true)
+  const blocked = bar.locator('.dsh-chapters_promptChip--danger').first()
+  await expect(blocked, 'the blocked goal chip is shown').toHaveText('blocked', { timeout: 60_000 })
+  await expect(run, 'blocked goal: Run returns').toBeVisible({ timeout: 60_000 })
+  await expect(autorun.first(), 'blocked goal: Autorun returns').toBeVisible({ timeout: 60_000 })
+  await expect(bar.locator('button[aria-label="Turn prompt suggestions off for this session"]'), 'Off stays available').toBeVisible()
+})
+
 test('clearing the goal leaves the bar offering a suggestion on the next turn', async ({ page }) => {
   await openApp(page)
   const sid = await newSessionWithTurn(page, 'Reply with exactly: OK')
