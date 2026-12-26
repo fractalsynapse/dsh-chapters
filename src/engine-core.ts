@@ -515,7 +515,13 @@ export function reconstructShadowedSeqs(
     }
     if (ok && mi === encoded.length && seqs.length > 0) matches.push(seqs)
   }
-  if (matches.length === 1) return { ok: true, seqs: matches[0]! }
+  if (matches.length === 1) {
+    // #862: the host's shadowed selection is in surface order, which is not
+    // ascending sequence order (a replacement checkpoint can lead the list
+    // while the retained older messages follow). Archive ranges and their
+    // coverage are sequence order, so normalize here before composition.
+    return { ok: true, seqs: [...new Set(matches[0]!)].sort((a, b) => a - b) }
+  }
   return { ok: false, reason: matches.length === 0 ? 'no-match' : 'ambiguous' }
 }
 
@@ -559,6 +565,13 @@ export function planSummarize(
    * bytes — which is what keeps every committed plot-carrying checkpoint intact.
    */
   rulesCarry: string | null = null,
+  /**
+   * #862: paths of prior TOC bullets whose chapter files are readable. When
+   * supplied, only those prior bullets survive merge-forward; newly planned
+   * chapters are still appended by this call. Undefined preserves the legacy
+   * pure-function behavior for callers that do not have a filesystem.
+   */
+  readablePriorPaths: ReadonlySet<string> | undefined = undefined,
 ): { plan: SummarizePlan; state: SessionState } {
   const planSection = planCarry !== null && planCarry.trim() !== ''
     ? `Active plan — carried across this checkpoint (it is STILL the work directive):\n\n${planCarry.trim()}`
@@ -572,7 +585,11 @@ export function planSummarize(
     : null
   const leadSections = [planSection, rulesSection, plotSection].filter((x): x is string => x !== null && x !== '')
   const blocks = extractCheckpointBlocks(input.messages)
-  const { bullets, carriedProse } = parseTocState(blocks)
+  const parsedToc = parseTocState(blocks)
+  const bullets = readablePriorPaths === undefined
+    ? parsedToc.bullets
+    : parsedToc.bullets.filter((b) => readablePriorPaths.has(b.path))
+  const { carriedProse } = parsedToc
   const identity = deriveIdentity(input.messages, blocks.length > 0)
 
   const attemptId = `compaction:${compactionId}`
@@ -755,9 +772,19 @@ export function buildFinalizedChapters(
   })
   const shadowMin = Math.min(...shadowedSeqs)
   const shadowMax = Math.max(...shadowedSeqs)
-  const last = composed[composed.length - 1]!
-  if (composed[0]!.startSeq > shadowMin || last.endSeq < shadowMax) {
-    throw new Error(`buildFinalizedChapters: manifest [${composed[0]!.startSeq}..${last.endSeq}] does not cover shadowed [${shadowMin}..${shadowMax}] — reconstruction drift`)
+  // #862: the host can shadow a selection whose surface order differs from
+  // sequence order. The plan may therefore begin above the sequence minimum or
+  // end below the maximum; absorb those edge strays instead of rejecting a
+  // recovered compaction forever. Interior gaps are still a hard failure.
+  const ranges = composed.map((ch) => ({ ...ch }))
+  const first = ranges[0]!
+  const last = ranges[ranges.length - 1]!
+  if (first.startSeq > shadowMin) first.startSeq = shadowMin
+  if (last.endSeq < shadowMax) last.endSeq = shadowMax
+  const uncovered = [...new Set(shadowedSeqs)]
+    .filter((seq) => !ranges.some((ch) => seq >= ch.startSeq && seq <= ch.endSeq))
+  if (uncovered.length > 0) {
+    throw new Error(`buildFinalizedChapters: manifest leaves shadowed seqs ${uncovered.slice(0, 4).join(', ')}${uncovered.length > 4 ? '…' : ''} uncovered — reconstruction drift`)
   }
   const lineage = lineageOf((session as { header?: { parentSession?: string } }).header)
   const renderCfg = {
@@ -768,7 +795,7 @@ export function buildFinalizedChapters(
     callArgArtifactTokens: config.callArgArtifactTokens,
     ...(lineage !== undefined ? { subagentOf: lineage } : {}),
   }
-  return composed.map((ch) => {
+  return ranges.map((ch) => {
     const inRange = events.filter((e) => e.seq >= ch.startSeq && e.seq <= ch.endSeq)
     if (inRange.length === 0) {
       throw new Error(`buildFinalizedChapters: chapter ${ch.number} [${ch.startSeq}..${ch.endSeq}] holds no shadowed events`)
