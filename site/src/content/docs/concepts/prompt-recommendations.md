@@ -98,8 +98,20 @@ has an icon, a status pill, the suggested prompt, and three actions:
   finishes. The loop’s own fired prompts — which since 0.2.51 ride the human lane carrying the
   `` `[auto] ` `` marker — do **not** count as you taking the wheel (#532: the disarm listener used to
   mistake the loop’s own message for human input, so autorun died at its first fire, every run).
+- **An active, started goal arms the loop for you (#852).** If a goal is active and its own
+  driver is armed, and the prompt suggestions are enabled for this session, the goal's rounds
+  already run multiple turns; enabling the suggestions with a model is treated as authorization
+  for the chapters loop to use each round's fresh suggestion without another click. In that state
+  the bar keeps the prompt and the status pill, hides **Run** and **Autorun**, and offers only
+  **Off** (plus the prompt's own expand/collapse reading control). As soon as the goal is paused,
+  blocked, completed, stopped, or cleared, **Run** and **Autorun** are shown again; with no goal
+  every control is available. A typed human prompt still disarms the manual Autorun switch, but
+  it does not revoke the goal's automatic authorization while the goal is still driving.
 - **The bar's ✕ turns suggestions off for THIS session only** (#291). The configured model is
-  kept; turning it back on is one action (`/chapters-prompt on`, or set a model again).
+  kept; turning it back on is one action (`/chapters-prompt on`, or set a model again). This is
+  also the escape hatch while a goal is driving: it durably turns generation and the goal-round
+  composition off for this session, across its rounds and turns, and hides the bar until you
+  turn it back on.
 - **The command `/chapters-prompt off` is plane-wide** — it clears the model for every session —
   and its reply now says so in those words. It used to be what the bar's ✕ ran: a
   session-scoped label executing a plane-scoped kill, which is how one exploratory click
@@ -147,9 +159,10 @@ surface; the text inside the input was never ours.
 
 **The goal chip (#665, bar truth since #697/#700).** The pill says, in one word, WHO owns the next
 turn boundary — and a goal's state always outranks the autorun switch: **goal-driven** (amber)
-while a goal is active and its own driver is armed (the goal rounds start the turns; with autorun
-armed the chapters pre-step override composes each round's prompt with the fresh suggestion, #829;
-the loop neither starts nor steers the turn);
+while a goal is active and its own driver is armed (the goal rounds start the turns; with the
+prompt suggestions enabled the chapters loop is automatically armed by that goal, and the pre-step
+override composes each round's prompt with the fresh suggestion, #829/#852; the loop neither starts
+nor steers the turn);
 **goal stopped** (red) the moment a present goal is not driving — you pressed its
 stop, or it sits paused, blocked or completed — and autorun halts with it at the next boundary by
 itself, no keystroke needed; **loop-driven** (amber) with no goal and your autorun armed;
@@ -179,24 +192,34 @@ different purpose, and they are built to run together:
 - with a goal ACTIVE and its own driver armed, the GOAL's continuation runs the boundaries and the
   chapters loop **replaces that round's prompt before the step enters** through the host's
   `agent/pre-step` waterfall (#829, superseding the old `[steer]` delivery from #709): **each goal
-  round gets exactly ONE fresh suggestion, generated as the round opens**. When the loop is armed
-  and the live goal still owns the exact next round, the claimed goal message becomes a
+  round gets exactly ONE fresh suggestion, generated as the round opens**. When prompt suggestions
+  are enabled for the session and the live goal still owns the exact next round, the loop is
+  automatically armed for that goal (#852 — no Autorun click is needed) and the claimed goal
+  message becomes a
   `<goal_round>` envelope quoting the objective verbatim, followed by the generated directive — one
   message, goal prompt and directive together, nothing displaced. A generation failure, stale goal
-  revision, stopped goal or disarmed loop leaves the host's own goal prompt untouched. **Once per
-  round is the contract**; the step-boundary `promptStepPairing` cadence and its `pairing` verb were
-  removed with the steer lane. The loop's own `[auto]` messages are never read back to the
-  suggesting model as human requests — the "Last turn" the director reads starts at your real
-  keystroke. Arming the loop while an offer is already waiting acts on it immediately, through the
-  same gate. The chip still reads `goal-driven`
+  revision, stopped goal or switched-off suggestions leaves the host's own goal prompt untouched.
+  **Once per round is the contract**; the step-boundary `promptStepPairing` cadence and its
+  `pairing` verb were removed with the steer lane. The loop's own `[auto]` messages are never read
+  back to the suggesting model as human requests — the "Last turn" the director reads starts at
+  your real keystroke. While that automatic arming is in force, the bar hides **Run** and
+  **Autorun** and keeps only **Off** (besides the prompt's reading control): the goal rounds are
+  already running, so executing the suggestion by hand or toggling the switch would be a second
+  authority. Once the goal is paused, blocked, completed, stopped or cleared, the buttons come back
+  and the human owns the bar again. Arming the loop manually while an offer is already waiting
+  (no goal driving it) acts on it immediately, through the same gate. The chip still reads
+  `goal-driven`
   — it names who STARTS the turns, which remains the goal's own rounds. With the goal STOPPED
   (inactive, paused, blocked or complete) the loop HALTS with it at the next boundary and disarms
   itself on the spot; with no goal the loop drives the boundaries itself
   (#697/#700 absolutes stand — see "Who is allowed to start the next turn" below)
-- a **typed human prompt** disarms autorun immediately. Generation keeps going on later
-  turn boundaries — suspending the loop is not disabling the feature — and re-arming is
-  always your action. A prompt the loop fired itself (marked `[auto] ` in the lane) is not a
-  human prompt: the loop surviving its own first fire is what #532 fixed.
+- a **typed human prompt** disarms the manual autorun switch immediately. Generation keeps
+  going on later turn boundaries — suspending the loop is not disabling the feature — and
+  re-arming the manual switch is always your action. While a goal is active and its own
+  driver is armed, however, enabling the prompt suggestions for the session keeps the loop
+  automatically authorized for the goal's rounds (#852); stopping the goal or pressing **Off**
+  is how that authority ends. A prompt the loop fired itself (marked `[auto] ` in the lane)
+  is not a human prompt: the loop surviving its own first fire is what #532 fixed.
 
 That is the working pair this feature is for: a **director** that keeps defining the next
 move, and a **worker** that executes it, potentially on different models.
@@ -214,8 +237,10 @@ inside that split rather than around it:
   BAR TRUTH: the plugin never writes the goal's activation, and the goal's STATE decides every
   boundary — active+armed ⇒ the driver STARTS the turns and the chapters pre-step override composes
   that round's prompt from the generated directive (#829: the goal message quotes the objective and
-  carries the directive, nothing displaced); present+stopped ⇒ the loop halts with it, loudly and by
-  itself; no goal ⇒ the loop fires its offers as turns. The generation is begun at the round's
+  carries the directive, nothing displaced; #852: when prompt suggestions are enabled the loop is
+  automatically armed by that state, and the bar keeps only **Off**); present+stopped ⇒ the loop
+  halts with it, loudly and by itself and **Run**/**Autorun** return; no goal ⇒ the loop fires its
+  offers as turns with all controls available. The generation is begun at the round's
   `turn/start` and the pre-step awaits it before the step enters, so there is no mid-round steering
   race. Never-queue (#609) keeps its letter for turns the goal does NOT own — the loop never starts
   or queues a suggestion into a goal round, and the pre-step override only composes the host's own
@@ -230,7 +255,10 @@ inside that split rather than around it:
   ACTIVE goal actually governs the session (#300: with no active goal the prefix is never legal, not even
   for "close out this release cycle"-flavored wording) — and the bar carries the fact in its one message
   slot: the row's label reads **`Goal edit — run it yourself`** (ordinary ready offers carry no label),
-  and **Run** stays enabled: your keystroke is exactly what makes it legitimate. (The badge used to be a SECOND
+  and **Run** stays enabled in manual mode: your keystroke is exactly what makes it legitimate. While
+  an active started goal is driving the automatic loop (#852), **Run** and **Autorun** are hidden; a
+  goal-edit offer is still never auto-run, so it waits until you stop the goal or press **Off**, after
+  which **Run** returns and your keystroke can make the re-cut. (The badge used to be a SECOND
   message beside the label; it overflowed the row and clipped the composer — the dock has room for one
   sentence, and this one earns the slot.) The prefix is stripped before the text reaches anyone, so the
   worker never sees scaffolding.
@@ -239,7 +267,9 @@ inside that split rather than around it:
   the objective you just re-cut.
 
 So the pair divides cleanly: the **goal** is what you own and re-cut, the **suggestion** is what the director
-re-derives every turn. Autorun armed means the director drives; your keystroke drives the objective.
+re-derives every turn. With no goal driving, the manual autorun armed means the director drives; with a
+started goal, the goal's rounds drive and the director defines each round's prompt; your keystroke drives
+the objective.
 
 ## What the model reads
 
@@ -316,6 +346,8 @@ dsh-chapters is zero-inference (rendered from the log, indexed without a model).
 - **Never across a restart armed.** Like the goal loop, autorun is process-local: it starts
   disarmed, and a restart cannot resurrect it. An unattended loop is impossible by
   construction, not by promise.
+- **Off stays off across a restart.** The session-scoped **Off** is a durable row fact, not a
+  process-local switch: a cold boot hydrates it, and the goal auto-arm path cannot override it.
 - **Never eager.** Headless and subagent sessions have no composer, so they neither show the
   bar nor pay for it.
 
@@ -378,7 +410,9 @@ Off hiding the bar) are asserted by the tape-backed `prompt` and `prompt-off` le
 suggestion text in that corpus was written by a REAL model: the 2026-10-30 re-record ran the leg
 against the live provider with the browser asserting, and the committed tape entry decodes to the
 real completion. The goal/suggestion interplay runs live-only (`prompt-goal-live`, real provider,
-wall-clock bound) because an armed goal has no tape-able rest state. `/chapters-models` — the
+wall-clock bound) because an armed goal has no tape-able rest state; the process-level J5
+prompt-Off restart is covered live-only by `prompt-goal-restart-live` (its own boot, a real host
+restart over the same home; the goal auto-arm path cannot override the hydrated Off). `/chapters-models` — the
 discovery surface for the setting this page's feature rides — is proven live by
 `model-activities-live` (#175): an identifier the command prints is passed to a setter and echoed
 back as the stored override. The live legs are absent from the model-free acceptance job by

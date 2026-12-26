@@ -997,7 +997,8 @@ rules, `hooks:` observables, `remote.commands.execute` as the only plugin-reacha
 | `status` | server, persisted per session | `off` \| `analyzing` \| `ready` \| `failed` |
 | `text` | server | the suggestion, verbatim, never truncated (`promptMaxChars` is a **refusal** cap) |
 | `turnSeq` | server | the `turn/end` seq the suggestion was generated **for** — the identity of an offer |
-| `autorun` | **server, process-local** (exactly like the goal's `activation`) | `armed` \| `disarmed` |
+| `autorun` | **server, process-local** (exactly like the goal's `activation`) | `armed` \| `disarmed` — the **effective** state: manual armed OR the automatic authorization of #852 (prompt suggestions enabled for this session and a live active+armed goal) |
+| `promptOff` | server, persisted per session (row field) | `true` \| absent — the durable session-scoped **Off** (#852); it stops generation/composition for that session across goal rounds and across a plugin restart, and is cleared by `/chapters-prompt on` or setting a model for the session |
 | `expanded` | client, per-mount | `false` collapsed one line · `true` full text shown |
 
 The durable pair (`status`, `turnSeq`) is the server's one-generation-per-turn key; the process-local pair
@@ -1008,8 +1009,10 @@ The durable pair (`status`, `turnSeq`) is the server's one-generation-per-turn k
 wrong.** `autorun` is *not* client-local: the whole point of the feature is that a suggestion drives the
 next real turn, and a turn is started host-side (`agent.followup`), so the flag has to live where the loop
 does. It is **server-side process-local state**, disarmed on mount and on `agent/created`, re-armed only by
-an explicit human action through the command — the host goal driver's `WeakMap` semantics copied on purpose,
-including the safety property: **a loop cannot resurrect itself after a restart.** `expanded` stays purely
+an explicit human action through the command **or by the automatic #852 authorization** (prompt suggestions
+enabled and a live active+armed goal) — the host goal driver's `WeakMap` semantics copied on purpose,
+including the safety property: **a manual arm cannot resurrect itself after a restart**, and the automatic
+authorization itself lives only in the live goal's process-local activation. `expanded` stays purely
 client-local, because only a browser cares.
 
 ### Dock placement
@@ -1045,23 +1048,37 @@ open on a 1024px viewport: every action stays inside the bar and the prompt span
    editor — and if so the fallback is the goal's inline swap, which is already the house pattern.
 3. **Run** → `setDraft(text)` then `submit()`, in that order, so what goes out is visible in the composer
    first and lands in the durable log as an ordinary **human** message.
-4. **Autorun / Autorun off** → toggles the process-local `armed`/`disarmed`. While armed, after each
-   completed turn the bar pulls, and on `ready` performs the Run path by itself.
-5. **Off** → server `status: 'off'`; generation stops, the row disappears, the configured model is kept so
-   turning it back on is one click.
+4. **Autorun / Autorun off** → toggles the process-local manual `armed`/`disarmed` while no goal is
+   driving. While effectively armed with no goal, after each completed turn the bar pulls, and on `ready`
+   performs the Run path by itself. With a live active+armed goal and prompt suggestions enabled, the
+   effective state is automatically armed (#852), **Run** and **Autorun** are hidden, and only **Off**
+   remains (plus the prompt's reading control); the goal's rounds start the turns and the pre-step
+   override composes each round's prompt (#829). When the goal is paused, blocked, completed, stopped or
+   cleared, the buttons are shown again. A typed human prompt clears the manual switch; it does not
+   revoke the automatic authorization while the goal is still driving.
+5. **Off** → server `status: 'off'` plus the durable session row field `promptOff: true` (#852);
+   generation and the goal-round composition stop for this session across its goal rounds and turns and
+   across a plugin restart, the row disappears / stays hidden, and the configured model is kept so turning
+   it back on is one action (`/chapters-prompt on`, or set a model for the session).
 
 ### Goal composition (per the maintainer's spec, which corrects my first plan)
 Autorun **runs alongside** an active goal — it does not stand aside. The suggested prompt is always generated
 *with the goal in view*: the server reads the newest `goal/change` from the session and feeds the live
 objective into the recommendation, with the directive that the next step must advance an active goal.
 **When the goal completes (or is cleared/paused out of `active`), autorun disarms itself** — the suggestion
-loop yields the stage back to the human at the moment the purpose it was serving is finished. A human prompt
-also disarms autorun, while generation continues on later turn boundaries; re-arming is a human act.
+loop yields the stage back to the human at the moment the purpose it was serving is finished, and **Run** /
+**Autorun** return. **While the goal is active and its own driver is armed, enabling prompt suggestions for
+the session is the authorization for the chapters loop (#852):** no Autorun click is needed, the pre-step
+override composes each goal round's prompt from the fresh suggestion, and the bar keeps only **Off**; the
+plugin never writes the goal's activation. A human prompt clears the manual Autorun switch, while
+generation continues on later turn boundaries; the goal's automatic authorization continues while it drives.
 
 ### Enabling
 `promptModel` remains the single switch (empty ⇒ no bar, no calls, no cost) — the model *is* the enable.
 `promptAutorunDefault` (bool, **false**) decides only whether a fresh session starts armed; nothing autoruns
-that a human did not opt into.
+that a human did not opt into. Once a session has prompt suggestions enabled, a started goal authorizes the
+loop's round composition without a separate switch (#852); the session's **Off** is the per-session
+revocation and the model switch is the plane-wide one.
 
 ### Where the goal's loop actually lives, and what that changes for us (measured 2026-10-25)
 

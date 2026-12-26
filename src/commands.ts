@@ -667,7 +667,9 @@ export function registerHostCommands(
           // awaiting its first turn — and collapsing that into `off` is what made the bar look switched-off
           // while the config row was present. The distinction is the human's only signal that the feature is
           // live but has nothing to say yet, so it is made here, at the one place the state is rendered.
-          const resting = st.status === 'off' && spec !== '' ? { ...st, status: 'idle' as const } : st
+          // #852: an explicit session Off is durable and must read as off, not as "enabled, waiting";
+          // only the never-served off state may be presented as idle (a defining model is set).
+          const resting = st.status === 'off' && spec !== '' && st.promptOff !== true ? { ...st, status: 'idle' as const } : st
           return { kind: 'success', text: [
             `suggested next step: ${resting.status}`,
             `  model: ${spec !== '' ? spec : 'unset'} (${source}) — ${spec === '' ? 'the bar is absent' : 'one offer per completed turn'}`,
@@ -747,9 +749,12 @@ export function registerHostCommands(
           const sessObj = (invocation.agent as { session?: unknown }).session
             ?? (invocation.agent as { agent?: { session?: unknown } }).agent?.session
           const live = config.prompt.bar.setAutorun(sessId, on, sessObj)
+          const keptByGoal = !on && live.autorun === 'armed'
           return { kind: 'success', text: on
             ? `autorun ARMED for ${sessId} — each completed turn's offer runs for you while NO goal is armed — until you stop it or send a prompt yourself. With a goal ACTIVE+ARMED, its rounds start the turns and the chapters pre-step override composes each round's prompt from the suggestion generated as the round opens (#829); with a goal STOPPED, the loop halts at the next boundary by itself (#697).`
-            : `autorun disarmed for ${sessId} — offers still appear each turn; nothing runs itself (${String(live.fired)} round(s) were started this process)` }
+            : keptByGoal
+              ? `autorun manual switch is OFF for ${sessId}, but the goal is active and started and prompt suggestions are enabled for this session, so the goal rounds still use the fresh suggestion (#852) — stop/pause the goal or turn suggestions off for the session to end that automatic authorization (${String(live.fired)} round(s) were started this process)`
+              : `autorun disarmed for ${sessId} — offers still appear each turn; nothing runs itself (${String(live.fired)} round(s) were started this process)` }
         }
         if (verb === 'rounds') {
           // #505: the cap is a runtime control like the model — same settings spine, one resolver.

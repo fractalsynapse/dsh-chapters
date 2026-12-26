@@ -285,8 +285,27 @@ test('#697 propagation: the pushed record and the dock chip carry the activation
   const bar = readFileSync(path.join(ROOT, 'src', 'client', 'prompt-bar.ts'), 'utf8')
   assert.ok(bar.includes("'goal-driven'") && bar.includes('goal stopped') && bar.includes('loop-driven') && bar.includes('loop off'),
     'the four #700 words live in the chip predicate')
+  assert.ok(bar.includes('folded.revision === baseGoal.revision'), 'seat/row cells borrow activation only from a record describing the SAME goal')
   const dock = readFileSync(path.join(ROOT, 'src', 'client', 'prompt-dock.ts'), 'utf8')
-  assert.ok(dock.includes('foldedGoal.revision === baseGoal.revision'), 'seat/row cells borrow activation only from a record describing the SAME goal')
+  assert.ok(dock.includes('resolveSessionGoal(goalSeat, rowGoalCell, state.sessionGoal)'), '#852: the dock resolves the goal through the ONE pure helper')
+})
+
+test('#852: the durable session Off is one fact with its writers and readers wired (ledger shape)', () => {
+  const idx = readFileSync(path.join(ROOT, 'src', 'index.ts'), 'utf8')
+  assert.ok(idx.includes('const promptOffSessions = hydratePromptOffSessions(store)'),
+    'the boot hydrates through the exported helper the restart integration test exercises')
+  assert.ok(idx.includes('promptOffSessions.add(sessionId)') && idx.includes('promptOffSessions.delete(sessionId)'),
+    'the bar Off/On update the live set beside the durable row writes')
+  assert.ok(idx.includes('promptOff: true') && idx.includes('promptOff: false'), 'setOff/setOn write the durable row fact')
+  assert.ok(idx.includes('sessionEnabled: async (sessionId)'), 'the runner receives the session-enabled reader')
+  assert.ok(idx.includes('promptEnabled,'), 'the loop receives the automatic-arm predicate')
+  const loop = readFileSync(path.join(ROOT, 'src', 'prompt-loop.ts'), 'utf8')
+  assert.ok(loop.includes('deps.promptEnabled?.(id) !== true'), 'the auto predicate reads the session-enabled fact')
+  const runner = readFileSync(path.join(ROOT, 'src', 'prompt-runner.ts'), 'utf8')
+  assert.ok(runner.includes('sessionEnabled?'), 'the runner gate exists')
+  assert.ok(runner.includes('await sessionOn('), 'boundary, goal-round start and retry paths consult it')
+  const commands = readFileSync(path.join(ROOT, 'src', 'commands.ts'), 'utf8')
+  assert.ok(commands.includes('st.promptOff !== true'), 'the state readout does not map an explicit Off back to idle')
 })
 
 // ─────────────── #138: the seam carries budgets without the model; the /goal command does not ───────────────

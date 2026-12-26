@@ -63,6 +63,18 @@ test('#300: the dock renders NO second message — the goal-edit fact lives only
 })
 
 test('#829: the goal-driven chip tooltip names the pre-step override, not the removed steer path', () => {
-  assert.match(DOCK, /the chapters pre-step override composes each round\\'s prompt from the suggestion generated as the round opens \(#829\)/)
+  assert.match(DOCK, /the chapters pre-step override composes each round\\'s prompt from the suggestion generated as the round opens \(#829\/#852\)/)
   assert.doesNotMatch(DOCK, /chapters loop steers each round ONCE/, 'the removed steer delivery cannot return to the tooltip')
+})
+
+test('#852: Run and Autorun are hidden while the started goal drives; Off always stays', () => {
+  // Source-scan because the gate is one runtime conditional around two action elements; the
+  // browser journey is prompt-goal-live (goal+autorun is the live-only class there).
+  assert.match(DOCK, /const goalDriving = goalDrivesTurn\(goalKnown\)/, 'one resolved goal drives the button gate')
+  const runGate = DOCK.slice(DOCK.indexOf("label: 'Run the suggested next step'") - 260, DOCK.indexOf("label: 'Run the suggested next step'"))
+  assert.match(runGate, /\.\.\.\(goalDriving \? \[\] : \[h\(Action, \{/, 'Run is inside the goalDriving conditional')
+  const autorunGate = DOCK.slice(DOCK.indexOf("label: state.autorun === 'armed'") - 260, DOCK.indexOf("label: state.autorun === 'armed'"))
+  assert.match(autorunGate, /\.\.\.\(goalDriving \? \[\] : \[h\(Action, \{/, 'Autorun is inside the same goalDriving conditional')
+  const offIndex = DOCK.indexOf("label: 'Turn prompt suggestions off for this session'")
+  assert.ok(offIndex > 0, 'Off remains an unconditional action while the goal drives')
 })

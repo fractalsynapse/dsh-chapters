@@ -68,6 +68,12 @@ export interface GenerateOutcome {
 export interface PromptRunnerDeps {
   /** The model IS the switch: false ⇒ the door is inert and writes nothing at all. */
   enabled: () => boolean
+  /**
+   * #852: is this session's prompt plane ON? The per-session Off is durable (row promptOff):
+   * while off, no generation is begun at a goal-round start, at a turn boundary, or by a
+   * failed-offer retry. Optional: absent reads as on, preserving older wiring/tests.
+   */
+  sessionEnabled?: ((sessionId: string) => Promise<boolean> | boolean) | undefined
   /** Session eligibility: root, interactive, preset-mounted. Headless children never pay the call. */
   eligible: (session: { id: string; header?: Record<string, unknown> }) => boolean
   store: { mutate(sessionId: string, fn: (state: SessionState) => SessionState): Promise<unknown> }
@@ -169,6 +175,10 @@ export function makePromptRoundRunner(deps: PromptRunnerDeps): PromptRoundRunner
   // an unarmed bar, and retries there would be model calls nobody asked for.
   const RETRY_DELAYS_MS = [60_000, 180_000, 540_000]
   const retryState = new Map<string, { turnSeq: number; attempt: number; timer?: { cancel(): void } }>()
+  const sessionOn = async (id: string): Promise<boolean> => {
+    if (deps.sessionEnabled === undefined) return true
+    try { return await deps.sessionEnabled(id) } catch { return true }
+  }
   const scheduleRetry = (session: { id: string; header?: Record<string, unknown> }, turnSeq: number): void => {
     const id = session.id
     if (deps.setTimer === undefined) return
@@ -188,6 +198,11 @@ export function makePromptRoundRunner(deps: PromptRunnerDeps): PromptRoundRunner
     deps.log?.(`prompt: offer failed for ${id} — autorun armed, re-decide ${String(st.attempt)}/${String(RETRY_DELAYS_MS.length)} in ${String(Math.round(waitMs / 1000))}s`)
     st.timer = deps.setTimer(() => {
       section(id, async () => {
+        if (!(await sessionOn(id))) {
+          retryState.delete(id)
+          deps.log?.(`prompt: retry dropped for ${id} — prompt suggestions are off for this session`)
+          return
+        }
         // Re-claim only while this retry still OWNS the plane: the live row decides, not memory.
         let fresh = false
         await deps.store.mutate(id, (row) => {
@@ -209,6 +224,10 @@ export function makePromptRoundRunner(deps: PromptRunnerDeps): PromptRoundRunner
   const runAttempt = async (session: { id: string; header?: Record<string, unknown> }, turnSeq: number): Promise<PromptSuggestionState | undefined> => {
     const id = session.id
     try {
+      if (!(await sessionOn(id))) {
+        deps.log?.(`prompt: generation skipped for ${id} — prompt suggestions are off for this session`)
+        return undefined
+      }
       const out = await deps.generate(session, turnSeq)
       if (out.ok && typeof out.text === 'string' && out.text !== '') {
         // Classified HERE, at the moment of authorship: intent is a property of the durable offer, so the
@@ -288,6 +307,11 @@ export function makePromptRoundRunner(deps: PromptRunnerDeps): PromptRoundRunner
           roundDirectives.set(sid, { turn: ordinal, promise: directive })
           section(sid, async () => {
             try {
+              if (!(await sessionOn(sid))) {
+                resolvePending(undefined)
+                deps.log?.(`prompt: goal-round directive generation skipped for ${sid} — prompt suggestions are off for this session`)
+                return
+              }
               let claim = false
               await deps.store.mutate(sid, (row) => {
                 if (row.promptGenTurn === ordinal) return row // this turn is answered already
@@ -315,6 +339,7 @@ export function makePromptRoundRunner(deps: PromptRunnerDeps): PromptRoundRunner
           return
         }
         section(sid, async () => {
+          if (!(await sessionOn(sid))) return
           let superseded = false
           await deps.store.mutate(sid, (row) => {
             const cur = row.promptSuggestion ?? noSuggestion
@@ -340,6 +365,10 @@ export function makePromptRoundRunner(deps: PromptRunnerDeps): PromptRoundRunner
       const turnSeq = ev.seq
       const endOrdinal = typeof (ev.data as { turn?: unknown } | undefined)?.turn === 'number' ? (ev.data as { turn: number }).turn : null
       section(id, async () => {
+        if (!(await sessionOn(id))) {
+          deps.log?.(`prompt: turn ${String(turnSeq)} generation skipped for ${id} — prompt suggestions are off for this session`)
+          return
+        }
         // Claim the turn inside the mutate: the row is the only place "have I already done this turn?" can
         // be answered after a restart, and the decision must see the LIVE row, not a snapshot.
         let claimed = false

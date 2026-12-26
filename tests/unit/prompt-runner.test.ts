@@ -48,13 +48,14 @@ const until = async (pred: () => boolean, ms = 2000): Promise<void> => {
   assert.ok(pred(), 'the async chain settled too late (or never)')
 }
 
-function world(opts: { enabled?: boolean, eligible?: boolean, outcome?: GenerateOutcome, throws?: boolean, storeThrows?: boolean, goalDriving?: boolean, armed?: boolean } = {}) {
+function world(opts: { enabled?: boolean, sessionEnabled?: boolean, eligible?: boolean, outcome?: GenerateOutcome, throws?: boolean, storeThrows?: boolean, goalDriving?: boolean, armed?: boolean } = {}) {
   const f = fakeStore(freshSession('S'), { throws: opts.storeThrows === true })
   const seen: number[] = []
   const logs: string[] = []; const warns: string[] = []; const readies: PromptSuggestionState[] = []
   let calls = 0
   const run = makePromptRoundRunner({
     enabled: () => opts.enabled ?? true,
+    ...(opts.sessionEnabled === undefined ? {} : { sessionEnabled: async () => opts.sessionEnabled === true }),
     eligible: () => opts.eligible ?? true,
     store: f.store,
     now: () => '2026-10-25T00:00:00.000Z',
@@ -452,4 +453,56 @@ test('#829: step/end no longer re-triggers generation inside a goal round', asyn
   w.run({ id: 'S' }, { type: 'turn/end', seq: 99, data: { turn: 8 } } as never)
   await until(() => w.calls() >= 2)
   assert.deepEqual(w.seen, [71, 99], 'the step boundaries claimed nothing — only the round start and the next boundary spent')
+})
+
+test('#852: a session switched Off generates nothing at a boundary or a goal-round start', async () => {
+  const w = world({ sessionEnabled: false })
+  w.run({ id: 'S' }, TURN_END(41))
+  await until(() => w.logs.some((m) => m.includes('generation skipped')))
+  assert.equal(w.writes(), 0, 'no analyzing claim was written')
+  assert.equal(w.calls(), 0, 'no model call was spent')
+
+  const g = world({ goalDriving: true, sessionEnabled: false })
+  g.run({ id: 'S' }, { type: 'turn/start', seq: 71, data: { turn: 7 } } as never)
+  assert.equal(await g.run.goalRoundDirective('S', 7), undefined, 'the pre-step override gets no directive')
+  await until(() => g.logs.some((m) => m.includes('goal-round directive generation skipped')))
+  assert.equal(g.writes(), 0, 'the off session never enters analyzing')
+  assert.equal(g.calls(), 0, 'and pays no model call')
+})
+
+test('#852: switching the session back On lets the next boundary generate again', async () => {
+  const w = world({ sessionEnabled: false })
+  w.run({ id: 'S' }, TURN_END(41))
+  await until(() => w.logs.some((m) => m.includes('generation skipped')))
+  assert.equal(w.calls(), 0)
+  const on = world({ sessionEnabled: true })
+  on.run({ id: 'S' }, TURN_END(42))
+  await until(() => on.calls() >= 1)
+  assert.equal(on.calls(), 1)
+})
+
+test('#852: a retry for a session switched Off after the failure makes no second call and leaves the failed row', async () => {
+  const f = fakeStore(freshSession('S'))
+  let enabled = true
+  let calls = 0
+  let timer: (() => void) | undefined
+  const run = makePromptRoundRunner({
+    enabled: () => true,
+    sessionEnabled: async () => enabled,
+    eligible: () => true,
+    store: f.store,
+    now: () => 'now',
+    armed: () => true,
+    goalDriving: () => false,
+    setTimer: (fn) => { timer = fn; return { cancel: () => undefined } },
+    generate: async () => { calls += 1; return { ok: false, reason: 'boom' } },
+    log: () => undefined, warn: () => undefined,
+  })
+  run({ id: 'S' }, TURN_END(41))
+  await until(() => calls === 1 && timer !== undefined)
+  enabled = false
+  timer!()
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  assert.equal(calls, 1, 'the queued retry spends no model call after the session Off')
+  assert.equal(f.rows.get('S')?.promptSuggestion.status, 'failed', 'the failed row stands; the retry never wrote analyzing')
 })

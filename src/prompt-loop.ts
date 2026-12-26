@@ -4,11 +4,16 @@
  * This is the piece that makes the feature a loop rather than a widget, and it is deliberately built out of
  * the host goal driver's own observed semantics:
  *   - the flag is **process-local** and starts disarmed, so a restart cannot resurrect a loop
- *     (`dsh-goal-round-driver` disarms every agent on mount; a re-arm is an explicit human act);
+ *     (`dsh-goal-round-driver` disarms every agent on mount; a manual re-arm is an explicit human act);
+ *   - #852: beside a live ACTIVE+ARMED goal with prompt suggestions enabled for the session, the
+ *     effective flag is automatically armed — the goal already drives multiple rounds, so enabling
+ *     the suggestions is the authorization for the chapters pre-step override to compose each
+ *     round. This is derived from the live goal and never writes the goal's activation;
  *   - the next turn is started with the agent's own `followup`, which is how the goal round chains turns —
  *     no timers, no private queue, nothing that can drift from the agent's real idle state;
- *   - a human message **disarms** it. The host's driver only defers in that case; here the human said
- *     "stop", because the maintainer's rule is that autorun runs "until the user stops it".
+ *   - a human message clears the MANUAL flag. The host's driver only defers in that case; here the
+ *     human said "stop" for the standing switch. While a goal still drives, #852's automatic
+ *     authorization remains until the goal stops or the session's suggestions are switched Off.
  *
  * The authored message carries our producer kind and its own form, so it is captured as conversation by
  * `isSessionStateNarration` yet can never be mistaken for a human turn — the host's goal tool decides
@@ -29,6 +34,16 @@ export interface PromptLoopDeps {
   followup: (sessionId: string, text: string, turnSeq: number | null) => void
   /** counts only FIRED rounds, so a suggestion nobody armed never spends the budget. */
   maxRounds: () => number
+  /**
+   * #852: are prompt suggestions enabled for this session right now? The defining model is set
+   * AND the session has not been switched off by the bar's Off. Together with a live
+   * active+armed goal (`goalSignal` + `goalDriverOwnsTheTurn`) this is the automatic
+   * authorization: an active, started goal already drives multiple turns, so enabling the
+   * suggestions is treated as consent for the chapters pre-step override to compose each of
+   * its rounds. Optional: absent means no automatic arm (older wiring/tests keep the manual
+   * loop exactly as it was).
+   */
+  promptEnabled?: (sessionId: string) => boolean
   /** The LIVE goal signal for a session, from the goal service. Optional: absent means "no goal read", and
    * the loop then behaves as if there is no goal — never as if a goal is armed. */
   goalSignal?: (sessionId: string) => GoalSignal | null
@@ -50,14 +65,14 @@ export interface PromptLoopDeps {
 }
 
 export interface PromptLoop {
+  /** The EFFECTIVE flag (#852): manual armed OR the active+armed goal authorization while
+   *  prompt suggestions are enabled. The pre-step override and the pushed record read this;
+   *  the firing path still only starts turns when there is no goal. */
   statusOf(sessionId: string): { autorun: AutorunFlag; fired: number }
-  /** The human's `/chapters-prompt autorun on|off`. Arming does not fire anything by itself. */
-  /**
-   * The human's `/chapters-prompt autorun on|off`. Arming fires nothing by itself — but it DOES displace the
-   * goal's continuation, per the spec: prompt autorun "can either introduce or REPLACE the autorun by the
-   * goal if it is running". My first pass yielded to an armed goal instead, which made the two features
-   * mutually exclusive — with a goal armed, a director's autorun would have quietly done nothing.
-   */
+  /** The human's `/chapters-prompt autorun on|off`. It sets the manual flag and fires nothing by itself.
+   *  It never writes or displaces the goal's activation (#697/#852); with a goal active+armed the
+   *  effective state is armed regardless, and the goal driver keeps starting the rounds. Returns the
+   *  effective flag, not just the manual bit. */
   setArmed(sessionId: string, on: boolean): { autorun: AutorunFlag; fired: number }
   /** A human took the wheel: disarm now, keep the offer visible, and say why. */
   disarmForHuman(sessionId: string): AutorunFlag
@@ -88,29 +103,50 @@ export function makePromptLoop(deps: PromptLoopDeps): PromptLoop {
     return s
   }
   const note = (m: string): void => { deps.log?.(m) }
+  // #852: the automatic arm is a live derivation, never a stored flag. A goal that is paused,
+  // blocked, completed, stopped or cleared stops satisfying it the second the live signal says so;
+  // a session Off stops it through promptEnabled. The plugin still writes no goal activation.
+  const autoArmed = (id: string): boolean => {
+    if (deps.promptEnabled?.(id) !== true) return false
+    const goal = deps.goalSignal?.(id) ?? null
+    return goal !== null && goalDriverOwnsTheTurn(goal)
+  }
+  const armedNow = (id: string): boolean => slot(id).armed === 'armed' || autoArmed(id)
 
   return {
-    statusOf: (id) => { const s = slot(id); return { autorun: s.armed, fired: s.fired } },
+    statusOf: (id) => {
+      const s = slot(id)
+      const auto = s.armed !== 'armed' && autoArmed(id)
+      return { autorun: auto ? 'armed' : s.armed, fired: s.fired }
+    },
 
     setArmed(id, on) {
       const s = slot(id)
       s.armed = on ? 'armed' : 'disarmed'
+      const effective = armedNow(id)
       // #697: arming NEVER touches the goal driver — no displacement, no actor claim.
       // Arming mid-offer is allowed to fire for the offer already on screen: the human said "keep going
       // from here", and making them wait for the next turn boundary is the difference between a loop and a
       // poller. Re-arming does NOT reset the budget — that is what stops it being an infinite bypass.
-      note(on
-        ? `prompt: autorun armed for ${id} — with a goal ACTIVE+ARMED the goal rounds start the turns and the chapters pre-step override composes each round's prompt from the fresh suggestion (#829); with no goal it starts the turns itself; a stopped goal halts it at the next boundary (#697)`
-        : `prompt: autorun disarmed for ${id} (${String(s.fired)} round(s) spent of ${(() => { const c = deps.maxRounds(); return c > 0 ? String(c) : '∞' })()})`)
-      return { autorun: s.armed, fired: s.fired }
+      if (on) {
+        note(`prompt: autorun armed for ${id} — with a goal ACTIVE+ARMED the goal rounds start the turns and the chapters pre-step override composes each round's prompt from the fresh suggestion (#829/#852); with no goal it starts the turns itself; a stopped goal halts it at the next boundary (#697)`)
+      } else if (effective) {
+        note(`prompt: autorun manual switch disarmed for ${id}, but the goal is active+armed and prompt suggestions are enabled — the automatic authorization keeps the goal rounds composed (#852)`)
+      } else {
+        note(`prompt: autorun disarmed for ${id} (${String(s.fired)} round(s) spent of ${(() => { const c = deps.maxRounds(); return c > 0 ? String(c) : '∞' })()})`)
+      }
+      return { autorun: effective ? 'armed' : 'disarmed', fired: s.fired }
     },
 
     disarmForHuman(id) {
       const s = slot(id)
-      if (s.armed === 'disarmed') return s.armed
-      s.armed = 'disarmed'
-      note(`prompt: autorun disarmed for ${id} — a human prompt took the wheel`)
-      return s.armed
+      if (s.armed === 'armed') {
+        s.armed = 'disarmed'
+        note(`prompt: autorun disarmed for ${id} — a human prompt took the wheel`)
+      }
+      // #852: the manual switch is cleared; a live active+armed goal's automatic authorization
+      // remains until the goal stops or the session's suggestions are switched Off.
+      return armedNow(id) ? 'armed' : 'disarmed'
     },
 
 

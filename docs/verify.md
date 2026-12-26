@@ -1538,3 +1538,28 @@ Release-prep checks on this candidate: full unit+integration `2031 tests / 2025 
 clean; `build`, `docs:build`, `corpus:check` (with the refreshed stamp) and `git diff --check`
 pass. Publication, tag `0.2.93`, installed-release proof and the main→staging sync remain
 maintainer-owned.
+
+**0.2.94 / #852 J5 prompt-Off process restart candidate (2026-12-26).** Branch
+`feat/852-goal-auto-autorun`, test commit `1cd90c1` on product bytes `e2bb7ae`; branch build
+`lib=425ec71edbf2a7b7`, `promptAnchor d23dad742e1621b3` unchanged. The live-only
+`prompt-goal-restart-live` project (port 41747, own boot) starts with prompt suggestions
+available, switches the session Off, starts a goal and observes active+armed with effective
+`autorun: disarmed`, pauses only for a clean process handoff, kills and reboots the host over the
+same home, resumes the goal, and requires the hydrated Off to keep `autorun: disarmed`, the goal
+round to carry the host fixed prompt, and no suggestion generation or bar. Live run
+(`LEG=prompt-goal-restart-live MODE=live E2E_PROVIDER=harness
+E2E_AMBIENT_PROFILE=var/live-ambient-min.yml bash scripts/e2e-one.sh`): `1 passed (56.8s)` on the
+pinned host `0.2.2-rc.5` and route `qwen-token-plan/deepseek-v4.1-flash-1214`. The J5 leg owns
+its boot and is absent from the model-free acceptance chain by design; no product regression was
+exposed.
+
+CI-equivalent checks on the same candidate: `bash scripts/ci-gate.sh` with the TreeDX-live rows
+unconfigured (the CI condition; the local `var/treedx-dev.env` names an unbooted service) →
+`2044 tests / 2038 pass / 0 fail / 5 skipped / 1 todo` (`#314`); coverage 92.19 statements, 85.08
+branches, 88.44 functions, 92.19 lines; `typecheck`, `typecheck:client`, e2e typecheck ratchet
+58/58, `build`, `corpus:check` (advisory lib digest change only) and `git diff --check` pass.
+`bash scripts/ci-replay.sh` with the pinned host on PATH → all 12 committed-tape legs green
+(no LLM). A regression spot-check of the existing live `prompt-goal-live` leg was `5/6` on the
+full run: `clearing the goal leaves the bar offering a suggestion on the next turn` timed out
+waiting for the next offer while the model turn was still running; the same test passed when
+re-run alone through the rig runner (`3.7m`). No product bytes changed in that spot-check.

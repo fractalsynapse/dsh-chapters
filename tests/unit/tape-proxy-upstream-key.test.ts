@@ -204,8 +204,10 @@ test('a remote distill target answers the reachability question, a dead one does
   const wide = http.createServer((_req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"data":[]}') })
   const widePort = await new Promise<number>((r) => wide.listen(0, '0.0.0.0', () => r((wide.address() as { port: number }).port)))
   const host = await nonLoopbackAddress()
-  const saved = { up: process.env.E2E_UPSTREAM, key: process.env.E2E_UPSTREAM_KEY, mode: process.env.E2E_MODEL }
+  const saved = { up: process.env.E2E_UPSTREAM, key: process.env.E2E_UPSTREAM_KEY, mode: process.env.E2E_MODEL, provider: process.env.E2E_PROVIDER }
   try {
+    // The harness provider short-circuits localModelUp() to true; this row probes the probe.
+    delete process.env.E2E_PROVIDER
     process.env.E2E_MODEL = 'record'
     // no quiet pass: without a non-loopback address the branch is UNCOVERED, and a row
     // that nods along is the row that lets the skip come back
@@ -235,7 +237,7 @@ test('a remote distill target answers the reachability question, a dead one does
     process.env.E2E_MODEL = 'replay'
     assert.equal(await localModelUp(), true, 'replay IS the model: reachability never enters it, or a tape miss becomes a skip')
   } finally {
-    for (const [k, v] of [['E2E_UPSTREAM', saved.up], ['E2E_UPSTREAM_KEY', saved.key], ['E2E_MODEL', saved.mode]] as const) {
+    for (const [k, v] of [['E2E_UPSTREAM', saved.up], ['E2E_UPSTREAM_KEY', saved.key], ['E2E_MODEL', saved.mode], ['E2E_PROVIDER', saved.provider]] as const) {
       if (v === undefined) delete process.env[k]; else process.env[k] = v
     }
     wide.closeAllConnections()
@@ -407,8 +409,9 @@ test('exhausted retries relay the throttle once, count it, and still record noth
  */
 test('the probe answers a question; the leg guard is what refuses to skip (#54 doctrine, kept honest)', async () => {
   const { localModelUp, requireModelForLeg } = await import('../e2e/session.ts')
-  const saved = { up: process.env.E2E_UPSTREAM, mode: process.env.E2E_MODEL, allow: process.env.E2E_ALLOW_SKIP }
+  const saved = { up: process.env.E2E_UPSTREAM, mode: process.env.E2E_MODEL, allow: process.env.E2E_ALLOW_SKIP, provider: process.env.E2E_PROVIDER }
   try {
+    delete process.env.E2E_PROVIDER
     process.env.E2E_MODEL = 'replay'
     assert.equal(await localModelUp(), true, 'replay IS the model, so it is always reachable')
     // A dead endpoint must be a plain `false` — no throw escaping the probe.

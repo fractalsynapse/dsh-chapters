@@ -528,3 +528,45 @@ test('#665: the state reply carries the session-goal line (human diagnostic; the
   assert.match(res.text ?? '', /session-goal: active rev 24/, 'the line the client parser reads')
   assert.match(res.text ?? '', /goal: no pending offer \(session goal: active rev 24 armed\)/, 'the human line rides beside it')
 })
+
+test('#852: an explicitly switched-off session reads as off, not as the old off->idle resting state', async () => {
+  const h = harness({
+    effective: () => ({ spec: 'p/m', source: 'config' }),
+    bar: {
+      read: async () => ({ status: 'off', text: '', turnSeq: null, error: '', at: '', intent: 'worker-step', goalRevision: null, autorun: 'disarmed', fired: 0, promptOff: true }),
+      peekRow: async () => null,
+      setAutorun: () => ({ autorun: 'disarmed', fired: 0 }),
+      disarmHuman: () => undefined, setOff: async () => undefined, setOn: async () => undefined,
+    },
+  })
+  const res = await h.run('state', AGENT)
+  assert.equal(res.kind, 'success')
+  assert.match(res.text ?? '', /^suggested next step: off/, 'the session Off is visible as off despite a defining model')
+  const neverServed = harness({
+    effective: () => ({ spec: 'p/m', source: 'config' }),
+    bar: {
+      read: async () => ({ status: 'off', text: '', turnSeq: null, error: '', at: '', intent: 'worker-step', goalRevision: null, autorun: 'disarmed', fired: 0 }),
+      peekRow: async () => null,
+      setAutorun: () => ({ autorun: 'disarmed', fired: 0 }),
+      disarmHuman: () => undefined, setOff: async () => undefined, setOn: async () => undefined,
+    },
+  })
+  assert.match((await neverServed.run('state', AGENT)).text ?? '', /^suggested next step: idle/, 'a never-served off row remains idle when a model is set')
+})
+
+test('#852: autorun off while the goal keeps the automatic authorization armed says so, instead of claiming it disarmed', async () => {
+  const h = harness({
+    effective: () => ({ spec: 'p/m', source: 'config' }),
+    bar: {
+      read: async () => ({ status: 'ready', text: 'x', turnSeq: 1, error: '', at: '', intent: 'worker-step', goalRevision: 1, autorun: 'armed', fired: 0 }),
+      peekRow: async () => null,
+      setAutorun: () => ({ autorun: 'armed', fired: 0 }),
+      disarmHuman: () => undefined, setOff: async () => undefined, setOn: async () => undefined,
+    },
+  })
+  const res = await h.run('autorun off', AGENT)
+  assert.equal(res.kind, 'success')
+  assert.match(res.text ?? '', /manual switch is OFF/, 'the manual switch was written')
+  assert.match(res.text ?? '', /goal is active and started and prompt suggestions are enabled/, 'and the reply explains why the effective state stays armed (#852)')
+  assert.match(res.text ?? '', /stop\/pause the goal or turn suggestions off for the session/, 'the way out is named')
+})

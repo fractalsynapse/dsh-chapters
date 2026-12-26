@@ -475,19 +475,20 @@ zero chapters. Close it with `childAutoArchive: false`.
 /chapters-prompt model clear                 # drop the override; falls back to `promptModel` ('' ⇒ off)
 /chapters-prompt on                          # per-session re-enable after the bar's ✕ (needs a model set; the model is the plane switch, this is the session one)
 /chapters-prompt off                         # disable for the WHOLE PLANE — clears the model for every session (#291 says so in its reply)
-/chapters-prompt off-session                 # the bar's ✕ verb: suggestions OFF for THIS session only, model kept (#291)
+/chapters-prompt off-session                 # the bar's ✕ verb: suggestions OFF for THIS session only, durably across its goal rounds and turns — model kept (#291/#852)
 /chapters-prompt state                       # the k:v heartbeat the client bar renders: status, model+source, autorun flag and rounds fired, turn, intent, goal revision, heartbeat, LIVE rounds cap
 /chapters-prompt run                         # the bar's Run button verb: submits THIS session's current offer as your turn (refuses a delivered/consumed one, #289; refuses while a turn is running — the loop never queues an injection mid-turn, #609)
 /chapters-prompt suggest                     # machine verb: the composer bar pulls this; ≤ one bounded call per turn boundary; writes the offer to the bar
-/chapters-prompt autorun on|off              # the loop: run each turn's offer automatically (arm/disarm are accepted aliases); `on` refuses with no model and says why; firing waits for turn boundaries — #609: an armed loop never queues mid-turn; #620: while armed, the loop TAKES every boundary from a goal's fixed round (fresh directives replace it until you disarm)
+/chapters-prompt autorun on|off              # the manual loop switch (arm/disarm are accepted aliases); `on` refuses with no model; firing waits for turn boundaries — #609: the loop never queues mid-turn. With a goal active+armed and prompt suggestions enabled the loop is automatically authorized for the goal's rounds (#852; Run/Autorun are hidden, Off is the session's escape) — the goal driver owns the boundary (#697/#700) and the pre-step override composes each round's prompt (#829)
 /chapters-prompt rounds [n | unlimited | show | clear]  # #505: the autorun round cap, live — the default is UNLIMITED; a goal-active run was never capped (#188); `clear` drops the override back to config
 ```
 
 All ten verbs ride the same settings spine as the model override: stored, plane-wide, survives
 restarts, and printed live by `state` with its source — never the file's stale number. The brakes
 against a runaway loop are structural and named: one round per offer, a **typed human prompt**
-disarms instantly (the loop's own `[auto]`-fired prompts do not — #532 fixed that self-disarm),
-`off` stops the door, and a goal-bound run answers to the goal's lifecycle (#188).
+clears the manual switch (the loop's own `[auto]`-fired prompts do not — #532 fixed that
+self-disarm), `off` stops the door, a session's **Off** is durable, and a goal-bound run answers to
+the goal's lifecycle (#188/#852).
 
 `suggest` is the client's door: it answers `{kind:'success', text:<one prompt>}` when a
 recommendation is current or computable, and refuses with the remedy (`off`, no route, model

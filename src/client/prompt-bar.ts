@@ -241,6 +241,52 @@ export function chipFor(goal: PromptSessionGoal | null, loopArmed: boolean): { w
   }
 }
 
+/**
+ * #852: the client-side mirror of the server's `goalDriverOwnsTheTurn` — the ONE predicate
+ * that hides Run/Autorun while a goal drives. It is a display consequence of the goal's
+ * state, never a firing decision: the server keeps the live goal read as the authority.
+ * Unknown activation is not guessed (the buttons stay visible, fail-safe).
+ */
+export function goalDrivesTurn(goal: PromptSessionGoal | null | undefined): boolean {
+  return goal !== null && goal !== undefined && goal.phase === 'active' && goal.activation === 'armed'
+}
+
+function parseGoalCell(cell: unknown): PromptSessionGoal | null | undefined {
+  if (cell === undefined) return undefined
+  if (cell === null) return null
+  const inner = (cell as { goal?: unknown }).goal ?? cell
+  const phase = String((inner as { phase?: unknown }).phase ?? '')
+  const revision = Number((inner as { revision?: unknown }).revision ?? -1)
+  if (phase === '' || !Number.isFinite(revision) || revision < 0) return undefined
+  const activation = (inner as { activation?: unknown }).activation
+  return { phase, revision, objective: String((inner as { objective?: unknown }).objective ?? ''),
+    ...(activation === 'armed' || activation === 'disarmed' ? { activation } : {}) }
+}
+
+/**
+ * #682/#697: resolve the goal the bar may render from its three sources — goal seat (SSE
+ * healthy) → LIST ROW cell (SSE dead, transcript channel) → folded field (pull replies).
+ * `undefined` at a step means that channel knows nothing. Seats and row cells omit the
+ * process-local activation, so when the chosen source lacks it, it is borrowed from the
+ * pushed record ONLY while phase+revision agree (a stale cell must never lend its
+ * activation across a re-cut). Exported so the chip and the #852 button-hiding gate read
+ * the SAME resolved goal.
+ */
+export function resolveSessionGoal(
+  seat: unknown,
+  rowCell: unknown,
+  folded: PromptSessionGoal | null | undefined,
+): PromptSessionGoal | null | undefined {
+  const seatGoal = parseGoalCell(seat)
+  const rowGoal = parseGoalCell(rowCell)
+  const baseGoal = seatGoal !== undefined ? seatGoal : rowGoal !== undefined ? rowGoal : folded
+  return baseGoal !== null && baseGoal !== undefined && baseGoal.activation === undefined
+    && folded !== null && folded !== undefined && folded.revision === baseGoal.revision
+    && folded.phase === baseGoal.phase
+    ? { ...baseGoal, ...(folded.activation === undefined ? {} : { activation: folded.activation }) }
+    : baseGoal
+}
+
 export function deriveRunning(status: unknown): boolean | undefined {
   if (status === undefined || status === null) return undefined
   if (typeof status === 'boolean') return status
@@ -354,5 +400,4 @@ export { PROMPT_PROJECTION_KEY }
  * autorun toggle and the off switch. The distinction the maintainer drew: commands a user runs
  * stay; commands a timer runs do not exist. */
 export const BAR_RUN_COMMAND = '/chapters-prompt run'
-
 

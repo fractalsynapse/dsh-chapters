@@ -58,15 +58,18 @@ test('#649 rider: the state readout names the offer binding and the session goal
 
 test('#665: the dock renders the pill beside the glyph with hover objective and the three host state tokens', () => {
   const dock = read('src/client/prompt-dock.ts')
+  const bar = read('src/client/prompt-bar.ts')
   assert.match(dock, /chipFor\(goalKnown \?\? null, state\.autorun === 'armed'\)/, 'render reads the PRECEDENCE *and* the actor flag (#696 — the chip names who drives)')
   assert.match(dock, /useProjectionHook\('goal'\)/, "#665b: the host's own goal seat is the primary source — immediate on /goal, the same value GoalBar renders")
-  assert.match(dock, /seatGoal !== undefined \? seatGoal : rowGoal !== undefined \? rowGoal : foldedGoal/, '#682 three-channel chain: seat -> row cell -> folded field; each undefined means only THAT channel is silent')
+  assert.match(dock, /resolveSessionGoal\(goalSeat, rowGoalCell, state\.sessionGoal\)/, '#852: the dock resolves the goal through the ONE pure helper shared by the chip and the button-hiding gate')
+  assert.match(bar, /seatGoal !== undefined \? seatGoal : rowGoal !== undefined \? rowGoal : folded/, '#682 three-channel chain: seat -> row cell -> folded field; each undefined means only THAT channel is silent')
   // #665c: the seat value nests the snapshot under .goal (measured host types); an unreadable
   // seat shape degrades to `undefined` = fall back to the folded field, never to a blank pill.
-  assert.match(dock, /\(cell as \{ goal\?: unknown \}\)\.goal \?\? cell/, 'unwrap the measured nested shape in ONE parser used by both seat and row cells (a flat cell still works)')
-  assert.match(dock, /if \(phase === '' \|\| !Number\.isFinite\(revision\) \|\| revision < 0\) return undefined/, 'an unparseable seat is UNKNOWN -> fallback, never invented (the witness caught the flat-read bug: pill silently absent on 0.2.71)')
+  assert.match(bar, /\(cell as \{ goal\?: unknown \}\)\.goal \?\? cell/, 'unwrap the measured nested shape in ONE parser used by both seat and row cells (a flat cell still works)')
+  assert.match(bar, /if \(phase === '' \|\| !Number\.isFinite\(revision\) \|\| revision < 0\) return undefined/, 'an unparseable seat is UNKNOWN -> fallback, never invented (the witness caught the flat-read bug: pill silently absent on 0.2.71)')
   assert.match(dock, /dsh-chapters_promptChip--\$\{chip\.tone\}/, 'tone class from the pure rule')
-  assert.match(dock, /foldedGoal\.revision === baseGoal\.revision/, '#697: seat/row cells omit activation by design — it is borrowed from the pushed record ONLY while both describe the same goal')
+  assert.match(bar, /folded\.revision === baseGoal\.revision/, '#697: seat/row cells omit activation by design — it is borrowed from the pushed record ONLY while both describe the same goal')
+  assert.match(dock, /goalDrivesTurn\(goalKnown\)/, '#852: the same resolved goal hides Run/Autorun while the goal drives')
   assert.match(dock, /Session goal \(rev .*\):\\n\$\{g\.objective\}/, 'hover carries the WHOLE objective (#188: the pill is layout, the title is the fact)')
   for (const tok of ['--dsw-alias-state-warn-primary)', '--dsw-alias-state-error-primary)', '--dsw-alias-state-success-primary)']) {
     assert.ok(dock.includes(tok), `CSS uses the host token ${tok} — measured in the installed theme, not invented`)
@@ -88,9 +91,10 @@ test('#682 listRowCell reads the measured byId shape and treats every miss as UN
 
 test('#682: the dock hydrates pushLive from the row cell and the goal precedence is seat -> row -> folded', () => {
   const dock = read('src/client/prompt-dock.ts')
+  const bar = read('src/client/prompt-bar.ts')
   assert.match(dock, /listRowCell\(props\.sessions, sessionId, PROMPT_PROJECTION_KEY\)/, 'the prompt cell is read at render (content-keyed effect below)')
   assert.match(dock, /rowKeyRef\.current = rkey\n\s+pushLiveRef\.current = true/, 'a row value flips pushLive — the floor never starts on an SSE-dead tab')
-  assert.match(dock, /seatGoal !== undefined \? seatGoal : rowGoal !== undefined \? rowGoal : foldedGoal/, 'three-channel precedence, each undefined meaning only THAT channel is silent')
+  assert.match(bar, /seatGoal !== undefined \? seatGoal : rowGoal !== undefined \? rowGoal : folded/, 'three-channel precedence, each undefined meaning only THAT channel is silent')
   const entry = read('src/client/index.ts')
   assert.match(entry, /sessions,\n\s*\}\),/, 'the entry injects the list store into the dock props')
 })
