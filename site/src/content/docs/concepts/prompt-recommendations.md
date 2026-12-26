@@ -18,11 +18,12 @@ call. No second boolean to drift against the first.
 
 A bar in the composer's dock stack — the same strip family that holds your todo list, an
 active goal, and queued requests — sitting under them all, immediately above the input. It
-has an icon, a status label, the suggested prompt, and three actions:
+has an icon, a status pill, the suggested prompt, and three actions:
 
-- **`Analyzing situation…`** while the second model is working, then **`Recommended Next
-  Step`** with the prompt in one line. The label is the state; you are never guessing whether
-  it is thinking or stuck.
+- **`Analyzing situation…`** while the second model is working, then the prompt itself in one
+  line with **no status label** — the offer is the state, and it takes the whole stretch between
+  the left status pill and the right-hand actions. While a turn is in flight the bar reads
+  **`Agent running…`**. You are never guessing whether it is thinking or stuck.
 - **The suggestion is a prompt for the model, pasted by you — never an instruction to you.**
   It must be a message the worker model in the session receives and can act on with its own
   tools: telling it to run tests, edit files, execute commands, investigate — all right. A
@@ -117,9 +118,9 @@ model defining the work, and you should know which mind suggested it.
 | *(nothing)* | no row at all | switched off: no model configured, or you pressed **Off** |
 | `idle` | "No suggestion yet — I will recommend one after your next turn" | enabled, and there is no completed turn to read yet |
 | `analyzing` | "Analyzing the session…" | a generation is running for the current turn |
-| `ready` | **Recommended Next Step** + the prompt | an offer is on screen, yours to run or ignore |
+| `ready` | the prompt, with no status label | an offer is on screen, yours to run or ignore |
 | `failed` | the reason, in red | the call did not work — the bar keeps the last offer rather than pretending. Since #583 the reason is the HOST'S OWN WORDS (`host llm.stream failed: …`) whenever the stream carried one: 'the call completed with no text blocks' is now reserved for completions that genuinely had no text. While autorun is armed, a failure re-decides on the drains' own ladder — 60s, 3m, 9m — and an armed loop that still cannot reach the model says `OFFER STALLED` once, loudly, instead of waiting in silence |
-| `running` (a wire state since #620; also a local overlay) | "Agent is running — a fresh suggestion arrives shortly" — at a goal round generation begins at the ROUND START (#709) and the pre-step override composes the round's prompt (#829), otherwise when it ends | a turn is in flight (from Run, autorun, or your own prompt): the previous offer is cleared and the bar collapsed, because acting on a stale offer is how a bar lies (#282) |
+| `running` (a wire state since #620; also a local overlay) | "Agent running…" — at a goal round generation begins at the ROUND START (#709) and the pre-step override composes the round's prompt (#829), otherwise when it ends | a turn is in flight (from Run, autorun, or your own prompt): the previous offer is cleared and the bar collapsed, because acting on a stale offer is how a bar lies (#282) |
 
 `idle` exists because an earlier build collapsed "enabled but nothing to say yet" into `off`, and the bar
 rendered nothing while the feature was in fact working. A disabled feature and a waiting one must not look
@@ -228,8 +229,8 @@ inside that split rather than around it:
   The recommending model prefixes such a step with `GOAL:` — only when an
   ACTIVE goal actually governs the session (#300: with no active goal the prefix is never legal, not even
   for "close out this release cycle"-flavored wording) — and the bar carries the fact in its one message
-  slot: the row's label reads **`Goal edit — run it yourself`** in place of `Recommended Next Step`, and
-  **Run** stays enabled: your keystroke is exactly what makes it legitimate. (The badge used to be a SECOND
+  slot: the row's label reads **`Goal edit — run it yourself`** (ordinary ready offers carry no label),
+  and **Run** stays enabled: your keystroke is exactly what makes it legitimate. (The badge used to be a SECOND
   message beside the label; it overflowed the row and clipped the composer — the dock has room for one
   sentence, and this one earns the slot.) The prefix is stripped before the text reaches anyone, so the
   worker never sees scaffolding.
