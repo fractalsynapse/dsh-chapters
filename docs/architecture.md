@@ -307,6 +307,23 @@ what the archive claimed. Note also that integrity checks pass over this: chapte
 artifact hashes were verified consistent, **of the stub**. Internal consistency is not fidelity to
 the log, and #334 is why the two must be asserted separately.
 
+### Amendment (user-directed, 2026-12-26): inspection answers are not spill candidates
+
+The arrival-time artifact floor exists to keep a result that cannot fit out of the model's way; it
+must not turn the tools that inspect the archive into another retrieval puzzle. The contract now:
+
+- an ordinary oversized result still becomes one content-addressed blob and one reference stub, but
+  the stub carries a bounded, credential-redacted preview of at most the first three non-empty lines
+  and 240 characters, and names a workspace-relative path that ordinary `read`/`grep` can open;
+- the read-only chapter inspection doors — `chapters_artifact`, `chapters_list`, `chapters_search`,
+  `chapters_segment`, and `chapters_rules` — are never arrival-stubbed; their own bounds remain the
+  limit on what they answer;
+- `chapters_artifact` accepts the workspace-relative path, the store-relative `artifacts/…` path, or
+  the bare sha256, and resolves store-root arrival blobs, session-tree chapter blobs, and the pool
+  mirror alike;
+- ordinary tools, including a normal oversized `read`, remain subject to the arrival floor. The
+  preview adds no live-context gauge (#330).
+
 ### Amendment (user-directed, 2026-09-19, APPROVED, **landed**): the plot note across in-place compaction
 
 > Shipped: the forward path is the preset persona suffix (the agent is told to end substantive turns
