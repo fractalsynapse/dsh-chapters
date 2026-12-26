@@ -998,7 +998,7 @@ rules, `hooks:` observables, `remote.commands.execute` as the only plugin-reacha
 | `text` | server | the suggestion, verbatim, never truncated (`promptMaxChars` is a **refusal** cap) |
 | `turnSeq` | server | the `turn/end` seq the suggestion was generated **for** — the identity of an offer |
 | `autorun` | **server, process-local** (exactly like the goal's `activation`) | `armed` \| `disarmed` — the **effective** state: manual armed OR the automatic authorization of #852 (prompt suggestions enabled for this session and a live active+armed goal) |
-| `promptOff` | server, persisted per session (row field) | `true` \| absent — the durable session-scoped **Off** (#852); it stops generation/composition for that session across goal rounds and is cleared by `/chapters-prompt on` or setting a model for the session |
+| `promptOff` | server, persisted per session (row field) | `true` \| absent — the durable session-scoped **Off** (#852); it stops generation/composition for that session across goal rounds and across a plugin restart, and is cleared by `/chapters-prompt on` or setting a model for the session |
 | `expanded` | client, per-mount | `false` collapsed one line · `true` full text shown |
 
 The durable pair (`status`, `turnSeq`) is the server's one-generation-per-turn key; the process-local pair
@@ -1057,9 +1057,9 @@ open on a 1024px viewport: every action stays inside the bar and the prompt span
    cleared, the buttons are shown again. A typed human prompt clears the manual switch; it does not
    revoke the automatic authorization while the goal is still driving.
 5. **Off** → server `status: 'off'` plus the durable session row field `promptOff: true` (#852);
-   generation and the goal-round composition stop for this session across its goal rounds and turns, the
-   row disappears / stays hidden, and the configured model is kept so turning it back on is one action
-   (`/chapters-prompt on`, or set a model for the session).
+   generation and the goal-round composition stop for this session across its goal rounds and turns and
+   across a plugin restart, the row disappears / stays hidden, and the configured model is kept so turning
+   it back on is one action (`/chapters-prompt on`, or set a model for the session).
 
 ### Goal composition (per the maintainer's spec, which corrects my first plan)
 Autorun **runs alongside** an active goal — it does not stand aside. The suggested prompt is always generated

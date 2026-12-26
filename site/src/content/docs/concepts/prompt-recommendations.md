@@ -346,6 +346,8 @@ dsh-chapters is zero-inference (rendered from the log, indexed without a model).
 - **Never across a restart armed.** Like the goal loop, autorun is process-local: it starts
   disarmed, and a restart cannot resurrect it. An unattended loop is impossible by
   construction, not by promise.
+- **Off stays off across a restart.** The session-scoped **Off** is a durable row fact, not a
+  process-local switch: a cold boot hydrates it, and the goal auto-arm path cannot override it.
 - **Never eager.** Headless and subagent sessions have no composer, so they neither show the
   bar nor pay for it.
 
@@ -408,7 +410,9 @@ Off hiding the bar) are asserted by the tape-backed `prompt` and `prompt-off` le
 suggestion text in that corpus was written by a REAL model: the 2026-10-30 re-record ran the leg
 against the live provider with the browser asserting, and the committed tape entry decodes to the
 real completion. The goal/suggestion interplay runs live-only (`prompt-goal-live`, real provider,
-wall-clock bound) because an armed goal has no tape-able rest state. `/chapters-models` — the
+wall-clock bound) because an armed goal has no tape-able rest state; the process-level J5
+prompt-Off restart is covered live-only by `prompt-goal-restart-live` (its own boot, a real host
+restart over the same home; the goal auto-arm path cannot override the hydrated Off). `/chapters-models` — the
 discovery surface for the setting this page's feature rides — is proven live by
 `model-activities-live` (#175): an identifier the command prints is passed to a setter and echoed
 back as the stored override. The live legs are absent from the model-free acceptance job by
