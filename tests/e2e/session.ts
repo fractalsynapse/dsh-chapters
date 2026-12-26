@@ -179,6 +179,10 @@ export async function dismissTestingNotice(page: Page): Promise<void> {
         const ack = buttons.find((b) => /^continue$/i.test((b.textContent ?? '').trim()))
           ?? buttons.find((b) => /^(got it|i understand|acknowledge|dismiss|ok)$/i.test((b.textContent ?? '').trim()))
           ?? buttons.find((b) => /^close$/i.test((b.textContent ?? '').trim()) && (b.getAttribute('aria-label') ?? '').toLowerCase().includes('notice'))
+          // The host's account onboarding ("Get started") is a focus trap too, shown on a fresh
+          // home with a live provider route; its Close control is labelled only "Close". Close
+          // any dialog by its own sanctioned close control when no notice acknowledgement matched.
+          ?? buttons.find((b) => /^close$/i.test((b.getAttribute('aria-label') ?? '').trim()) || /^close$/i.test((b.textContent ?? '').trim()))
         if (ack !== undefined) { (ack as HTMLButtonElement).click(); return true }
       }
       return false

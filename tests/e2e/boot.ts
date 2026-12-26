@@ -640,7 +640,10 @@ export async function bootE2eServer(port: number, pins: Pins): Promise<BootHandl
         // the host needs the field present. A regime is therefore a NUMBER inside a block that is always there,
         // not a toggle that deletes a required field.
       }
-      p = p.replace(/contextWindow: \d+/g, `contextWindow: ${PINNED_CONTEXT_WINDOW}`).replace(/maxTokens: \d+/g, 'maxTokens: 15000')
+      // 0 means the live mode's real window (see PINNED_CONTEXT_WINDOW): never write 0, which
+      // the host's provider validation rejects and which silently unloads the whole route.
+      p = (PINNED_CONTEXT_WINDOW > 0 ? p.replace(/contextWindow: \d+/g, `contextWindow: ${PINNED_CONTEXT_WINDOW}`) : p)
+        .replace(/maxTokens: \d+/g, 'maxTokens: 15000')
       if (proxy !== null) p = p.replace(/baseURL: \S+\/v1/, `baseURL: ${proxy.url}`)
       // #61 item 8: THIS boot's chapters go to this port's home, never to the repo's store root.
       p = applyRigPluginPatch(p, { storeRoot: rigStoreRoot(port), ...(pins.promptModel !== undefined ? { promptModel: pins.promptModel } : {}) })
@@ -698,9 +701,24 @@ export async function bootE2eServer(port: number, pins: Pins): Promise<BootHandl
   const liveSettings = path.join(E2E_HOME, 'settings.yaml')
   if (fs.existsSync(liveSettings)) {
     const s = fs.readFileSync(liveSettings, 'utf8')
-    let y = s
-      .replace(/contextWindow: \d+/g, `contextWindow: ${PINNED_CONTEXT_WINDOW}`)
+    let y = (PINNED_CONTEXT_WINDOW > 0 ? s.replace(/contextWindow: \d+/g, `contextWindow: ${PINNED_CONTEXT_WINDOW}`) : s)
       .replace(/maxTokens: \d+/g, 'maxTokens: 15000')
+    // #414/#852: the settings row `agent-default-model` overrides the profile's row, and the
+    // tracked settings seed points it at the fixture `local` route. A live harness boot has no
+    // proxy to translate that route, so without this alignment the host answers NO_ADAPTER for
+    // provider "local" even though the profile was aligned correctly (measured on the live
+    // prompt-goal-live run). Only the live/harness profile mode changes it; tape modes keep the
+    // fixture route so composed bytes stay identical to the corpus.
+    if (harnessRoute !== null && (process.env.E2E_HARNESS_PROFILE === '1' || modelMode === 'live')) {
+      y = y.replace(/(^agent-default-model:\n(?:[ \t]+[^\n]*\n)*)/m, (block) => block
+        .replace(/^(\s+provider:).*$/m, `$1 ${harnessRoute.route.id}`)
+        .replace(/^(\s+model:).*$/m, `$1 ${harnessRoute.route.model}`)
+        // The tracked settings seed pins reasoningEffort=medium for the fixture model; the
+        // ambient route's models may not support that effort (measured: deepseek-v4.1-flash-1214
+        // answers UNSUPPORTED_REASONING_EFFORT). The ambient profile's default-model row has no
+        // such pin, so dropping it here restores the route model's own default.
+        .replace(/^[ \t]+reasoningEffort:.*\n?/m, ''))
+    }
     if (proxy !== null) y = y.replace(/baseURL: \S+\/v1/, `baseURL: ${proxy.url}`)
     fs.writeFileSync(liveSettings, y)
   }
