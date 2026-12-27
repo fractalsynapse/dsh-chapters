@@ -1,0 +1,50 @@
+name: Repository hygiene
+
+# #877: daily task-branch cleanup and nightly-refresh consolidation. The always-preserve
+# allowlist is explicit here; scripts/repo-hygiene.mjs also preserves every open PR head and the
+# rolling nightly branch (the branch named by the newest open nightly-refresh handoff).
+# Manual dispatch defaults to a dry run; the schedule applies. GitHub only registers scheduled
+# workflows from the default branch, so this activates after the workflow reaches main.
+on:
+  schedule:
+    - cron: '43 5 * * *'   # daily, off the :00 scrum and after the 04:17 host-matrix sweep
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: 'Delete closed/merged task branches and close superseded nightly handoffs (default: dry run)'
+        type: boolean
+        required: false
+        default: false
+
+concurrency:
+  group: repo-hygiene
+  cancel-in-progress: false
+
+jobs:
+  hygiene:
+    name: clean task branches and nightly handoffs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write   # delete merged/closed task branches
+      pull-requests: read
+      issues: write     # close superseded nightly-refresh handoffs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: ensure release-hygiene labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh label create release --repo "$GITHUB_REPOSITORY" --color 0e8a16 --description "Release tracking issue, release PR, or release-hygiene work" --force
+          gh label create needs-live-proof --repo "$GITHUB_REPOSITORY" --color d93f0b --description "Needs installed or live proof before closure" --force
+          gh label create nightly-refresh --repo "$GITHUB_REPOSITORY" --color 1d76db --description "Nightly host-matrix refresh handoff" --force
+          gh label create stale --repo "$GITHUB_REPOSITORY" --color cfd3d7 --description "Stale or superseded; candidate for cleanup" --force
+      - name: clean task branches and nightly handoffs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HYGIENE_APPLY: ${{ github.event_name == 'schedule' || inputs.apply == true }}
+          HYGIENE_ALLOWLIST: main,staging,gh-pages
+        run: node scripts/repo-hygiene.mjs
