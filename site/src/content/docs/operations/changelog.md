@@ -8,6 +8,28 @@ Releases publish automatically from a bare-semver tag. Since **#261** the publis
 
 **And one dead VERSION, distinct from the dead tags: 0.2.20** reached the registry via a manual `npm publish` from a stale working tree — manifest `0.2.20`, bundled `lib/version.js` still `0.2.18`. Versions, like tags, are forever; it is deprecated, and the release workflow now verifies every published tarball agrees with its tag before the run may pass, while `prepublishOnly: npm run build` makes the stale-tree failure mode unreachable locally. **Three dead tags, for the record: 0.2.17** (cut mid-migration; the old trusted-publisher binding 404'd it), **0.2.18** (token fix landed, the PUT became authorized — the transparency log then rejected its own earlier entry, which no re-run of the same commit escapes), and **0.2.19** (nothing reached the registry at all: a plain-scalar colon in the release workflow's own text poisoned GitHub's parse — zero jobs. The class is now gated: every CI run parses every workflow file as its first step, because a landmine that only explodes on a tag trigger costs one discovery per number). Pushed tags are immutable; each names its commit forever and the ship steps around them. 0.1.0, the one manual ship, predates attestation.
 
+### 0.2.95 — 2026-12-27 · artifact previews, readable archive index and decline diagnostics (#861, #862, #867, #869)
+
+Fix release combining artifact-access recovery and compaction archive truthfulness.
+
+- **Bounded artifact previews and routable references.** An oversized result's arrival stub now
+  carries a bounded preview of the first three non-empty lines and a workspace-relative path that
+  ordinary `read`/`grep` can open, while preserving the content-addressed blob. The chapter
+  inspection doors (`chapters_artifact`, `chapters_list`, `chapters_search`, `chapters_segment`,
+  `chapters_rules`) are exempt from arrival stubbing, and `chapters_artifact` accepts the
+  workspace-relative path, the store-relative `artifacts/…` path, or the bare sha256. (#861)
+- **Readable archive index and coverage-safe finalization.** Compaction composition derives its
+  span from the minimum through maximum reconstructed sequence, in ascending sequence order. Prior
+  TOC bullets are filtered to chapter files that are actually readable from the workspace, and
+  finalization absorbs leading and trailing shadowed sequences into the first and last planned
+  chapter while still refusing an interior uncovered sequence. (#862)
+- **Attributable decline diagnostics.** The engine's over-trigger `relief declined` diagnostics
+  line now names the session, so a shared sink can attribute the refusal. (#867)
+- **Coverage.** The `heavy` live leg is pressure-mechanics only; its end-marker fixture sits inside
+  the read tool's capped third page, and healthy continuation after pressure is owned by the
+  `compose` leg's `STILL-HERE` probe. The remaining tool-description wording and full prompt-corpus
+  follow-up is tracked in #865. No live `.dsh-chapters` store migration is required.
+
 ### 0.2.94 — 2026-12-26 · goal-active prompt autorun, durable session Off, compact bar and recent-history director input (#848, #850, #852)
 
 Feature release combining the compact Suggested Next Step bar, goal-active prompt autorun with
