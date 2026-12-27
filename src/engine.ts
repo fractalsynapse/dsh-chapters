@@ -1262,6 +1262,7 @@ export class ChaptersCompactionEngine extends BasicCompactionEngine {
       const triggerTokens = Math.floor(window * ratio)
       if (surface <= triggerTokens) return
       const session = agent.session as unknown as ArrivalSessionShim & { surface: { nodes: number[] } }
+      const sessionId = (agent.session as { id?: string } | undefined)?.id ?? '?'
       let oversized = 0
       let biggest = 0
       for (const seq of session.surface.nodes) {
@@ -1272,7 +1273,7 @@ export class ChaptersCompactionEngine extends BasicCompactionEngine {
         if (est > triggerTokens) oversized += 1
       }
       diagnosticWarn(this.ctx.logger, 'realm:engine:decline',
-        `relief declined while the surface is over the trigger (surface=${String(surface)} trigger=${String(triggerTokens)} window=${String(window)} ratio=${String(ratio)}): no safe range to compact, and ${String(oversized)} inline tool/result node(s) individually exceed the trigger (largest ${String(biggest)} tok). Context relief needs the arrival floor below that node size — toolResultArtifactTokens is the operator switch, and the archive keeps every byte either way.`)
+        `relief declined while the surface is over the trigger (session=${String(sessionId)} surface=${String(surface)} trigger=${String(triggerTokens)} window=${String(window)} ratio=${String(ratio)}): no safe range to compact, and ${String(oversized)} inline tool/result node(s) individually exceed the trigger (largest ${String(biggest)} tok). Context relief needs the arrival floor below that node size — toolResultArtifactTokens is the operator switch, and the archive keeps every byte either way.`)
     } catch { /* a report must never become the reason compaction failed */ }
   }
 
