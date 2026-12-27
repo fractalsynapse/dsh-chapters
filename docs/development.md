@@ -1202,3 +1202,35 @@ Design rules, each earned:
 The support BOUNDARY (oldest passing / newest failing version and the seam at each failure) is
 recorded in `docs/verify.md` per sweep run; the registry list re-bases nightly, so the claim
 cannot go stale the way a typed version list does.
+
+## Repository hygiene
+
+Long-lived branches are `main`, `staging`, and (when present) `gh-pages`. Every other branch is
+task-owned. A task branch is deleted after its PR is merged or closed; an active PR head is never
+deleted. Release candidates are prepared on task branches from `staging`; release PRs merge to
+`main`, and the release process then syncs `main` back to `staging`.
+
+**Release-PR closing keywords.** A release PR from `staging` to `main` uses `Closes #N` for every
+issue that the release completes. It uses non-closing `Refs #N` for the release issue and for any
+issue whose acceptance still needs installed or live proof. GitHub only auto-closes issues for
+closing references merged into the default branch, so PRs targeting `staging` must not use closing
+keywords. This rule is also in [the release skill](../.dsh/skills/dsh-release/SKILL.md).
+
+**Labels.** Release issues and release PRs use `release`. Issues left open for installed or live
+proof use `needs-live-proof`. Nightly host-matrix handoff issues use `nightly-refresh`. The
+`stale` label marks superseded or inactive work selected for cleanup.
+
+**Allowlisted cleanup workflow.** `.github/workflows/repo-hygiene.yml` runs daily and can be
+dispatched manually. Manual dispatch defaults to a dry run (`apply: false`); the schedule applies.
+It preserves the allowlist from `HYGIENE_ALLOWLIST` (`main,staging,gh-pages`), every open PR head,
+and the rolling nightly branch (the branch named by the newest open `nightly-refresh` handoff,
+falling back to the newest `chore/refresh-*` branch). A task branch is deleted only when its latest
+PR is merged or closed and the branch tip still equals that PR head; no-PR branches and branches
+whose tip moved after their PR are retained for review. The workflow ensures the four
+release-hygiene labels and closes older nightly-refresh issues as not planned while keeping the
+rolling handoff. `host-matrix.yml` labels its handoff issues `nightly-refresh`.
+
+**Activation.** GitHub registers scheduled workflows only from the default branch, so the hygiene
+schedule activates once the workflow reaches `main` in a release. Its allowlist and cleanup
+behavior are covered by `tests/unit/repo-hygiene.test.ts`; the workflow and label definitions are
+part of the change that introduced them (#877).
