@@ -296,6 +296,21 @@ test('artifact: toc/search/read over a real file; unknown path and action refuse
   } finally { w.dispose() }
 })
 
+test('artifact description names workspace-relative, store-relative and bare sha256 references', () => {
+  const w = world()
+  try {
+    const descriptions = [
+      w.built.chaptersArtifact.description,
+      (w.built.chaptersArtifact.parameters as { properties?: { path?: { description?: string } } }).properties?.path?.description ?? '',
+    ]
+    for (const text of descriptions) {
+      assert.match(text, /workspace-relative path/, 'names the workspace-relative path form')
+      assert.match(text, /store-relative artifacts\/<xx>\/<sha>\.txt path/, 'names the store-relative artifacts path form')
+      assert.match(text, /bare sha256|64-hex bare sha256/, 'names the bare sha256 form')
+    }
+  } finally { w.dispose() }
+})
+
 // ------------------------------------------------------------------ rules refusal
 
 test('notice rules overflow refuses the fork with numbers — the notice never clips', async () => {

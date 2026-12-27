@@ -1003,9 +1003,11 @@ export function buildChaptersTools(
       'Query a stored artifact (a large tool result or arrival-stored document the archive keeps as a file) '
       + 'WITHOUT loading it whole: action "toc" = heading map with line numbers (structured/markdown files), '
       + '"search" = query (regex or phrase) → small matched blocks with line numbers, "read" = exact line range. '
-      + 'path accepts the artifacts/… path or the bare sha256 from the reference line.',
+      + 'path accepts a workspace-relative path (for example .dsh-chapters/<session>/artifacts/<xx>/<sha>.txt), '
+      + 'a store-relative artifacts/<xx>/<sha>.txt path, or the bare sha256 from the reference line; '
+      + 'a bare sha256 resolves to the content-addressed artifact.',
     parameters: {
-      path: { type: 'string', required: true, description: 'Artifact reference from the stub: artifacts/<xx>/<sha>.txt path or the 64-hex sha.' },
+      path: { type: 'string', required: true, description: 'Artifact reference from the stub: workspace-relative path such as .dsh-chapters/<session>/artifacts/<xx>/<sha>.txt, store-relative artifacts/<xx>/<sha>.txt path, or the 64-hex bare sha256 (resolved to artifacts/<xx>/<sha>.txt).' },
       action: { type: 'string', required: true, description: 'One of: toc | search | read.' },
       query: { type: 'string', description: 'Required for search: regex or literal phrase (case-insensitive).' },
       offset: { type: 'number', description: 'read: first line (1-based). Default 1.' },
