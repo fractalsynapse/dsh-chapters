@@ -70,15 +70,12 @@ async function paged(path, params = {}) {
 }
 
 function branchFromIssue(issue) {
-  const match = `${issue.title || ''}\n${issue.body || ''}`.match(NIGHTLY_BRANCH_RE)
+  const match = `${String(issue.title)}\n${String(issue.body)}`.match(NIGHTLY_BRANCH_RE)
   return match ? match[0] : null
 }
 
 function isNightlyIssue(issue) {
-  return (
-    (issue.labels || []).some((label) => label.name === NIGHTLY_LABEL) ||
-    String(issue.title || '').startsWith(NIGHTLY_TITLE_PREFIX)
-  )
+  return issue.labels.some((label) => label.name === NIGHTLY_LABEL) || issue.title.startsWith(NIGHTLY_TITLE_PREFIX)
 }
 
 function refPath(branch) {
@@ -86,7 +83,7 @@ function refPath(branch) {
 }
 
 function newestFirst(a, b) {
-  return Date.parse(b.created_at || '') - Date.parse(a.created_at || '') || (b.number || 0) - (a.number || 0)
+  return Date.parse(b.created_at) - Date.parse(a.created_at) || b.number - a.number
 }
 
 const branches = await paged(`${repoPath}/branches`)
@@ -115,7 +112,6 @@ const rollingBranch =
 const latestPullByBranch = new Map()
 for (const pull of [...closedPulls, ...openPulls]) {
   const branch = pull.head?.ref
-  if (!branch) continue
   const previous = latestPullByBranch.get(branch)
   if (!previous || pull.number > previous.number) latestPullByBranch.set(branch, pull)
 }
@@ -148,7 +144,6 @@ for (const branch of branches) {
     skipped.push(`${branch.name}: no PR; retained for review`)
     continue
   }
-  if (pull.state !== 'closed') continue
   if (pull.head?.sha !== branch.commit?.sha) {
     skipped.push(`${branch.name}: tip differs from PR #${pull.number} head; retained for review`)
     continue
@@ -162,13 +157,13 @@ for (const branch of branches) {
 for (const branch of branches) {
   if (branch.name === rollingBranch || !NIGHTLY_BRANCH_PREFIX_RE.test(branch.name)) continue
   if (preservedReason(branch)) continue
-  planDelete(branch, `superseded nightly branch (rolling is ${rollingBranch || 'none'})`)
+  planDelete(branch, 'superseded nightly branch')
 }
 
 const supersededNightly = nightlyIssues.slice(1)
 if (supersededNightly.length) {
   summary.push(
-    `${rollingIssue ? `keeping #${rollingIssue.number} as the rolling nightly handoff; ` : ''}` +
+    `keeping #${rollingIssue.number} as the rolling nightly handoff; ` +
       `${apply ? 'closing' : 'would close'} ${supersededNightly.length} older nightly handoff(s)`,
   )
 }
@@ -178,7 +173,7 @@ if (allowlist.size) summary.push(`always preserved: ${[...allowlist].join(', ')}
 for (const issue of supersededNightly) {
   const comment =
     `Superseded by the current nightly refresh handoff` +
-    `${rollingIssue ? ` #${rollingIssue.number}` : ''}. ` +
+    ` #${rollingIssue.number}. ` +
     'Closing this stale handoff during repository hygiene; its generated branch is removed when present.'
   if (apply) {
     await api(`${repoPath}/issues/${issue.number}/comments`, { method: 'POST', body: { body: comment } })
