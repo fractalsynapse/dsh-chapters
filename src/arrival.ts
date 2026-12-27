@@ -14,6 +14,7 @@
 import { artifactPath, sha256 } from './render.ts'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { DEFAULT_REDACTIONS, redactText } from './redact.ts'
 import { resolveStoreRoot } from './store.ts'
 
 export interface ArrivalSessionShim {
@@ -23,6 +24,37 @@ export interface ArrivalSessionShim {
 }
 
 export const ARRIVAL_MARKER = '[dsh:artifact'
+
+/**
+ * Query answers are the payload the caller reached for; economizing them is a
+ * cycle, not context relief. The tool already bounds its own output per action,
+ * so these inspection doors never enter the arrival spill.
+ */
+const INSPECTION_TOOLS: ReadonlySet<string> = new Set([
+  'chapters_artifact',
+  'chapters_list',
+  'chapters_search',
+  'chapters_segment',
+  'chapters_rules',
+])
+const PREVIEW_LINES = 3
+const PREVIEW_CHARS = 240
+
+/** A bounded, credential-redacted view of the blob, not another copy of it. */
+function previewOf(text: string): string {
+  const redacted = redactText(text, DEFAULT_REDACTIONS).text
+  const lines = redacted.split('\n').map((line) => line.trim()).filter((line) => line.length > 0).slice(0, PREVIEW_LINES)
+  let preview = lines.join(' · ')
+  if (preview.length > PREVIEW_CHARS) preview = preview.slice(0, PREVIEW_CHARS - 1).trimEnd() + '…'
+  return preview
+}
+
+/** Workspace-relative when the store lives inside the workspace; otherwise undefined. */
+function workspaceReadPath(cwd: string, abs: string): string | undefined {
+  const rel = path.relative(path.resolve(cwd), path.resolve(abs))
+  if (rel === '' || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return undefined
+  return rel.split(path.sep).join('/')
+}
 
 export interface ArrivalOpts {
   cwd: string
@@ -55,11 +87,11 @@ export async function applyArrivalStubs(session: ArrivalSessionShim, opts: Arriv
     const d = ev.data as { callId?: unknown, name?: unknown } | undefined
     if (typeof d?.callId === 'string' && typeof d?.name === 'string') nameByCall.set(d.callId, d.name)
   }
-  const isArtifactAnswer = (message: Record<string, unknown>): boolean => {
+  const isInspectionAnswer = (message: Record<string, unknown>): boolean => {
     const src = message.source as { callId?: unknown } | undefined
     const wrappers = Array.isArray(message.content) ? message.content as { toolCallId?: unknown }[] : []
     const ids: unknown[] = [src?.callId, message.toolCallId, ...wrappers.map((w) => w?.toolCallId)]
-    return ids.some((id) => typeof id === 'string' && nameByCall.get(id) === 'chapters_artifact')
+    return ids.some((id) => typeof id === 'string' && INSPECTION_TOOLS.has(nameByCall.get(id) ?? ''))
   }
   for (const seq of [...session.surface.nodes]) {
     const event = session.eventAt(seq)
@@ -92,7 +124,7 @@ export async function applyArrivalStubs(session: ArrivalSessionShim, opts: Arriv
       : typeof w.text === 'string' ? w.text : ''
     const text = carriers.map(textOf).join('')
     if (text.length === 0 || text.includes(ARRIVAL_MARKER)) continue
-    if (isArtifactAnswer(data.message)) continue // #131 — a pointer to a pointer is not relief
+    if (isInspectionAnswer(data.message)) continue // #131 + #861 — a pointer to a pointer is not relief
     const tokens = opts.estimate(data.message)
     if (tokens < opts.floorTokens) continue
     const hash = sha256(text)
@@ -112,7 +144,19 @@ export async function applyArrivalStubs(session: ArrivalSessionShim, opts: Arriv
     // most-seen fuel-gauge string on the surface, stamped at every large result. The KB
     // figure is a property of the FILE (deciding to reload it); the token count of the
     // session was never the model's to read.
-    const stub = `${ARRIVAL_MARKER} ${hash.slice(0, 12)}] ${kb(text.length)} stored at ${rel} — query it with chapters_artifact (path '${rel}' or the sha): action 'toc' for the heading map with line numbers, 'search' for term hits as small blocks, 'read' for exact line ranges. The file holds the complete text; nothing else repeats it, and re-running the original tool only regenerates it.`
+    // #861: the printed reference must be routable by the ordinary read/grep
+    // tools without a second tool. The store-relative form remains the fallback
+    // when the store is outside the workspace.
+    const readPath = workspaceReadPath(opts.cwd, abs)
+    const shownPath = readPath ?? rel
+    const preview = previewOf(text)
+    const previewText = preview.length > 0
+      ? ` — preview (first ${String(PREVIEW_LINES)} non-empty lines, up to ${String(PREVIEW_CHARS)} chars): ${preview}`
+      : ''
+    const queryLine = readPath !== undefined
+      ? `readable at ${readPath} with read/grep, or query it with chapters_artifact (path '${readPath}' or the sha)`
+      : `query it with chapters_artifact (path '${rel}' or the sha)`
+    const stub = `${ARRIVAL_MARKER} ${hash.slice(0, 12)}] ${kb(text.length)} stored at ${shownPath}${previewText} — ${queryLine}: action 'toc' for the heading map with line numbers, 'search' for term hits as small blocks, 'read' for exact line ranges. The file holds the complete text; nothing else repeats it, and re-running the original tool only regenerates it.`
     // the stub goes back in the shape it arrived: nested wrappers keep their `content` blocks,
     // flattened v4 blocks keep their own `text` and their `type: 'text'` — a replacement that
     // changed the block type would be a new shape assumption on the read side.

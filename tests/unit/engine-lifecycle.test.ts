@@ -559,6 +559,7 @@ test('a declined relief while over the trigger is reported with its numbers (#78
       `an over-trigger decline must be reported with its numbers, got: ${sink.slice(0, 320)}`)
     assert.match(warn[0]!, /trigger=16000/, 'naming the trigger it was measured against')
     assert.match(warn[0]!, /window=32000/, 'and the window that produced it')
+    assert.match(warn[0]!, /session=s-decline/, 'attributing the shared-sink decline to its session')
     assert.match(warn[0]!, /tool\/result node|no safe range/, 'and the shape of the cause, not just the fact')
     assert.match(warn[0]!, /toolResultArtifactTokens/, 'pointing at the operator switch that fixes it')
   } finally {

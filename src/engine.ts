@@ -32,7 +32,7 @@ import z from '@deepseek-ai/schemastery'
 import {
   assertReservationMatchesPlan,
   CHAPTERS_PROVIDER, DETERMINISTIC_MODEL, buildFinalizedChapter, buildFinalizedChapters,
-  findOpenCompactionId, planSummarize, reconstructShadowedSeqs, scanChaptersSummaries,
+  extractCheckpointBlocks, findOpenCompactionId, parseTocState, planSummarize, reconstructShadowedSeqs, scanChaptersSummaries,
   scanAndFinalize,
   type EngineConfig, type EngineSession, type SummarizeInputLike, type SummarizeResultLike,
 } from './engine-core.ts'
@@ -974,6 +974,30 @@ export class ChaptersCompactionEngine extends BasicCompactionEngine {
       this.#diagnostic(`dsh-chapters: rule carriage skipped (${String(error)}) — the archive still holds every rule`)
     }
 
+    // #862: prior TOC bullets are citations, not facts. A chapter that is not
+    // readable from the workspace must not be carried into the next checkpoint's
+    // "Chapter archive: N" count and index. Verify against the files now, before
+    // the plan is composed and the count is frozen.
+    const priorBullets = parseTocState(extractCheckpointBlocks(input.messages)).bullets
+    const readablePriorPaths = new Set<string>()
+    if (priorBullets.length > 0) {
+      const archiveFs = makeArchiveFs(cwd)
+      const dropped: string[] = []
+      for (const bullet of priorBullets) {
+        try {
+          if (await archiveFs.read(bullet.path) !== undefined) readablePriorPaths.add(bullet.path)
+          else dropped.push(bullet.path)
+        } catch {
+          dropped.push(bullet.path)
+        }
+      }
+      if (dropped.length > 0) {
+        diagnosticNote(this.ctx.logger, 'realm:engine:toc',
+          `dsh-chapters: dropped ${String(dropped.length)} unreadable prior chapter citation(s) from the compaction index: `
+          + `${dropped.slice(0, 3).join(', ')}${dropped.length > 3 ? '…' : ''}`)
+      }
+    }
+
     // #59: everything ABOVE this line (composition, plot elicitation, rules, plan carry) is
     // expensive and may cross a model call; the WRITE re-runs on a fresh row inside one section, so
     // the reservation and manifest can no longer be rewound by a stale whole-row put — and the TOC
@@ -983,7 +1007,7 @@ export class ChaptersCompactionEngine extends BasicCompactionEngine {
       // #69: the realm resolves an ABSOLUTE store root; hand planSummarize the session cwd so the record it
       // mints is workspace-relative like every door's.
       const wcwd = (session as { header?: { cwd?: string } }).header?.cwd
-      const { plan, state: next } = planSummarize(session, fresh, input, { ...this.chaptersConfig, workspaceCwd: wcwd }, reserve, cid, composition, plot, planCarry, rulesCarry)
+      const { plan, state: next } = planSummarize(session, fresh, input, { ...this.chaptersConfig, workspaceCwd: wcwd }, reserve, cid, composition, plot, planCarry, rulesCarry, readablePriorPaths)
       const stored = rememberPlan(next, cid, {
         number: plan.numbers[0]!, path: plan.chapter.path, title: plan.chapter.title, summary: plan.chapter.summary,
         ...(plan.chapters !== undefined ? { chapters: plan.chapters } : {}),
@@ -1238,6 +1262,7 @@ export class ChaptersCompactionEngine extends BasicCompactionEngine {
       const triggerTokens = Math.floor(window * ratio)
       if (surface <= triggerTokens) return
       const session = agent.session as unknown as ArrivalSessionShim & { surface: { nodes: number[] } }
+      const sessionId = (agent.session as { id?: string } | undefined)?.id ?? '?'
       let oversized = 0
       let biggest = 0
       for (const seq of session.surface.nodes) {
@@ -1248,7 +1273,7 @@ export class ChaptersCompactionEngine extends BasicCompactionEngine {
         if (est > triggerTokens) oversized += 1
       }
       diagnosticWarn(this.ctx.logger, 'realm:engine:decline',
-        `relief declined while the surface is over the trigger (surface=${String(surface)} trigger=${String(triggerTokens)} window=${String(window)} ratio=${String(ratio)}): no safe range to compact, and ${String(oversized)} inline tool/result node(s) individually exceed the trigger (largest ${String(biggest)} tok). Context relief needs the arrival floor below that node size — toolResultArtifactTokens is the operator switch, and the archive keeps every byte either way.`)
+        `relief declined while the surface is over the trigger (session=${String(sessionId)} surface=${String(surface)} trigger=${String(triggerTokens)} window=${String(window)} ratio=${String(ratio)}): no safe range to compact, and ${String(oversized)} inline tool/result node(s) individually exceed the trigger (largest ${String(biggest)} tok). Context relief needs the arrival floor below that node size — toolResultArtifactTokens is the operator switch, and the archive keeps every byte either way.`)
     } catch { /* a report must never become the reason compaction failed */ }
   }
 
@@ -1555,6 +1580,16 @@ export class ChaptersCompactionEngine extends BasicCompactionEngine {
     if (cwd === undefined) throw new Error('chapters: session has no cwd — nowhere reachable to write')
 
     const finalizeCitationBase = citationBaseOf(this.chaptersConfig.artifactStoreRoot, state.rootSession, cwd)
+    if (plan.chapters !== undefined && plan.chapters.length > 0 && shadowedSeqs.length > 0) {
+      const manifestStart = plan.chapters[0]!.startSeq
+      const manifestEnd = plan.chapters[plan.chapters.length - 1]!.endSeq
+      const shadowMin = Math.min(...shadowedSeqs)
+      const shadowMax = Math.max(...shadowedSeqs)
+      if (manifestStart > shadowMin || manifestEnd < shadowMax) {
+        diagnosticNote(this.ctx.logger, 'realm:engine:finalize',
+          `dsh-chapters: absorbing edge shadowed seqs for compaction ${compactionId}: manifest [${String(manifestStart)}..${String(manifestEnd)}] shadowed [${String(shadowMin)}..${String(shadowMax)}]`)
+      }
+    }
     const renderedList = buildFinalizedChapters(session, shadowedSeqs, {
       // #348: the compaction door cites artifacts the same way the save doors now do -- one
       // convention across all seven archive moments, computed where rootSession and cwd are both known.

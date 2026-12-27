@@ -134,6 +134,26 @@ test('planSummarize reserves by compactionId, cites a deterministic path, and me
   assert.equal(again.plan.tocText, plan.tocText)
 })
 
+test('planSummarize filters prior bullets to readable chapter files (#862)', () => {
+  let state = freshSession('child')
+  state = { ...state, rootSession: 'root' }
+  const input = {
+    messages: [
+      msg('user', block(
+        '1. [Keep](.dsh-chapters/root/chapters/005-keep.md) — still here\n'
+        + '2. [Gone](.dsh-chapters/root/chapters/006-gone.md) — file is missing')),
+    ],
+  }
+  const readable = new Set(['.dsh-chapters/root/chapters/005-keep.md'])
+  const { plan } = planSummarize(
+    fakeSession([]), state, input, cfg,
+    (s, attemptId, count) => reserve(s, attemptId, count), 'cid-readable', null, null, null, null, readable,
+  )
+  assert.match(plan.tocText, /\[Keep\]/, 'the readable prior chapter stays in the index')
+  assert.doesNotMatch(plan.tocText, /\[Gone\]/, 'the missing prior chapter is not cited')
+  assert.match(plan.tocText, /Chapter archive: 2 chapter\(s\)/, 'one readable prior plus the newly planned chapter are counted')
+})
+
 test('carried LLM prose appears in the TOC text rather than vanishing', () => {
   const state = freshSession('s')
   const input = { messages: [msg('user', block('## Primary Request\n- keep me exactly'))] }
@@ -272,6 +292,11 @@ test('reconstructShadowedSeqs: unique contiguous run maps back exactly; head sys
   assert.deepEqual(reconstructShadowedSeqs(s, withHead), { ok: true, seqs: [1, 2] })
 })
 
+test('reconstructShadowedSeqs returns sequence order even when the host selection is in surface order (#862)', () => {
+  const s = mapSession([dmsg(5, 'e'), dmsg(2, 'b'), dmsg(3, 'c')])
+  assert.deepEqual(reconstructShadowedSeqs(s, { messages: derived(s, [5, 2, 3]) }), { ok: true, seqs: [2, 3, 5] })
+})
+
 test('reconstructShadowedSeqs: every fallback NAMES its reason — ambiguous and no-match are distinguishable (#399)', () => {
   const s = mapSession([dmsg(1, 'x'), dmsg(2, 'y'), dmsg(3, 'y'), dmsg(4, 'z')])
   assert.deepEqual(reconstructShadowedSeqs(s, { messages: derived(s, [2]) }), { ok: false, reason: 'ambiguous' })
@@ -325,7 +350,7 @@ test('planSummarize composed arm carries the plot, same lead order as the legacy
   assert.match(legacy.plan.tocText, /Working plot/, 'the legacy arm keeps carrying it too — one lead shape for both arms')
 })
 
-test('buildFinalizedChapters renders manifest ranges; coverage drift throws loudly', () => {
+test('buildFinalizedChapters absorbs edge strays, but interior uncovered seqs still throw (#862)', () => {
   const events = [
     dmsg(0, 'work on src/render.ts'), ev(1, 'turn/end'),
     dmsg(2, 'work on src/sync.ts'), ev(3, 'turn/end'),
@@ -341,10 +366,19 @@ test('buildFinalizedChapters renders manifest ranges; coverage drift throws loud
   assert.equal(ok.length, 2)
   assert.deepEqual([ok[0]!.range.startSeq, ok[0]!.range.endSeq], [0, 1])
   assert.deepEqual([ok[1]!.range.startSeq, ok[1]!.range.endSeq], [2, 3])
-  // drift: manifest starts after the shadowed span begins ⇒ throw (defers, never mis-archives)
+  // Edge drift: the host's selection can be out of sequence order, so a plan
+  // may begin above the minimum or end below the maximum. Absorb the strays;
+  // the rendered chapter still owns every shadowed seq.
+  const absorbed = buildFinalizedChapters(s, [3, 0, 2, 1], mkPlan([
+    { title: 'Middle', startSeq: 1, endSeq: 2 },
+  ]), cfg)
+  assert.equal(absorbed.length, 1)
+  assert.deepEqual([absorbed[0]!.range.startSeq, absorbed[0]!.range.endSeq], [0, 3])
+  assert.equal(absorbed[0]!.stats.events, 4, 'all shadowed events are inside the absorbed chapter')
+  // An interior uncovered seq is still reconstruction drift; never silently drop it.
   assert.throws(() => buildFinalizedChapters(s, [0, 1, 2, 3], mkPlan([
-    { title: 'Late', startSeq: 2, endSeq: 3 },
-  ]), cfg), /does not cover shadowed/)
+    { title: 'First', startSeq: 0, endSeq: 1 }, { title: 'Second', startSeq: 3, endSeq: 3 },
+  ]), cfg), /manifest leaves shadowed seqs 2 uncovered/)
   // legacy plan (no chapters) ⇒ exactly today's single render
   const legacy = buildFinalizedChapters(s, [0, 1, 2, 3], {
     tocText: '', numbers: [1], chapter: { title: 'All', summary: 'whole span', path: 'a.md' }, }, cfg)

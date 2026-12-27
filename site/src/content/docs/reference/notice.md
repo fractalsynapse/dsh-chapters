@@ -115,6 +115,12 @@ Acknowledge in one short sentence and wait for the human's next message. Do not 
                                                         receives
 ```
 
+The compaction checkpoint's own `Chapter archive: N chapter(s)` index applies the same readability
+rule to chapters carried from earlier checkpoints: a prior bullet is kept only when its chapter file
+can be read from the workspace, and the count and rendered bullets are built from that filtered set.
+Newly planned chapters are listed in the same checkpoint and are verified as finalization writes
+them.
+
 ## The goal block, in detail
 
 If the parent session carried an **active goal** into the renewal, the notice gains the

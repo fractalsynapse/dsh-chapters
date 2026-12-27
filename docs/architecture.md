@@ -307,6 +307,36 @@ what the archive claimed. Note also that integrity checks pass over this: chapte
 artifact hashes were verified consistent, **of the stub**. Internal consistency is not fidelity to
 the log, and #334 is why the two must be asserted separately.
 
+### Amendment (user-directed, 2026-12-26): inspection answers are not spill candidates
+
+The arrival-time artifact floor exists to keep a result that cannot fit out of the model's way; it
+must not turn the tools that inspect the archive into another retrieval puzzle. The contract now:
+
+- an ordinary oversized result still becomes one content-addressed blob and one reference stub, but
+  the stub carries a bounded, credential-redacted preview of at most the first three non-empty lines
+  and 240 characters, and names a workspace-relative path that ordinary `read`/`grep` can open;
+- the read-only chapter inspection doors — `chapters_artifact`, `chapters_list`, `chapters_search`,
+  `chapters_segment`, and `chapters_rules` — are never arrival-stubbed; their own bounds remain the
+  limit on what they answer;
+- `chapters_artifact` accepts the workspace-relative path, the store-relative `artifacts/…` path, or
+  the bare sha256, and resolves store-root arrival blobs, session-tree chapter blobs, and the pool
+  mirror alike;
+- ordinary tools, including a normal oversized `read`, remain subject to the arrival floor. The
+  preview adds no live-context gauge (#330).
+
+### Amendment (user-directed, 2026-12-26): readable archive index and coverage-safe finalization
+
+- The host's `shadowedSeqs` is in **surface order**, not ascending sequence order. Reconstructed
+  regions are ordered by sequence before composition, and the plan's span is the minimum through
+  maximum of the reconstructed sequences.
+- A compaction checkpoint carries forward a prior TOC bullet only when its chapter file is readable
+  from the workspace; the `Chapter archive: N chapter(s)` count and rendered index use that filtered
+  set. Newly planned chapters are added as before. The continuation notice keeps its record-based,
+  integrity-checked index.
+- Finalization absorbs leading and trailing shadowed sequences into the first and last planned
+  chapter. It still refuses a plan that leaves any interior shadowed sequence uncovered. This lets
+  a stranded compaction retry with all of its content instead of failing forever on edge drift.
+
 ### Amendment (user-directed, 2026-09-19, APPROVED, **landed**): the plot note across in-place compaction
 
 > Shipped: the forward path is the preset persona suffix (the agent is told to end substantive turns
@@ -804,6 +834,10 @@ catch built a full diagnostic — and then the value was discarded. So the rule 
   still wins; the literal `off` is honoured, because an operator must be able to silence it — but
   silence is now a choice, never a default. `diagnosticsLog` in the profile config sets the path
   declaratively; resolution order is env → config → `<store-root>/diagnostics.log`.
+- **Over-trigger declines name their session (#867).** The engine's `relief declined …` sink line
+  carries `session=<id>` beside the measured surface, trigger, window, ratio and oversize counts. A
+  shared sink is attributable per session, and the `heavy` live leg uses that attribution to assert
+  the engine's named floor decline.
 - **Section-chain rejections are delivered (#766).** The prompt runner and the child-archive listener
   serialize per-session boundary jobs on promise chains. A rejected job used to be parked as
   `then(() => undefined, () => undefined)`: the chain stayed healthy, but the reason vanished. Both chains

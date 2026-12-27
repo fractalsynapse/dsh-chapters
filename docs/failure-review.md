@@ -374,6 +374,19 @@ Durable evidence of the incident: session 30472e9d, last `<goal_round>` 18:32:55
 18:57:02Z, `[auto]` 18:57:08Z on the disarmed goal, manual `autorun off` 19:26:51Z. Release:
 0.2.75, no model-facing bytes moved (the corpus replayed the same tapes green).
 
+### F17 — selection order built a compaction plan that did not cover the host's span (#862, found 2026-12-26)
+
+A host `shadowedSeqs` list is in surface order, not ascending sequence order. The compaction plan
+took `seqs[0]` as its span start, so when the list led with the new checkpoint's higher sequence and
+then carried older retained sequences, the plan began above the host's minimum. Finalization
+correctly rejected it (`buildFinalizedChapters: manifest [...] does not cover shadowed [...] —
+reconstruction drift`), and the retry queue kept failing; the checkpoint TOC still cited chapters
+that were never written. Diagnostics recorded the same mismatch across multiple compactions. The
+cure (#862) sorts the reconstructed sequences, absorbs leading/trailing shadowed sequences at
+finalize while still refusing interior gaps, and filters prior TOC bullets to readable files.
+Evidence: a live summary event's `shadowedSeqs` began `[62964, 62220, 62222, ...]` (minimum 62220,
+maximum 64822) while the composed manifest began at 62964.
+
 ## 2. Cross-cutting root causes
 
 1. **RC1 — Split fact ownership.** Every defect here is two components holding one truth:
