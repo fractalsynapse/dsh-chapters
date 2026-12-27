@@ -245,7 +245,8 @@ test.describe('composed checkpoints from live discussion (#420/C3)', () => {
     })
     expect(aligned, `C3 (#420): >=2 chapters exist but NO adjacent boundary separates the topics (u2=${String(u2)}, u3=${String(u3)}): ${JSON.stringify(sorted.map((c) => ({ n: c.number, r: [c.startSeq, c.endSeq], sun: chapterBytes(c).includes(SUNSTONE), bread: chapterBytes(c).includes(BREADCRUST) })))}`).toBe(true)
 
-    // (4) session health, one small turn later — heavy's STILL-HERE probe: this leg may not claim
+    // (4) session health, one small turn later — this leg owns the STILL-HERE probe since #869 moved
+    // it off pressure-only heavy: this leg may not claim
     // composed checkpoints in a session the next message would crash.
     await typeComposer(page, 'Reply with exactly the single word: STILL-HERE. Do not read or run anything.',
       deliveredFor(sid, 'Reply with exactly the single word: STILL-HERE. Do not read or run anything.'))
