@@ -471,6 +471,12 @@ single-turn journey) cannot fire the composer by design — signatures store at 
 compacts mid-turn. The `compose` leg closes the shape gap with the geometry the two old legs each
 lacked: **multi-turn AND pressure-crossing.**
 
+`heavy` is deliberately pressure-mechanics only since #869. With its arrival floor at 1,000,000, the
+protected header plus a 600-line read can exceed the 60% surface bound and leave no completion
+budget; heavy therefore asserts progress, monotonicity, chapter coverage and the named floor
+decline, but not healthy continuation. The `compose` leg owns the post-pressure `STILL-HERE`
+follow-up probe.
+
 The intended observable contract:
 
 - Small discussion turns on deliberately DIFFERENT topics, each ending a boundary (signature stored)
