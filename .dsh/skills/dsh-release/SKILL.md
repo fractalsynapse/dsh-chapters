@@ -36,6 +36,17 @@ plugin version source in agreement. Derive notes and any issue closure reference
 from the actual previous-release-to-candidate range. List unfinished criteria and
 included deficits. Confirm closure eligibility and verified forge behavior.
 
+When opening the release PR from `staging` to `main`, use closing keywords
+(`Closes #N`) for every issue that release completes. Use non-closing `Refs #N`
+for the release issue and for any issue whose acceptance still needs installed
+or live proof. GitHub only auto-closes issues when a closing reference merges
+into the default branch; PRs to `staging` must keep using non-closing refs.
+Label the release issue and release PR `release`, and label issues left open for
+live or installed proof `needs-live-proof`. Label nightly refresh handoffs
+`nightly-refresh`. Task-owned branches and superseded nightly branches are
+removed by the repository-hygiene workflow; never delete `main`, `staging`,
+`gh-pages`, an active PR head, or the rolling nightly branch manually.
+
 Require current CI and relevant installed or live proof as defined by the claims.
 Agents never approve PRs. Agents may merge to staging or main only with express
 permission from the maintainer, after giving the maintainer the chance to review
