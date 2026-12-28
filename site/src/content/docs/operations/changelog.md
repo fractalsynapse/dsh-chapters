@@ -8,6 +8,22 @@ Releases publish automatically from a bare-semver tag. Since **#261** the publis
 
 **And one dead VERSION, distinct from the dead tags: 0.2.20** reached the registry via a manual `npm publish` from a stale working tree — manifest `0.2.20`, bundled `lib/version.js` still `0.2.18`. Versions, like tags, are forever; it is deprecated, and the release workflow now verifies every published tarball agrees with its tag before the run may pass, while `prepublishOnly: npm run build` makes the stale-tree failure mode unreachable locally. **Three dead tags, for the record: 0.2.17** (cut mid-migration; the old trusted-publisher binding 404'd it), **0.2.18** (token fix landed, the PUT became authorized — the transparency log then rejected its own earlier entry, which no re-run of the same commit escapes), and **0.2.19** (nothing reached the registry at all: a plain-scalar colon in the release workflow's own text poisoned GitHub's parse — zero jobs. The class is now gated: every CI run parses every workflow file as its first step, because a landmine that only explodes on a tag trigger costs one discovery per number). Pushed tags are immutable; each names its commit forever and the ship steps around them. 0.1.0, the one manual ship, predates attestation.
 
+### 0.2.96 — 2026-12-28 · artifact-reference accuracy and repository hygiene (#865, #877)
+
+Patch release combining accurate artifact reference descriptions with repository-hygiene automation.
+
+- **Accurate artifact references.** The `chapters_artifact` tool description and its `path` parameter
+  description now name all three accepted reference forms: a workspace-relative path, a store-relative
+  `artifacts/…` path, and the bare sha256. The full 14-leg prompt corpus was re-recorded against the
+  hosted provider, and the pre-merge audit removed tape entries that carried absolute workspace paths
+  or recording-specific session/home identifiers. The prompt anchor is `43ce5a3f50c8cb53`; no live
+  `.dsh-chapters` store migration is required. (#865)
+- **Repository hygiene.** An allowlisted repository-hygiene workflow now removes only task-owned
+  branches whose merged PR head is unchanged, preserves long-lived branches and active work, and
+  cleans up superseded nightly-refresh handoffs. Release-hygiene labels and policy documentation
+  accompany the workflow, with static and mock-API coverage. The workflow is registered from `main`
+  via PR #879. (#877)
+
 ### 0.2.95 — 2026-12-27 · artifact previews, readable archive index and decline diagnostics (#861, #862, #867, #869)
 
 Fix release combining artifact-access recovery and compaction archive truthfulness.
